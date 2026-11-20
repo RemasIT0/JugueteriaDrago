@@ -16,6 +16,7 @@ import { useOrders } from '@/stores/orders'
 import { reservationLabel } from '@/services/commerce'
 import { formatPrice } from '@/lib/format'
 import { toast } from '@/components/ui/Toaster'
+import { UpdateBanner } from '@/components/layout/UpdateBanner'
 
 // Las secciones de consulta se cargan bajo demanda; Inventario y Cargar productos van en el paquete inicial.
 const SuppliersPage = lazy(() => import('@/features/suppliers/SuppliersPage'))
@@ -87,6 +88,22 @@ function Splash() {
   )
 }
 
+/** No se pudo arrancar (por ejemplo, el servidor está pausado o no hay internet): se explica y se ofrece reintentar. */
+function BootError({ message, retry }: { message: string; retry: () => void }) {
+  return (
+    <div className="grid min-h-dvh place-items-center bg-rail px-6 text-center text-rail-ink">
+      <div className="flex max-w-md flex-col items-center gap-4">
+        <span className="size-3 rounded-full bg-sol" aria-hidden />
+        <h1 className="text-2xl font-black">No pudimos conectar con el sistema</h1>
+        <p className="text-sm font-semibold">{message}</p>
+        <button onClick={retry} className="h-11 rounded-xl bg-sol px-6 font-black text-on-fill">
+          Reintentar
+        </button>
+      </div>
+    </div>
+  )
+}
+
 const isStore = () => window.location.pathname.startsWith('/tienda')
 
 export default function App() {
@@ -101,7 +118,7 @@ export default function App() {
 
 /** Panel interno: pide ingreso y carga los datos según el rol. */
 function Panel() {
-  const { phase, boot } = useAuth()
+  const { phase, boot, bootError } = useAuth()
   const load = useInventory((s) => s.load)
   const loadSales = useSales((s) => s.load)
   const canSales = useCan('ventas.ver')
@@ -137,8 +154,16 @@ function Panel() {
     if (phase === 'in' && canSales) void loadSales()
   }, [phase, canSales, loadSales])
 
-  if (phase === 'checking') return <Splash />
-  if (phase === 'setup') return <SetupPage />
-  if (phase === 'login') return <LoginPage />
-  return <RouterProvider router={router} />
+  const screen =
+    phase === 'checking' ? <Splash />
+    : phase === 'error' ? <BootError message={bootError ?? ''} retry={() => void boot()} />
+    : phase === 'setup' ? <SetupPage />
+    : phase === 'login' ? <LoginPage />
+    : <RouterProvider router={router} />
+  return (
+    <>
+      {screen}
+      <UpdateBanner />
+    </>
+  )
 }

@@ -1,10 +1,10 @@
-import { LuTriangleAlert as AlertTriangle, LuArrowDownRight as ArrowDownRight, LuArrowUpRight as ArrowUpRight, LuCalendarRange as CalendarRange, LuWallet as Wallet, LuLoaderCircle as Loader2, LuPlus as Plus, LuTable2 as Table2, LuTarget as Target, LuTrash2 as Trash2, LuTrendingDown as TrendingDown, LuTrendingUp as TrendingUp } from 'react-icons/lu'
+import { LuTriangleAlert as AlertTriangle, LuArrowDownRight as ArrowDownRight, LuArrowUpRight as ArrowUpRight, LuCalendarRange as CalendarRange, LuWallet as Wallet, LuLoaderCircle as Loader2, LuPlus as Plus, LuReceiptText as Receipt, LuTable2 as Table2, LuTarget as Target, LuTrash2 as Trash2, LuTrendingDown as TrendingDown, LuTrendingUp as TrendingUp } from 'react-icons/lu'
 import { useEffect, useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import clsx from 'clsx'
 import { CategoryTag, StockPips } from '@/components/ui/Board'
 import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Field'
+import { Field, Input } from '@/components/ui/Field'
 import { Shimmer } from '@/components/ui/Skeleton'
 import { toast } from '@/components/ui/Toaster'
 import { BOARD } from '@/lib/colors'
@@ -115,7 +115,7 @@ export default function ReportsPage() {
 
   if (status !== 'ready' || salesStatus === 'loading')
     return (
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Shimmer className="h-80 rounded-3xl" />
         <Shimmer className="h-80 rounded-3xl" />
       </div>
@@ -195,7 +195,7 @@ export default function ReportsPage() {
       </section>
 
       {/* Indicadores del período */}
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {range ? (
           <>
             <Stat
@@ -248,14 +248,14 @@ export default function ReportsPage() {
 
       <ProfitCard {...profit} />
 
-      <div className="grid items-start gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
         <Ranking title="Más vendidos" icon={TrendingUp} rows={ranking.top} empty="Sin ventas en el rango." />
         <Ranking title="Menos vendidos" icon={TrendingDown} rows={ranking.bottom} empty="Sin productos." muted />
       </div>
 
       <BreakEvenCard be={be} month={month} />
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <StockValue />
         <section className="flex flex-col gap-3 rounded-3xl bg-surface p-5 shadow-card sm:p-6">
           <h2 className="flex items-center gap-2 font-black">
@@ -358,23 +358,53 @@ function Ranking({ title, icon: Icon, rows, empty, muted }: { title: string; ico
   )
 }
 
+/** Ideas de gastos fijos para cargar con un toque. */
+const FIXED_COST_IDEAS = ['Alquiler', 'Sueldos', 'Luz', 'Internet', 'Agua', 'Impuestos', 'Contador']
+
 function BreakEvenCard({ be, month }: { be: ReturnType<typeof breakEven>; month: ReturnType<typeof balance> }) {
   const { settings, updateSettings } = useInventory()
   const c = useChartColors()
   const [name, setName] = useState('')
   const [amount, setAmount] = useState('')
   const [busy, setBusy] = useState(false)
+  const [tried, setTried] = useState(false)
   const costs = settings?.fixedCosts ?? []
   const monthName = new Date().toLocaleDateString('es-AR', { month: 'long' })
+  const ivaRate = (settings?.ivaRate ?? 21) / 100
+  // «De cada $100 que cobras»: cuánto es IVA, cuánto paga la mercadería y cuánto te queda.
+  const per100 = be.ratio !== null ? { iva: 100 - 100 / (1 + ivaRate), keep: (be.ratio * 100) / (1 + ivaRate), goods: ((1 - be.ratio) * 100) / (1 + ivaRate) } : null
+  const daysLeft = be.daysLeft
+  const perDay = be.remainingSales !== null ? be.remainingSales / daysLeft : null
+  const reached = (be.progress ?? 0) >= 1
+  // En esta tarjeta los montos van redondeados: para una meta del mes los centavos no aportan.
+  const money = (n: number) => formatPrice(Math.round(n)).replace(/,00$/, '')
+  const lowMargin = be.ratio !== null && be.ratio < 0.1
+  const losers = be.belowCost.slice(0, 3)
+  // El objetivo se dibuja si entra razonablemente en el gráfico; si no, se avisa.
+  const maxSold = Math.max(0, ...be.daily.map((d) => d.acumulado ?? 0))
+  const targetFits = be.target !== null && be.target <= Math.max(maxSold, 1) * 8
+  const parsed = Number(amount.replace(/\./g, '').replace(',', '.'))
+  const nameErr = tried && !name.trim() ? 'Escribe qué gasto es.' : undefined
+  const amountErr = tried && !(parsed > 0) ? 'Escribe cuánto pagas por mes (solo números).' : undefined
+  // Atajos para los gastos más comunes que todavía no se cargaron.
+  const suggestions = FIXED_COST_IDEAS.filter((idea) => !costs.some((c) => c.name.toLocaleLowerCase('es') === idea.toLocaleLowerCase('es')))
+  const pick = (idea: string) => {
+    setName(idea)
+    setTried(false)
+    document.getElementById('fc-amount')?.focus()
+  }
 
   const addCost = async () => {
-    const n = Number(amount.replace(/\./g, '').replace(',', '.'))
+    const n = parsed
+    setTried(true)
     if (!name.trim() || !(n > 0)) return
     setBusy(true)
     try {
       await updateSettings({ fixedCosts: [...costs, { id: uid('gf'), name: name.trim(), amount: n }] })
       setName('')
       setAmount('')
+      setTried(false)
+      toast({ tone: 'ok', text: `Gasto «${name.trim()}» agregado` })
     } catch (e) {
       toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudo guardar.' })
     } finally {
@@ -383,112 +413,334 @@ function BreakEvenCard({ be, month }: { be: ReturnType<typeof breakEven>; month:
   }
 
   return (
-    <section className="grid gap-5 rounded-3xl bg-surface p-5 shadow-card sm:p-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+    <section className="grid grid-cols-1 gap-5 rounded-3xl bg-surface p-5 shadow-card sm:p-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
       <div className="flex min-w-0 flex-col gap-4">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="flex items-center gap-2 font-black">
-            <Target className="size-5 text-coral-ink" aria-hidden /> Punto de equilibrio · {monthName}
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-black">
+            <Target className="size-5 text-coral-ink" aria-hidden /> ¿Cuánto me falta vender este mes?
           </h2>
-          {be.target !== null && <p className="num text-sm font-bold text-ink-soft">Objetivo {formatPrice(be.target)}</p>}
+          <p className="mt-1 text-sm font-semibold text-ink-soft">Para pagar tus gastos fijos de {monthName} (alquiler, sueldos, servicios…) sin perder plata.</p>
         </div>
+
         {be.target === null ? (
           <Empty
             text={
               be.fixed === 0
-                ? 'Carga tus gastos fijos del mes (a la derecha) para calcular cuánto necesitas vender para no perder plata.'
-                : 'Falta el precio de compra de los productos para calcular el margen. Cárgalo en Cargar productos o en el cajón del producto.'
+                ? 'Primero carga tus gastos fijos del mes en el recuadro de al lado. Con eso te digo cuánto tienes que vender.'
+                : be.ratio !== null && be.ratio <= 0
+                  ? 'Con tus precios actuales no te queda ganancia: lo que te cuesta la mercadería es más de lo que cobras sin IVA. Revisa los precios de venta y de compra de tus productos.'
+                  : 'Me falta saber cuánto te cuestan los productos. Carga el precio de compra en Cargar productos o tocando cada producto en Inventario.'
             }
           />
         ) : (
           <>
-            <div className="flex flex-col gap-2">
-              <div className="h-4 overflow-hidden rounded-full bg-sunken">
-                <div className={clsx('h-full rounded-full', (be.progress ?? 0) >= 1 ? 'bg-turquesa' : 'bg-sol')} style={{ width: `${Math.min(100, (be.progress ?? 0) * 100)}%` }} />
+            {/* Tarjeta principal: la respuesta en un número */}
+            <div className="flex flex-col gap-4 rounded-3xl border-2 border-line bg-sunken p-4 sm:p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-black uppercase tracking-wider text-ink-soft">{reached ? 'Gastos del mes cubiertos' : 'Te falta vender'}</p>
+                  {reached ? (
+                    <p className="text-3xl font-black leading-tight text-turquesa-ink">¡Listo!</p>
+                  ) : (
+                    <p className="flex flex-wrap items-baseline gap-x-2">
+                      <span className="num text-4xl font-black leading-tight text-turquesa-ink sm:text-5xl">{money(be.remainingSales ?? 0)}</span>
+                      {be.remainingUnits !== null && <span className="num text-lg font-black">≈ {be.remainingUnits.toLocaleString('es-AR')} juguetes</span>}
+                    </p>
+                  )}
+                  <p className="mt-1 max-w-md text-sm font-semibold text-ink-soft">
+                    {reached
+                      ? 'Ya pagaste los gastos fijos de este mes: desde ahora, cada venta es ganancia.'
+                      : `Cuando lo vendas, cubriste los gastos fijos de ${monthName}. Desde ahí, cada venta es ganancia. Son unos ${money(perDay ?? 0)} por día.`}
+                  </p>
+                </div>
+                <span className={clsx('num shrink-0 rounded-full px-4 py-2 text-sm font-black', reached ? 'bg-turquesa text-on-fill' : 'bg-turquesa-wash text-turquesa-ink')}>
+                  {Math.min(100, (be.progress ?? 0) * 100).toFixed(0)}% cubierto
+                </span>
               </div>
-              <p className="num text-sm font-extrabold">
-                {formatPrice(be.soldThisMonth)} vendidos · {((be.progress ?? 0) * 100).toFixed(0)}% del equilibrio
-                {(be.progress ?? 0) >= 1 ? ' · ¡ya cubriste los gastos fijos!' : ` · faltan ${formatPrice(be.target - be.soldThisMonth)}`}
-              </p>
+              <div className="h-2.5 overflow-hidden rounded-full bg-surface" role="progressbar" aria-label="Avance hacia los gastos del mes" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(100, (be.progress ?? 0) * 100))}>
+                <div className="h-full rounded-full bg-turquesa" style={{ width: `${Math.min(100, (be.progress ?? 0) * 100)}%` }} />
+              </div>
+            </div>
+
+            {/* Tres datos clave */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="rounded-2xl bg-sunken p-4">
+                <p className="text-xs font-black uppercase tracking-wider text-ink-soft">Ganas por cada $100</p>
+                <p className="num mt-1 text-2xl font-black">{per100 ? money(per100.keep) : '—'}</p>
+                <p className="text-xs font-semibold text-ink-soft">lo demás es IVA y mercadería</p>
+              </div>
+              <div className="rounded-2xl bg-sunken p-4">
+                <p className="text-xs font-black uppercase tracking-wider text-ink-soft">Gastos fijos del mes</p>
+                <p className="num mt-1 text-2xl font-black">{money(be.fixed)}</p>
+                <p className="text-xs font-semibold text-ink-soft">alquiler, sueldos, servicios…</p>
+              </div>
+              <div className={clsx('rounded-2xl p-4', be.monthProfit >= 0 ? 'bg-turquesa-wash text-turquesa-ink' : 'bg-peligro-wash text-peligro')}>
+                <p className="text-xs font-black uppercase tracking-wider">Ya ganaste este mes</p>
+                <p className="num mt-1 text-2xl font-black">{money(be.monthProfit)}</p>
+                <p className="text-xs font-semibold opacity-80">después de pagar la mercadería</p>
+              </div>
+            </div>
+
+            {/* El detalle, para quien lo quiera ver */}
+            <details className="group rounded-2xl border-2 border-line">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-2xl px-4 py-3 text-sm font-black hover:bg-sunken">
+                ¿Cómo se calcula?
+                <span className="text-ink-soft transition-transform group-open:rotate-180" aria-hidden>
+                  ▾
+                </span>
+              </summary>
+              <div className="flex flex-col gap-4 px-4 pb-4">
+              <div className="grid grid-cols-1 items-stretch gap-2 sm:grid-cols-[1fr_auto_1fr_auto_1fr]">
+                <div className="rounded-xl bg-sunken p-3">
+                  <p className="text-xs font-extrabold text-ink-soft">Tus gastos fijos</p>
+                  <p className="num whitespace-nowrap text-lg font-black">{money(be.fixed)}</p>
+                  <p className="text-xs font-semibold text-ink-soft">lo que pagas por mes</p>
+                </div>
+                <span className="grid place-items-center text-2xl font-black text-ink-soft" aria-hidden>−</span>
+                <div className="rounded-xl bg-sunken p-3">
+                  <p className="text-xs font-extrabold text-ink-soft">Ya ganaste</p>
+                  <p className={clsx('num whitespace-nowrap text-lg font-black', be.monthProfit < 0 && 'text-peligro')}>{money(be.monthProfit)}</p>
+                  <p className="text-xs font-semibold text-ink-soft">con lo vendido este mes</p>
+                </div>
+                <span className="grid place-items-center text-2xl font-black text-ink-soft" aria-hidden>=</span>
+                <div className="rounded-xl bg-ink p-3 text-ground">
+                  <p className="text-xs font-extrabold opacity-80">Te falta ganar</p>
+                  <p className="num whitespace-nowrap text-lg font-black">{money(be.remainingProfit)}</p>
+                  <p className="text-xs font-semibold opacity-80">para no perder plata</p>
+                </div>
+              </div>
+
+              {per100 && per100.keep > 0 && (
+                <div className="flex flex-col gap-2">
+                  <p className="text-sm font-bold">
+                    Pero de cada <span className="num font-black">$100</span> que cobras, solo te quedan <span className="num font-black text-turquesa-ink">${Math.round(per100.keep)}</span> de ganancia:
+                  </p>
+                  <div className="flex h-9 overflow-hidden rounded-xl text-xs font-black" aria-hidden>
+                    <div className="grid place-items-center bg-line text-ink-soft" style={{ width: `${per100.iva}%` }}>
+                      <span>
+                        <span className="hidden sm:inline">IVA </span>${Math.round(per100.iva)}
+                      </span>
+                    </div>
+                    <div className="grid place-items-center bg-cielo-wash text-cielo-ink" style={{ width: `${per100.goods}%` }}>
+                      <span>
+                        <span className="hidden sm:inline">Mercadería </span>${Math.round(per100.goods)}
+                      </span>
+                    </div>
+                    <div className="grid min-w-[2.75rem] place-items-center bg-turquesa text-on-fill sm:min-w-[4.5rem]" style={{ width: `${per100.keep}%` }}>
+                      <span>
+                        <span className="hidden sm:inline">Te queda </span>${Math.round(per100.keep)}
+                      </span>
+                    </div>
+                  </div>
+                  {/* En el celular las etiquetas no entran en la barra: van debajo */}
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-bold sm:hidden" aria-hidden>
+                    <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-line" />IVA</span>
+                    <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-cielo-wash ring-1 ring-cielo-ink/40" />Mercadería</span>
+                    <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-turquesa" />Te queda</span>
+                  </div>
+                  <p className="text-sm font-semibold text-ink-soft">
+                    Por eso, para ganar los <span className="num font-black text-ink">{money(be.remainingProfit)}</span> que faltan, tienes que vender{' '}
+                    <span className="num font-black text-ink">{money(be.remainingSales ?? 0)}</span>.
+                    <span className="sr-only">
+                      {' '}De cada $100 cobrados: ${Math.round(per100.iva)} son IVA, ${Math.round(per100.goods)} pagan la mercadería y ${Math.round(per100.keep)} te quedan.
+                    </span>
+                  </p>
+                  <p className="text-xs font-semibold text-ink-soft">
+                    {be.source === 'ventas' ? 'Calculado con tus ventas de los últimos 90 días.' : 'Estimado con los precios y costos de tus productos (todavía no hay ventas suficientes).'}
+                  </p>
+                </div>
+              )}
+                <div className="flex flex-col gap-1">
+                  <p className="text-sm font-black">Cómo vienes en el mes</p>
+              <div className="h-48">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={be.daily} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+                    <CartesianGrid vertical={false} stroke={c.grid} />
+                    <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fill: c.axis, fontSize: 12, fontWeight: 700 }} />
+                    <YAxis
+                      tickLine={false}
+                      axisLine={false}
+                      width={56}
+                      domain={targetFits ? [0, (max: number) => Math.max(max, be.target ?? 0) * 1.08] : [0, 'auto']}
+                      tick={{ fill: c.axis, fontSize: 12, fontWeight: 700 }}
+                      tickFormatter={(v: number) => `$${compact.format(v)}`}
+                    />
+                    <Tooltip
+                      cursor={{ stroke: c.axis, strokeDasharray: '3 3' }}
+                      formatter={(v: number) => [money(v), 'Vendido hasta ese día']}
+                      labelFormatter={(d) => `Día ${d}`}
+                      contentStyle={{ background: c.ink, border: 'none', borderRadius: 12, color: c.surface, fontWeight: 700 }}
+                      itemStyle={{ color: c.surface }}
+                      labelStyle={{ color: c.surface }}
+                    />
+                    {targetFits && <ReferenceLine y={be.target} stroke={c.target} strokeDasharray="6 4" strokeWidth={2} label={{ value: 'Meta', position: 'insideTopRight', fill: c.target, fontSize: 12, fontWeight: 800 }} />}
+                    <Line type="monotone" dataKey="acumulado" stroke={c.series} strokeWidth={2} dot={false} activeDot={{ r: 5, strokeWidth: 2, stroke: c.surface }} connectNulls={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
               <p className="text-xs font-semibold text-ink-soft">
-                Margen de contribución {((be.ratio ?? 0) * 100).toFixed(0)}% ({be.source === 'ventas' ? 'según ventas de los últimos 90 días' : 'estimado con precios y costos del catálogo'}).
+                {targetFits ? 'La línea sube con cada venta; cuando cruza la línea punteada «Meta», cubriste los gastos.' : `La línea sube con cada venta. La meta (${money(be.target)}) está muy por encima, por eso no se ve en el gráfico.`}
               </p>
-            </div>
-            <div className="h-56">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={be.daily} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
-                  <CartesianGrid vertical={false} stroke={c.grid} />
-                  <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fill: c.axis, fontSize: 12, fontWeight: 700 }} />
-                  <YAxis tickLine={false} axisLine={false} width={56} tick={{ fill: c.axis, fontSize: 12, fontWeight: 700 }} tickFormatter={(v: number) => `$${compact.format(v)}`} />
-                  <Tooltip
-                    cursor={{ stroke: c.axis, strokeDasharray: '3 3' }}
-                    formatter={(v: number) => [formatPrice(v), 'Vendido acumulado']}
-                    labelFormatter={(d) => `Día ${d}`}
-                    contentStyle={{ background: c.ink, border: 'none', borderRadius: 12, color: c.surface, fontWeight: 700 }}
-                    itemStyle={{ color: c.surface }}
-                    labelStyle={{ color: c.surface }}
-                  />
-                  <ReferenceLine y={be.target} stroke={c.target} strokeDasharray="6 4" strokeWidth={2} label={{ value: 'Equilibrio', position: 'insideTopRight', fill: c.target, fontSize: 12, fontWeight: 800 }} />
-                  <Line type="monotone" dataKey="acumulado" stroke={c.series} strokeWidth={2} dot={false} activeDot={{ r: 5, strokeWidth: 2, stroke: c.surface }} connectNulls={false} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
+                </div>
+              </div>
+            </details>
           </>
         )}
 
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-2xl bg-sunken p-4 text-sm sm:grid-cols-3">
-          {[
-            ['Ventas con IVA', month.gross],
-            ['IVA contenido', month.iva],
-            ['Ventas netas', month.net],
-            ['Costo de lo vendido', month.cogs],
-            ['Margen bruto', month.margin],
-            ['Resultado (− gastos fijos)', month.result],
-          ].map(([k, v]) => (
-            <div key={k as string}>
-              <dt className="text-xs font-extrabold text-ink-soft">{k}</dt>
-              <dd className={clsx('num font-black', k === 'Resultado (− gastos fijos)' && ((v as number) >= 0 ? 'text-turquesa-ink' : 'text-peligro'))}>{formatPrice(v as number)}</dd>
+        {lowMargin && per100 && (
+          <div role="note" className="flex flex-col gap-2 rounded-2xl border-2 border-sol/60 bg-sol-wash p-4 text-sol-ink">
+            <p className="flex items-center gap-2 font-black">
+              <AlertTriangle className="size-4 shrink-0" aria-hidden />
+              {(be.ratio ?? 0) <= 0 ? 'Con tus precios estás perdiendo plata en cada venta' : `Tus ventas dejan muy poca ganancia: $${per100.keep.toLocaleString('es-AR', { maximumFractionDigits: 1 })} de cada $100`}
+            </p>
+            <p className="text-sm font-semibold">Revisa:</p>
+            <ul className="list-disc pl-5 text-sm font-semibold">
+              <li>que los precios de venta no sean muy bajos para lo que cuesta la mercadería,</li>
+              <li>que el precio de compra de los productos esté bien cargado,</li>
+              <li>si hay compras de prueba incluidas (destilda «Incluir compras de prueba» arriba).</li>
+            </ul>
+          </div>
+        )}
+
+        {losers.length > 0 && (
+          <div role="note" className="flex flex-col gap-2 rounded-2xl border-2 border-coral/50 bg-coral-wash p-4 text-coral-ink">
+            <p className="flex items-center gap-2 font-black">
+              <AlertTriangle className="size-4 shrink-0" aria-hidden /> Vendiste algo por menos de lo que te costó
+            </p>
+            <p className="text-sm font-semibold">
+              {be.monthLoss > 0 ? `Este mes perdiste ${money(be.monthLoss)} con eso. Ya está restado de lo que ganaste.` : 'Ya está restado de lo que ganaste esos meses.'} Si fue una prueba, anula esa
+              venta en Facturación.
+            </p>
+            <div className="flex flex-col gap-1 rounded-xl bg-surface/70 p-3 text-ink">
+              {losers.map((l) => (
+                <p key={l.name} className="flex items-baseline justify-between gap-3 text-sm">
+                  <span className="min-w-0 truncate font-bold">
+                    {l.name} <span className="num font-semibold text-ink-soft">· {l.qty} u</span>
+                  </span>
+                  <span className="num shrink-0 font-black text-peligro">−{money(l.loss)}</span>
+                </p>
+              ))}
             </div>
-          ))}
-        </dl>
+          </div>
+        )}
+
+        {/* Los números del mes, con nombres comunes; plegados para no abrumar */}
+        <details className="group rounded-2xl bg-sunken">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-2xl px-4 py-3 text-sm font-black hover:bg-line/50">
+            Ver los números del mes
+            <span className="text-ink-soft transition-transform group-open:rotate-180" aria-hidden>
+              ▾
+            </span>
+          </summary>
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-3 px-4 pb-4 text-sm sm:grid-cols-2">
+            {(
+              [
+                ['Cobraste', month.gross, 'Todo lo que entró por ventas, con IVA.'],
+                ['De eso, IVA', month.iva, 'Es del Estado, no es tuyo.'],
+                ['Cobraste sin IVA', month.net, 'Lo que es tuyo de verdad.'],
+                ['Te costó la mercadería', month.cogs, 'Lo que pagaste por lo que vendiste.'],
+                ['Ganancia de las ventas', month.margin, 'Sin IVA y menos la mercadería.'],
+                ['Ganancia final del mes', month.result, 'Después de pagar los gastos fijos.'],
+              ] as const
+            ).map(([k, v, hint]) => (
+              <div key={k}>
+                <dt className="text-xs font-extrabold text-ink-soft">{k}</dt>
+                <dd className={clsx('num font-black', k === 'Ganancia final del mes' && (v >= 0 ? 'text-turquesa-ink' : 'text-peligro'))}>{formatPrice(v)}</dd>
+                <p className="text-xs font-semibold text-ink-soft">{hint}</p>
+              </div>
+            ))}
+          </dl>
+        </details>
         {month.netWithoutCost > 0 && (
-          <p className="text-xs font-bold text-sol-ink">{formatPrice(month.netWithoutCost)} de ventas netas son de productos sin precio de compra: no entran en el margen.</p>
+          <p className="text-xs font-bold text-sol-ink">
+            Hay {formatPrice(month.netWithoutCost)} vendidos (sin IVA) de productos que no tienen cargado el precio de compra: no se puede saber cuánto ganaste con ellos, así que no se cuentan.
+          </p>
         )}
       </div>
 
-      <div className="flex flex-col gap-3">
-        <h3 className="font-black">Gastos fijos del mes</h3>
-        <ul className="divide-y divide-line rounded-2xl border-2 border-line">
-          {costs.length === 0 && <li className="px-4 py-4 text-sm font-semibold text-ink-soft">Alquiler, sueldos, luz, internet…</li>}
-          {costs.map((fc) => (
-            <li key={fc.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-              <span className="flex-1 font-bold">{fc.name}</span>
-              <span className="num font-black">{formatPrice(fc.amount)}</span>
-              <button
-                onClick={() => void updateSettings({ fixedCosts: costs.filter((x) => x.id !== fc.id) })}
-                className="grid size-8 place-items-center rounded-lg text-ink-soft hover:bg-peligro-wash hover:text-peligro"
-                aria-label={`Quitar ${fc.name}`}
-              >
-                <Trash2 className="size-4" />
-              </button>
-            </li>
-          ))}
-          {costs.length > 0 && (
-            <li className="flex items-center justify-between px-4 py-2.5 text-sm font-black">
-              Total <span className="num">{formatPrice(be.fixed)}</span>
-            </li>
-          )}
-        </ul>
+      <div className="flex flex-col gap-4 rounded-2xl border-2 border-line p-4 sm:p-5">
+        <div>
+          <h3 className="flex items-center gap-2 font-black">
+            <Receipt className="size-5 text-coral-ink" aria-hidden /> Gastos fijos del mes
+          </h3>
+          <p className="mt-1 text-sm font-semibold text-ink-soft">
+            Lo que pagas todos los meses aunque no vendas nada. Con esto se calcula cuánto necesitas vender para no perder plata.
+          </p>
+        </div>
+
+        {costs.length === 0 ? (
+          <p className="rounded-xl border-2 border-dashed border-line px-4 py-4 text-center text-sm font-semibold text-ink-soft">
+            Todavía no cargaste gastos. Empieza tocando uno de abajo o escribe el tuyo.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <ul className="divide-y divide-line rounded-xl bg-sunken" aria-label="Gastos cargados">
+              {costs.map((fc) => (
+                <li key={fc.id} className="flex items-center gap-3 px-3.5 py-2.5 text-sm">
+                  <span className="min-w-0 flex-1 truncate font-bold">{fc.name}</span>
+                  <span className="num shrink-0 font-black">{formatPrice(fc.amount)}</span>
+                  <button
+                    onClick={() => confirm(`¿Quitar «${fc.name}» de los gastos fijos?`) && void updateSettings({ fixedCosts: costs.filter((x) => x.id !== fc.id) })}
+                    className="grid size-8 shrink-0 place-items-center rounded-lg text-ink-soft hover:bg-peligro-wash hover:text-peligro"
+                    aria-label={`Quitar ${fc.name}`}
+                  >
+                    <Trash2 className="size-4" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="flex items-end justify-between gap-3 rounded-xl bg-ink px-4 py-3 text-ground">
+              <div>
+                <p className="text-xs font-extrabold opacity-80">Total por mes</p>
+                <p className="num text-2xl font-black leading-tight">{formatPrice(be.fixed)}</p>
+              </div>
+              <p className="num pb-1 text-right text-xs font-bold opacity-80">≈ {formatPrice(be.fixed / 30)} por día</p>
+            </div>
+          </div>
+        )}
+
         <form
+          noValidate
           onSubmit={(e) => {
             e.preventDefault()
             void addCost()
           }}
-          className="grid grid-cols-[minmax(0,1fr)_7.5rem_auto] gap-2"
+          className="flex flex-col gap-3 border-t-2 border-line pt-4"
         >
-          <Input aria-label="Concepto" placeholder="Concepto" value={name} onChange={(e) => setName(e.target.value)} className="h-10" />
-          <Input aria-label="Monto mensual" placeholder="Monto" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="num h-10" />
-          <Button type="submit" size="sm" variant="primary" className="h-10" disabled={busy} aria-label="Agregar gasto">
-            {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+          <p className="text-sm font-black">Agregar un gasto</p>
+          {suggestions.length > 0 && (
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Gastos comunes">
+              {suggestions.map((idea) => (
+                <button
+                  key={idea}
+                  type="button"
+                  onClick={() => pick(idea)}
+                  aria-pressed={name === idea}
+                  className={clsx(
+                    'h-8 rounded-full px-3 text-xs font-extrabold transition-colors',
+                    name === idea ? 'bg-ink text-ground' : 'bg-sunken text-ink-soft hover:text-ink',
+                  )}
+                >
+                  + {idea}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_10rem] xl:grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_10rem]">
+            <Field label="¿Qué gasto es?" htmlFor="fc-name" error={nameErr}>
+              <Input id="fc-name" placeholder="Ej.: Alquiler del local" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!nameErr} className="h-11" />
+            </Field>
+            <Field label="¿Cuánto por mes?" htmlFor="fc-amount" error={amountErr}>
+              <div className="relative">
+                <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-black text-ink-soft" aria-hidden>
+                  $
+                </span>
+                <Input id="fc-amount" placeholder="150.000" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-invalid={!!amountErr} className="num h-11 pl-8" />
+              </div>
+            </Field>
+          </div>
+          <Button type="submit" variant="primary" disabled={busy} className="w-full">
+            {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Plus className="size-4" aria-hidden />} Agregar gasto
           </Button>
         </form>
       </div>
