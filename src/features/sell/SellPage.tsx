@@ -84,6 +84,16 @@ export default function SellPage() {
   const [done, setDone] = useState<Done | null>(null)
   const [camera, setCamera] = useState(false)
   const search = useRef<HTMLInputElement>(null)
+  // Celular: mientras el botón de cobrar no está a la vista, una barra fija muestra el total y lleva hasta él.
+  const chargeRef = useRef<HTMLDivElement>(null)
+  const [chargeVisible, setChargeVisible] = useState(true)
+  useEffect(() => {
+    const el = chargeRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(([e]) => setChargeVisible(e.isIntersecting), { threshold: 0.6 })
+    io.observe(el)
+    return () => io.disconnect()
+  })
   // Identificador del cobro en curso: si se toca «Cobrar» dos veces o se reintenta tras un corte,
   // la base reconoce el mismo cobro y no registra otra venta. Cambia apenas cambia el ticket.
   const requestId = useRef<string | null>(saved?.requestId ?? null)
@@ -710,13 +720,39 @@ export default function SellPage() {
                 </p>
               )}
 
-              <Button variant={exchange && net < 0 ? 'danger' : 'primary'} className="h-14 text-lg" disabled={busy || (exchange && !returningUnits)} onClick={() => void charge()}>
-                {busy ? <Loader2 className="size-5 animate-spin" /> : exchange ? <Repeat className="size-5" aria-hidden /> : <Check className="size-5" strokeWidth={3} aria-hidden />} {actionLabel}
-              </Button>
+              <div ref={chargeRef} className="flex flex-col">
+                <Button variant={exchange && net < 0 ? 'danger' : 'primary'} className="h-14 text-lg" disabled={busy || (exchange && !returningUnits)} onClick={() => void charge()}>
+                  {busy ? <Loader2 className="size-5 animate-spin" /> : exchange ? <Repeat className="size-5" aria-hidden /> : <Check className="size-5" strokeWidth={3} aria-hidden />} {actionLabel}
+                </Button>
+              </div>
             </>
           )}
         </section>
       </div>
+
+      <AnimatePresence>
+        {showTotals && !chargeVisible && (
+          <motion.div
+            initial={{ y: 80, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 80, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+            className="fixed inset-x-3 bottom-[calc(4.9rem+env(safe-area-inset-bottom))] z-30 flex items-center gap-3 rounded-2xl bg-ink px-4 py-2.5 text-ground shadow-lift lg:hidden"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block text-xs font-bold opacity-75">{exchange ? 'Cambio o devolución' : `${units} ${units === 1 ? 'juguete' : 'juguetes'}`}</span>
+              <span className="num block text-xl font-black leading-tight">{formatPrice(Math.abs(exchange ? net : chargeTotal))}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => chargeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+              className="h-11 shrink-0 rounded-xl bg-sol px-4 font-black text-on-fill"
+            >
+              Ir a cobrar
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <CameraScanner
         open={camera}

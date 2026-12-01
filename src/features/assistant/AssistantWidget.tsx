@@ -21,6 +21,8 @@ interface Msg {
 let seq = 0
 const HERE = '¿Qué hago en esta pantalla?'
 const HINT_KEY = 'dt-assistant-hint'
+/** Pantallas donde se cobra o se cuenta plata: el asistente no se pone encima de los controles. */
+const WORK_PATHS = ['/vender', '/caja']
 
 /** Texto que se escribe palabra por palabra; avisa al terminar para mostrar lo que sigue. */
 function TypeText({ text, onDone }: { text: string; onDone: () => void }) {
@@ -109,6 +111,10 @@ export function AssistantWidget() {
   const still = useReducedMotion()
   const questions = intentsFor(role)
   const here = NAV.find((n) => n.to === pathname)
+  // En las pantallas de cobro y arqueo el asistente no tapa nada: va abajo a la izquierda del contenido
+  // (en la computadora) y en el celular se oculta; sigue disponible en las demás pantallas.
+  const work = WORK_PATHS.includes(pathname)
+  const side = work ? 'bottom-24 left-4 max-lg:hidden lg:bottom-6 lg:left-[17.5rem]' : 'bottom-24 right-4 lg:bottom-6 lg:right-6'
 
   useEffect(() => {
     if (open && canSales) void loadSales()
@@ -183,9 +189,9 @@ export function AssistantWidget() {
     <>
       <AnimatePresence>
         {!open && (
-          <motion.div key="launcher" className="fixed bottom-24 right-4 z-40 flex flex-col items-end gap-2 lg:bottom-6 lg:right-6">
+          <motion.div key="launcher" className={clsx('fixed z-40 flex flex-col gap-2', work ? 'items-start' : 'items-end', side)}>
             <AnimatePresence>
-              {hint && !guideOpen && (
+              {hint && !guideOpen && !work && (
                 <motion.p
                   initial={{ opacity: 0, y: 8, scale: 0.9 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -205,7 +211,7 @@ export function AssistantWidget() {
               whileHover={{ y: -2 }}
               whileTap={{ scale: 0.95 }}
               style={{ borderRadius: 28 }}
-              className={clsx('flex h-14 items-center gap-2 bg-ink pl-4 pr-4 text-sol shadow-lift', pathname !== '/vender' && 'sm:pr-5')}
+              className={clsx('flex h-14 items-center gap-2 bg-ink pl-4 pr-4 text-sol shadow-lift', !work && 'sm:pr-5')}
               aria-label="Abrir asistente: preguntas sobre la tienda"
               aria-expanded={false}
             >
@@ -217,7 +223,7 @@ export function AssistantWidget() {
                 <MessageCircleQuestion className="size-7" aria-hidden />
               </motion.span>
               {/* En Vender el botón queda chico para no tapar «Cobrar». */}
-              <span className={clsx('hidden text-sm font-black text-ground', pathname !== '/vender' && 'sm:inline')}>Preguntar</span>
+              <span className={clsx('hidden text-sm font-black text-ground', !work && 'sm:inline')}>Preguntar</span>
             </motion.button>
           </motion.div>
         )}
@@ -229,7 +235,7 @@ export function AssistantWidget() {
             transition={morph}
             style={{ borderRadius: 24 }}
             aria-label="Asistente"
-            className="fixed bottom-24 right-4 z-40 flex max-h-[min(36rem,calc(100dvh-8rem))] w-[min(26rem,calc(100vw-2rem))] flex-col overflow-hidden bg-surface shadow-lift ring-1 ring-line lg:bottom-6 lg:right-6"
+            className={clsx('fixed z-40 flex max-h-[min(36rem,calc(100dvh-8rem))] w-[min(26rem,calc(100vw-2rem))] flex-col overflow-hidden bg-surface shadow-lift ring-1 ring-line', side)}
           >
             <motion.div className="flex min-h-0 flex-1 flex-col" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ delay: still ? 0 : 0.12, duration: 0.15 }}>
               <header className="flex items-center gap-3 bg-rail px-4 py-3.5 text-white">
