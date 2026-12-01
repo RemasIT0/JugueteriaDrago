@@ -30,6 +30,7 @@ import { ProductThumb } from '@/features/inventory/components/ProductThumb'
 import { CameraScanner, cameraScanSupported } from '@/features/quick-add/components/CameraScanner'
 import { useScannerDetection } from '@/features/quick-add/hooks/useScannerDetection'
 import { normalize } from '@/features/quick-add/parseList'
+import { matches, toSearchable } from '@/lib/search'
 import { unitsSold } from '@/lib/forecast'
 import { useAuth, useCan } from '@/stores/auth'
 import { clearTicket, loadTicket, saveTicket } from './ticketStore'
@@ -165,13 +166,13 @@ export default function SellPage() {
     setFinding(false)
   }
 
+  // Texto de búsqueda de cada producto, calculado una vez (rápido con catálogos de miles de juguetes).
+  const haystack = useMemo(() => new Map(products.map((p) => [p.id, toSearchable(`${p.name} ${p.brand}`)])), [products])
   const results = useMemo(() => {
-    const t = normalize(q)
-    if (!t) return []
-    const words = t.split(' ').filter(Boolean)
+    if (!normalize(q)) return []
     return products
       .filter((p) => !p.syncState)
-      .filter((p) => p.sku.includes(q.trim()) || words.every((w) => normalize(`${p.name} ${p.brand}`).includes(w)))
+      .filter((p) => p.sku.includes(q.trim()) || matches(haystack.get(p.id)!, q))
       .sort((a, b) => Number(b.stock > 0) - Number(a.stock > 0) || a.name.localeCompare(b.name, 'es'))
       .slice(0, 30)
   }, [products, q])

@@ -1,7 +1,8 @@
 import { motion } from 'framer-motion'
 import { LuPackageSearch as PackageSearch, LuSearch as Search, LuTag as Tag, LuTrendingUp as TrendingUp, LuZap as Zap } from 'react-icons/lu'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useSessionState } from '@/hooks/useSessionState'
+import { matches, toSearchable } from '@/lib/search'
 import { Link, useSearchParams } from 'react-router-dom'
 import clsx from 'clsx'
 import { Button, Kbd } from '@/components/ui/Button'
@@ -20,7 +21,6 @@ import { useCan } from '@/stores/auth'
 /** Cuánto le queda respecto de su mínimo: 0 = agotado; menor = más urgente. */
 const urgency = (p: { stock: number; minStock: number }) => (p.stock <= 0 ? -1 : p.stock / Math.max(1, p.minStock))
 
-const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
 export default function InventoryPage() {
   // Cambiar precios en masa es decisión del dueño (mismo permiso que editar precios).
@@ -59,15 +59,19 @@ export default function InventoryPage() {
   // Juguetes con una promoción vigente hoy (producto, categoría o temporada).
   const onPromo = useMemo(() => new Set(products.filter((p) => bestDiscount(p, discounts)).map((p) => p.id)), [products, discounts])
 
+  // Texto de búsqueda por producto, calculado una vez (no en cada tecla).
+  const haystack = useMemo(() => new Map(products.map((p) => [p.id, toSearchable(`${p.name} ${p.brand}`)])), [products])
+  // La lista se actualiza sin frenar lo que se tipea (con 1.200 juguetes se nota).
+  const deferredQuery = useDeferredValue(query)
   const rows = useMemo(() => {
-    const q = norm(query.trim())
+    const q = deferredQuery.trim()
     const out = products.filter(
       (p) =>
         (!promo || onPromo.has(p.id)) &&
         (!cat || p.categoryId === cat) &&
         (!season || p.seasons.includes(season)) &&
         (!level || stockLevel(p) === level) &&
-        (!q || norm(p.name).includes(q) || p.sku.includes(q) || norm(p.brand).includes(q)),
+        (!q || p.sku.includes(q) || matches(haystack.get(p.id)!, q)),
     )
     const dir = sort.dir === 'asc' ? 1 : -1
     if (sort.key === 'urgencia') return out.sort((a, b) => urgency(a) - urgency(b) || a.name.localeCompare(b.name, 'es'))
@@ -77,7 +81,7 @@ export default function InventoryPage() {
       const y = b[key]
       return (typeof x === 'string' ? x.localeCompare(y as string, 'es') : (x as number) - (y as number)) * dir
     })
-  }, [products, query, cat, level, season, sort, promo, onPromo])
+  }, [products, haystack, deferredQuery, cat, level, season, sort, promo, onPromo])
 
   const onSort = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'name' ? 'asc' : 'desc' }))
