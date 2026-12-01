@@ -5,8 +5,27 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import clsx from 'clsx'
 import { Drawer } from '@/components/ui/Drawer'
 import { useInventory } from '@/stores/inventory'
+import { useAuth } from '@/stores/auth'
 import { useGuide } from '@/stores/guide'
 import { useAlerts, type Alert } from './useAlerts'
+
+/** Pantallas de trabajo donde el aviso emergente nunca se abre solo. */
+const QUIET_PATHS = ['/vender', '/caja', '/carga', '/pedidos']
+const shownKey = (userId: string) => `dragotoy-avisos-mostrados-${userId}`
+function shownThisSession(userId: string) {
+  try {
+    return sessionStorage.getItem(shownKey(userId)) === '1'
+  } catch {
+    return false
+  }
+}
+function markShown(userId: string) {
+  try {
+    sessionStorage.setItem(shownKey(userId), '1')
+  } catch {
+    /* sin almacenamiento: puede volver a aparecer, pero no tapa las pantallas de trabajo */
+  }
+}
 
 /** Campana con contador + aviso emergente cuando hay algo nuevo para revisar. */
 export function AlertsBell({ variant }: { variant: 'rail' | 'header' }) {
@@ -17,17 +36,23 @@ export function AlertsBell({ variant }: { variant: 'rail' | 'header' }) {
   // Mientras se recorre la guía de uso, el aviso emergente espera para no taparla.
   const guideOpen = useGuide((s) => s.open)
   const navigate = useNavigate()
+  const path = useLocation().pathname
+  const userId = useAuth((s) => s.user?.id ?? 'anon')
   // En Inicio los avisos ya están en la lista «Para revisar hoy»: el emergente sería repetido.
-  const onHome = useLocation().pathname === '/inicio'
+  const onHome = path === '/inicio'
+  // Donde se atiende o se cuenta plata, el emergente no se abre solo: taparía el ticket o el arqueo.
+  const busy = QUIET_PATHS.includes(path)
 
-  // Aviso emergente: aparece si hay avisos sin ver; al cerrarlo quedan vistos.
+  // Aviso emergente: una sola vez por sesión y fuera de las pantallas de trabajo. Después, los avisos
+  // nuevos solo actualizan el número y el movimiento de la campana (siguen a un toque).
   useEffect(() => {
-    if (ready && unseen.length > 0 && variant === 'rail') {
-      const t = setTimeout(() => setPopup(true), 900)
-      return () => clearTimeout(t)
+    if (!ready || !unseen.length || variant !== 'rail' || busy || onHome || shownThisSession(userId)) {
+      if (!unseen.length || busy) setPopup(false)
+      return
     }
-    if (!unseen.length) setPopup(false)
-  }, [ready, unseen.length, variant])
+    const t = setTimeout(() => (markShown(userId), setPopup(true)), 900)
+    return () => clearTimeout(t)
+  }, [ready, unseen.length, variant, busy, onHome, userId])
 
   const go = (a: Alert) => {
     markSeen([a])

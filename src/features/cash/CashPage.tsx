@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { LuCheck as Check, LuLoaderCircle as Loader2, LuPrinter as Printer, LuRefreshCw as Refresh, LuWallet as Wallet } from 'react-icons/lu'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
 import { Field, Input } from '@/components/ui/Field'
@@ -15,6 +15,8 @@ import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
 import type { CashClosing, CashStatus } from '@/types'
 import { openPrintable } from '@/lib/print'
+import { ask } from '@/lib/ask'
+import { CASH_NOTE_THRESHOLD, cashNoteProblem } from '@/lib/cash'
 
 /** "12.500,50" o "12500.5" → número; vacío o inválido → NaN. */
 const money = (v: string) => {
@@ -39,6 +41,9 @@ export default function CashPage() {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [closed, setClosed] = useState<CashClosing | null>(null)
+  const [noteError, setNoteError] = useState<string | null>(null)
+  // Candado inmediato contra un doble toque en «Cerrar caja» (el botón se deshabilita recién al redibujar).
+  const closing = useRef(false)
 
   const load = useCallback(async () => {
     try {
@@ -68,8 +73,29 @@ export default function CashPage() {
   const total = status ? round2(status.byMethod.reduce((a, m) => a + m.amount, 0)) : 0
   const valid = !Number.isNaN(op) && op >= 0 && !Number.isNaN(co) && co >= 0 && !Number.isNaN(ke) && ke >= 0 && ke <= co
 
+  const noteRequired = diff !== null && Math.abs(diff) > CASH_NOTE_THRESHOLD
+
   const close = async () => {
-    if (!valid) return
+    if (!valid || diff === null || withdraw === null || closing.current) return
+    const problem = cashNoteProblem(diff, note)
+    if (problem) {
+      setNoteError(problem)
+      document.getElementById('cj-note')?.focus()
+      return
+    }
+    closing.current = true
+    // Cerrar no se puede deshacer: se confirma con el resumen a la vista.
+    const ok = await ask({
+      title: Math.abs(diff) < 0.005 ? '¿Cerrar la caja? No hay diferencia' : `¿Cerrar la caja? ${diffText(diff)}`,
+      message: `Debería haber ${formatPrice(expected!)} y contaste ${formatPrice(co)}. Se retiran ${formatPrice(withdraw)} y quedan ${formatPrice(ke)} de fondo para el próximo turno.${note.trim() ? ` Nota: «${note.trim()}».` : ''} El cierre queda registrado y no se puede deshacer.`,
+      confirmLabel: 'Sí, cerrar la caja',
+      cancelLabel: 'Revisar',
+      tone: Math.abs(diff) < 0.005 ? 'default' : 'danger',
+    })
+    if (!ok) {
+      closing.current = false
+      return
+    }
     setBusy(true)
     try {
       const c = await cashApi.close(op, co, ke, note)
@@ -84,6 +110,7 @@ export default function CashPage() {
       toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudo cerrar la caja.' })
     } finally {
       setBusy(false)
+      closing.current = false
     }
   }
 
@@ -210,8 +237,15 @@ export default function CashPage() {
               <Input id="cj-kept" inputMode="decimal" className="num" value={kept} onChange={(e) => setKept(e.target.value)} />
             </Field>
             {withdraw !== null && withdraw >= 0 && <p className="text-sm font-bold text-ink-soft">Se retira: <span className="num text-ink">{formatPrice(withdraw)}</span></p>}
-            <Field label="Nota (opcional)" htmlFor="cj-note">
-              <Input id="cj-note" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej.: faltante por vuelto mal dado" />
+            <Field label={noteRequired ? 'Nota (obligatoria: explica la diferencia)' : 'Nota (opcional)'} htmlFor="cj-note" error={noteError ?? undefined}>
+              <Input
+                id="cj-note"
+                maxLength={200}
+                value={note}
+                onChange={(e) => (setNote(e.target.value), setNoteError(null))}
+                placeholder="Ej.: faltante por vuelto mal dado"
+                aria-invalid={!!noteError}
+              />
             </Field>
             <Button type="submit" variant="primary" className="h-12" disabled={busy || !valid}>
               {busy ? <Loader2 className="size-5 animate-spin" /> : <Wallet className="size-5" aria-hidden />} Cerrar caja

@@ -6,6 +6,7 @@
  */
 import { findCoupon, ivaContained, priceFor, round2 } from '@/lib/pricing'
 import { quote } from '@/lib/cards'
+import { cashNoteProblem } from '@/lib/cash'
 import { formatPrice, uid } from '@/lib/format'
 import type { BoardColor, CashClosing, CashMethodTotal, CashStatus, Category, Discount, InvoiceType, PaymentMethod, Product, Sale, SaleItem, Season, Settings, Supplier } from '@/types'
 import { audit } from './audit'
@@ -626,6 +627,8 @@ export const cashApi = {
     const db = await loadDb()
     const st = localCashStatus(db)
     const expected = round2(opening + st.cashNet)
+    const noteProblem = cashNoteProblem(round2(counted - expected), note)
+    if (noteProblem) throw new ApiError(400, noteProblem)
     const c: CashClosing = {
       id: uid('caja'),
       openedAt: st.from,
