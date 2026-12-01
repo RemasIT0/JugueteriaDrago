@@ -220,6 +220,9 @@ export interface Sale {
   installments?: number
   /** Recargo por cuotas, ya incluido en total. */
   surcharge?: number
+  /** Caja y sesión donde se registró (mostrador, con varias cajas). */
+  registerId?: string | null
+  sessionId?: string | null
   creditForLabel?: string | null
   /** Solo al buscar una venta para devolver: unidades ya devueltas por producto. */
   returned?: Record<string, number>
@@ -247,6 +250,57 @@ export interface CashStatus {
   byMethod: CashMethodTotal[]
   cashNet: number
   lastClosedBy?: string | null
+}
+
+/** Caja física (con varias cajas): nombre, activa y quiénes pueden operarla. */
+export interface Register {
+  id: string
+  name: string
+  active: boolean
+  userIds: string[]
+  /** ¿Puede operarla quien consulta? */
+  canOperate: boolean
+  /** Tiene sesiones o ventas: no se puede borrar, solo desactivar. */
+  hasHistory: boolean
+  /** Sesión abierta ahora, si hay. */
+  session: RegisterSession | null
+}
+
+/** Una apertura de caja: un único responsable, fondo inicial, movimientos y cierre. */
+export interface RegisterSession {
+  id: string
+  registerId: string
+  registerName?: string
+  responsibleId: string
+  responsibleName: string
+  openedAt: string
+  openingCash: number
+  closedAt?: string | null
+  closedByName?: string | null
+  /** Por medio de pago (efectivo aparte de tarjetas, transferencias y Mercado Pago). */
+  byMethod: CashMethodTotal[]
+  cashIn: number
+  cashOut: number
+  /** Efectivo que debería haber: null para quien cuenta a ciegas (hasta cerrar). */
+  expectedCash: number | null
+  countedCash?: number | null
+  difference?: number | null
+  keptCash?: number | null
+  note: string
+}
+
+export interface CashMovement {
+  kind: 'ingreso' | 'egreso'
+  amount: number
+  reason: string
+  userName: string
+  at: string
+}
+
+export interface SessionDetail extends RegisterSession {
+  registerName: string
+  movements: CashMovement[]
+  sales: { id: string; label: string; at: string; total: number; paymentMethod: PaymentMethod; status: Sale['status']; userName: string }[]
 }
 
 export interface CashClosing {

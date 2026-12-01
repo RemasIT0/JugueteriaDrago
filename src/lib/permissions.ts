@@ -33,6 +33,8 @@ const MATRIX = {
   // Cerrar el turno lo hace quien atiende; el historial de cierres (con diferencias) lo ve el dueño.
   'caja.cerrar': ['dueno', 'vendedor'],
   'caja.historial': ['dueno'],
+  // Crear, editar y autorizar cajas, y cerrar la de otro (reasignar).
+  'cajas.gestionar': ['dueno'],
   'pedidos.gestionar': ['dueno', 'vendedor'],
   'facturacion.ver': ['dueno'],
   'ajustes.gestionar': ['dueno'],

@@ -7,6 +7,7 @@
 import { findCoupon, ivaContained, priceFor, round2 } from '@/lib/pricing'
 import { quote } from '@/lib/cards'
 import { cashNoteProblem } from '@/lib/cash'
+import { localSaleSession } from './registers'
 import { formatPrice, uid } from '@/lib/format'
 import type { BoardColor, CashClosing, CashMethodTotal, CashStatus, Category, Discount, InvoiceType, PaymentMethod, Product, Sale, SaleItem, Season, Settings, Supplier } from '@/types'
 import { audit } from './audit'
@@ -197,6 +198,8 @@ export interface CheckoutInput {
   /** Tarjeta (débito o crédito) y cuotas: el recargo lo calcula el sistema con la lista de Tarjetas y cuotas. */
   card?: string | null
   installments?: number
+  /** Caja donde se cobra (con varias cajas). */
+  registerId?: string | null
 }
 const PAYMENT_IDS: PaymentMethod[] = ['efectivo', 'debito', 'credito', 'transferencia', 'mercadopago']
 
@@ -274,6 +277,8 @@ async function localCheckout(input: CheckoutInput): Promise<Sale> {
   const db = await loadDb()
   const settings = db.settings[0]
   const now = Date.now()
+  // En el mostrador, con varias cajas: caja abierta y autorizada (misma regla que la base).
+  const sess = input.channel === 'mostrador' ? localSaleSession(db, input.registerId) : null
 
   const items: SaleItem[] = []
   for (const line of input.items) {
@@ -325,6 +330,8 @@ async function localCheckout(input: CheckoutInput): Promise<Sale> {
     test: input.test,
     userId: currentUser()?.id ?? null,
     requestId: input.requestId ?? null,
+    registerId: sess?.registerId ?? null,
+    sessionId: sess?.id ?? null,
   }
 
   for (const i of items) {
@@ -370,14 +377,17 @@ export const ordersApi = {
   },
 
   /** Retiró y pagó: recién ahora es venta, recibe número de comprobante y cuenta en reportes con fecha de hoy. */
-  async complete(id: string, paymentMethod: PaymentMethod, card: string | null = null, installments = 1): Promise<Sale> {
-    if (cloud) return rpc('reservation_complete', { p_id: id, p_payment: paymentMethod, p_card: card, p_installments: installments })
+  async complete(id: string, paymentMethod: PaymentMethod, card: string | null = null, installments = 1, registerId: string | null = null): Promise<Sale> {
+    if (cloud) return rpc('reservation_complete', { p_id: id, p_payment: paymentMethod, p_card: card, p_installments: installments, ...(registerId ? { p_register: registerId } : {}) })
     requirePermission('pedidos.gestionar')
     if (!PAYMENT_IDS.includes(paymentMethod)) throw new ApiError(400, 'Medio de pago inválido')
     const db = await loadDb()
     const sale = db.sales.find((s) => s.id === id)
     if (!sale) throw new ApiError(404, 'La reserva ya no existe')
     if (sale.status !== 'reservada') throw new ApiError(409, 'Esta reserva ya se resolvió')
+    const pickSess = localSaleSession(db, registerId)
+    sale.registerId = pickSess?.registerId ?? null
+    sale.sessionId = pickSess?.id ?? null
     // El medio de pago puede cambiar al retirar: el recargo se recalcula sobre el total sin recargo.
     const q = quote(db.settings[0].cards ?? [], paymentMethod, card, installments, round2(sale.total - (sale.surcharge ?? 0)))
     if (!q.ok) throw new ApiError(400, q.error)
@@ -460,6 +470,8 @@ export interface ExchangeInput {
   reason?: string
   /** Identificador de la operación: repetida, devuelve lo ya registrado. */
   requestId?: string
+  /** Caja donde se atiende (con varias cajas). */
+  registerId?: string | null
 }
 
 /** Unidades ya devueltas de cada producto de una venta. */
@@ -518,6 +530,7 @@ async function localExchange(input: ExchangeInput): Promise<{ credit: Sale; sale
   if (!o) throw new ApiError(404, 'La venta original ya no existe')
   if (o.status !== 'completada' || o.creditFor) throw new ApiError(409, 'Solo se puede devolver de una venta cobrada')
   const returned = returnedOf(db.sales, o.id)
+  const exSess = localSaleSession(db, input.registerId)
   const items: SaleItem[] = []
   for (const line of input.returns) {
     if (!Number.isInteger(line.qty) || line.qty <= 0) throw new ApiError(400, 'Cantidad inválida')
@@ -557,6 +570,8 @@ async function localExchange(input: ExchangeInput): Promise<{ credit: Sale; sale
     creditForLabel: invoiceLabel(o),
     voidReason: input.reason?.trim() || undefined,
     requestId: input.requestId ?? null,
+    registerId: exSess?.registerId ?? null,
+    sessionId: exSess?.id ?? null,
   }
   for (const i of items) {
     if (!i.restock) continue
@@ -569,7 +584,7 @@ async function localExchange(input: ExchangeInput): Promise<{ credit: Sale; sale
   db.sales.unshift(credit)
   await Promise.all([save('products'), save('movements'), save('sales')])
   const sale = input.items.length
-    ? await salesApi.checkout({ channel: 'mostrador', items: input.items, customer: o.customer, paymentMethod: input.paymentMethod, invoiceType: o.invoiceType, test: o.test, requestId: input.requestId && `${input.requestId}:venta` })
+    ? await salesApi.checkout({ channel: 'mostrador', items: input.items, customer: o.customer, paymentMethod: input.paymentMethod, invoiceType: o.invoiceType, test: o.test, requestId: input.requestId && `${input.requestId}:venta`, registerId: input.registerId })
     : null
   await audit(
     sale ? 'Cambio' : 'Devolución',
@@ -625,6 +640,7 @@ export const cashApi = {
     if (!(counted >= 0)) throw new ApiError(400, 'Escribe cuánto efectivo contaste')
     if (!(kept >= 0) || kept > counted) throw new ApiError(400, 'Lo que queda en caja tiene que estar entre 0 y lo contado')
     const db = await loadDb()
+    if (db.registers.some((r) => r.active)) throw new ApiError(409, 'La tienda trabaja con cajas: cierra cada caja desde Cierre de caja (actualiza la página).')
     const st = localCashStatus(db)
     const expected = round2(opening + st.cashNet)
     const noteProblem = cashNoteProblem(round2(counted - expected), note)

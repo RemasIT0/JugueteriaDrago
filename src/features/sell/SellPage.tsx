@@ -39,6 +39,7 @@ import { ask } from '@/lib/ask'
 import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
 import type { InvoiceType, PaymentMethod, Sale } from '@/types'
+import { RegisterPicker, useDeviceRegister } from '@/features/cash/RegisterPicker'
 
 const PAYMENTS: { id: PaymentMethod; label: string }[] = [
   { id: 'efectivo', label: 'Efectivo' },
@@ -328,6 +329,8 @@ export default function SellPage() {
 
   // Candado inmediato: el botón se deshabilita recién al redibujar, y un doble toque llega antes.
   const charging = useRef(false)
+  // Con varias cajas, la venta se registra en la caja elegida en este equipo.
+  const deviceRegister = useDeviceRegister()
   const charge = async () => {
     if (charging.current) return
     charging.current = true
@@ -357,6 +360,7 @@ export default function SellPage() {
           items: rows.map((r) => ({ productId: r.productId, qty: r.qty })),
           paymentMethod: pay,
           reason,
+          registerId: deviceRegister.register?.id ?? null,
         })
         void useInventory.getState().refreshProducts()
         if (useSales.getState().status === 'ready') void useSales.getState().load(true)
@@ -391,6 +395,7 @@ export default function SellPage() {
         installments,
         invoiceType: invoice,
         test: false,
+        registerId: deviceRegister.register?.id ?? null,
       })
       setDone({ docs: [sale], change, net: sale.total })
       reset()
@@ -418,6 +423,8 @@ export default function SellPage() {
           </Button>
         )}
       </header>
+
+      <RegisterPicker />
 
       <AnimatePresence initial={false}>{finding && <FindOriginal onPick={pickOriginal} onClose={() => setFinding(false)} />}</AnimatePresence>
 

@@ -12,7 +12,7 @@ interface OrdersState {
   orders: Sale[]
   load: (force?: boolean) => Promise<void>
   /** Retiró y pagó: pasa a venta con comprobante. */
-  complete: (id: string, payment: PaymentMethod, card?: string | null, installments?: number) => Promise<Sale>
+  complete: (id: string, payment: PaymentMethod, card?: string | null, installments?: number, registerId?: string | null) => Promise<Sale>
   /** No vino / se arrepintió: el stock vuelve. */
   cancel: (id: string, reason: string) => Promise<void>
   releaseExpired: () => Promise<number>
@@ -39,8 +39,8 @@ export const useOrders = create<OrdersState>((set, get) => {
         set({ status: 'error', error: e instanceof Error ? e.message : 'No se pudieron cargar los pedidos.' })
       }
     },
-    async complete(id, payment, card = null, installments = 1) {
-      const sale = await ordersApi.complete(id, payment, card, installments)
+    async complete(id, payment, card = null, installments = 1, registerId = null) {
+      const sale = await ordersApi.complete(id, payment, card, installments, registerId)
       replace(sale)
       refreshSales()
       return sale
