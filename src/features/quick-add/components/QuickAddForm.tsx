@@ -6,6 +6,7 @@ import { Controller, useForm } from 'react-hook-form'
 import { Button, Kbd } from '@/components/ui/Button'
 import { Field, Input } from '@/components/ui/Field'
 import { StockPips } from '@/components/ui/Board'
+import { askText } from '@/lib/ask'
 import { toast } from '@/components/ui/Toaster'
 import { formatAge, formatPrice, uid } from '@/lib/format'
 import { marginFor, realMargin, recommendedPrice } from '@/lib/pricing'
@@ -132,7 +133,7 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef }: Props)
   )
 
   const createCategory = async () => {
-    const name = prompt('Nombre de la nueva categoría')?.trim()
+    const name = await askText({ title: 'Nueva categoría', message: 'Se crea con los valores de siempre (desde 3 años, sin pilas, stock mínimo 5). Después la puedes ajustar en Categorías.', label: 'Nombre de la categoría', placeholder: 'Ej.: Disfraces', confirmLabel: 'Crear categoría', maxLength: 40 })
     if (!name) return
     try {
       const cat = await addCategory({ name, color: nextBoardColor(categories), defaults: { ageMin: 3, batteries: false, minStock: 5 } })

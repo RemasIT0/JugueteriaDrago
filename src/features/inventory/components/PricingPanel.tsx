@@ -16,7 +16,7 @@ import type { ProductRow } from '@/types'
 export function PricingPanel({ product }: { product: ProductRow }) {
   const { categories, settings, seasons, discounts, update } = useInventory()
   const canCost = useCan('costos.ver')
-  const canEdit = useCan('categorias.editar') // el dueño edita precios
+  const canEdit = useCan('precios.editar')
   const canTag = useCan('productos.crear')
   const [editing, setEditing] = useState(false)
   const [price, setPrice] = useState(String(product.price))
@@ -32,7 +32,8 @@ export function PricingPanel({ product }: { product: ProductRow }) {
   const save = async () => {
     const p = parseAmount(price)
     const c = cost.trim() === '' ? null : parseAmount(cost)
-    if (!Number.isFinite(p) || p < 0 || (c !== null && (!Number.isFinite(c) || c < 0))) return toast({ tone: 'error', text: 'Revisa los montos.' })
+    if (!Number.isFinite(p) || p <= 0) return toast({ tone: 'error', text: 'El precio de venta tiene que ser mayor a $0.' })
+    if (c !== null && (!Number.isFinite(c) || c < 0)) return toast({ tone: 'error', text: 'El precio de compra no puede ser negativo.' })
     setBusy(true)
     try {
       await update(product.id, { price: p, cost: c })

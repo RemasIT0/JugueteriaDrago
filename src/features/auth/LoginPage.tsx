@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { Button } from '@/components/ui/Button'
 import { Field, Input } from '@/components/ui/Field'
 import { useAuth } from '@/stores/auth'
+import { useWelcome } from '@/features/welcome/WelcomePage'
 import { AuthLayout } from './AuthLayout'
 import { PasswordInput } from './PasswordInput'
 
@@ -66,6 +67,9 @@ export default function LoginPage() {
           Ingresar
         </Button>
         <p className="text-center text-xs font-semibold text-ink-soft">¿Olvidaste la contraseña? El dueño puede asignarte una nueva desde Usuarios.</p>
+        <button type="button" onClick={useWelcome.getState().show} className="mx-auto rounded-lg px-2 py-1 text-sm font-extrabold text-turquesa-ink hover:bg-turquesa-wash">
+          ¿Primera vez? Ver cómo funciona el sistema
+        </button>
       </form>
     </AuthLayout>
   )

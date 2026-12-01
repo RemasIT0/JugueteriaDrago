@@ -20,3 +20,6 @@ export const STOCK_LABEL: Record<StockLevel, string> = { bajo: 'Bajo', medio: 'M
 
 export const uid = (prefix: string) =>
   `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`
+
+/** Identificador único de una operación (cobro, cambio). randomUUID no existe fuera de https/localhost: p. ej. otra PC por la red local. */
+export const opId = () => globalThis.crypto?.randomUUID?.() ?? `${uid('op')}${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`

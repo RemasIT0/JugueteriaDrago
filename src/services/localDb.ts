@@ -9,7 +9,7 @@
 import { createStore, get, set } from 'idb-keyval'
 import { defaultSeasons, defaultSettings } from '@/lib/defaults'
 import { cloud, rpc, sb } from './supabase'
-import type { AuditEntry, Category, Discount, Product, Sale, Season, Settings, StockMovement, Supplier, User, CashClosing } from '@/types'
+import type { AuditEntry, Category, Discount, PriceChange, Product, Sale, Season, Settings, StockMovement, Supplier, User, CashClosing } from '@/types'
 
 export interface Tables {
   products: Product[]
@@ -25,6 +25,8 @@ export interface Tables {
   settings: Settings[]
   /** Cierres de caja. */
   closings: CashClosing[]
+  /** Historial de precios. */
+  priceChanges: (PriceChange & { productId: string })[]
 }
 
 /** Versión del esquema: si cambia la forma de los datos, aquí va la migración no destructiva. */
@@ -34,7 +36,7 @@ const store = createStore('dragotoy', 'tablas')
 let cache: Tables | null = null
 let loading: Promise<Tables> | null = null
 
-const EMPTY: Tables = { products: [], categories: [], suppliers: [], movements: [], users: [], audit: [], sales: [], discounts: [], seasons: [], settings: [], closings: [] }
+const EMPTY: Tables = { products: [], categories: [], suppliers: [], movements: [], users: [], audit: [], sales: [], discounts: [], seasons: [], settings: [], closings: [], priceChanges: [] }
 
 export function loadDb(): Promise<Tables> {
   if (cache) return Promise.resolve(cache)
@@ -79,6 +81,10 @@ async function migrate(db: Tables) {
   }
   if (!db.settings.length) {
     db.settings = [defaultSettings()]
+    await save('settings')
+  } else if (db.settings[0].reservationDays === undefined || db.settings[0].cards === undefined) {
+    // Configuración anterior: se completan los campos nuevos (3 días de reserva, que era lo fijo; tarjetas iniciales).
+    db.settings[0] = { ...defaultSettings(), ...db.settings[0] }
     await save('settings')
   }
   if (v !== SCHEMA_VERSION) await set('schemaVersion', SCHEMA_VERSION, store)

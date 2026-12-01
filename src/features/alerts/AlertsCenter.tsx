@@ -1,12 +1,31 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { LuBell as Bell, LuBellRing as BellRing, LuCalendarClock as CalendarClock, LuCheckCheck as CheckCheck, LuPackageX as PackageX, LuShoppingBag as ShoppingBag, LuX as X } from 'react-icons/lu'
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import clsx from 'clsx'
 import { Drawer } from '@/components/ui/Drawer'
 import { useInventory } from '@/stores/inventory'
+import { useAuth } from '@/stores/auth'
 import { useGuide } from '@/stores/guide'
 import { useAlerts, type Alert } from './useAlerts'
+
+/** Pantallas de trabajo donde el aviso emergente nunca se abre solo. */
+const QUIET_PATHS = ['/vender', '/caja', '/carga', '/pedidos']
+const shownKey = (userId: string) => `dragotoy-avisos-mostrados-${userId}`
+function shownThisSession(userId: string) {
+  try {
+    return sessionStorage.getItem(shownKey(userId)) === '1'
+  } catch {
+    return false
+  }
+}
+function markShown(userId: string) {
+  try {
+    sessionStorage.setItem(shownKey(userId), '1')
+  } catch {
+    /* sin almacenamiento: puede volver a aparecer, pero no tapa las pantallas de trabajo */
+  }
+}
 
 /** Campana con contador + aviso emergente cuando hay algo nuevo para revisar. */
 export function AlertsBell({ variant }: { variant: 'rail' | 'header' }) {
@@ -17,15 +36,37 @@ export function AlertsBell({ variant }: { variant: 'rail' | 'header' }) {
   // Mientras se recorre la guía de uso, el aviso emergente espera para no taparla.
   const guideOpen = useGuide((s) => s.open)
   const navigate = useNavigate()
+  const path = useLocation().pathname
+  const userId = useAuth((s) => s.user?.id ?? 'anon')
+  // En Inicio los avisos ya están en la lista «Para revisar hoy»: el emergente sería repetido.
+  const onHome = path === '/inicio'
+  // Donde se atiende o se cuenta plata, el emergente no se abre solo: taparía el ticket o el arqueo.
+  const busy = QUIET_PATHS.includes(path)
 
-  // Aviso emergente: aparece si hay avisos sin ver; al cerrarlo quedan vistos.
+  // Aviso emergente: una sola vez por sesión y fuera de las pantallas de trabajo. Después, los avisos
+  // nuevos solo actualizan el número y el movimiento de la campana (siguen a un toque).
   useEffect(() => {
-    if (ready && unseen.length > 0 && variant === 'rail') {
-      const t = setTimeout(() => setPopup(true), 900)
-      return () => clearTimeout(t)
+    if (!ready || !unseen.length || variant !== 'rail' || busy || onHome || shownThisSession(userId)) {
+      if (!unseen.length || busy) setPopup(false)
+      return
     }
-    if (!unseen.length) setPopup(false)
-  }, [ready, unseen.length, variant])
+    const t = setTimeout(() => (markShown(userId), setPopup(true)), 900)
+    return () => clearTimeout(t)
+  }, [ready, unseen.length, variant, busy, onHome, userId])
+
+  // Los avisos de stock (uno por producto) se agrupan: con catálogos grandes serían cientos de líneas.
+  const unseenStock = unseen.filter((a) => a.productId)
+  const unseenOther = unseen.filter((a) => !a.productId)
+  const allStock = alerts.filter((a) => a.productId)
+  const allOther = alerts.filter((a) => !a.productId)
+  const grouped = (list: Alert[]) => list.length > GROUP_FROM
+  const badge = unseenOther.length + (grouped(unseenStock) ? 1 : unseenStock.length)
+  const goRestock = (list: Alert[]) => {
+    markSeen(list)
+    setOpen(false)
+    setPopup(false)
+    navigate('/?stock=bajo')
+  }
 
   const go = (a: Alert) => {
     markSeen([a])
@@ -46,20 +87,20 @@ export function AlertsBell({ variant }: { variant: 'rail' | 'header' }) {
           'relative grid place-items-center rounded-xl transition-colors',
           variant === 'rail' ? 'size-10 text-rail-ink hover:bg-rail-hover hover:text-white' : 'size-10 text-rail-ink hover:bg-rail-hover',
         )}
-        aria-label={unseen.length ? `Avisos: ${unseen.length} sin ver` : 'Avisos'}
+        aria-label={badge ? `Avisos: ${badge} sin ver` : 'Avisos'}
       >
         <motion.span animate={unseen.length ? { rotate: [0, -14, 12, -8, 0] } : {}} transition={{ duration: 0.8, repeat: unseen.length ? Infinity : 0, repeatDelay: 4 }}>
           {unseen.length ? <BellRing className="size-5" /> : <Bell className="size-5" />}
         </motion.span>
-        {unseen.length > 0 && (
+        {badge > 0 && (
           <span className="num absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-coral px-1 text-2xs font-black text-on-fill ring-2 ring-rail">
-            {unseen.length > 99 ? '99+' : unseen.length}
+            {badge > 99 ? '99+' : badge}
           </span>
         )}
       </button>
 
       <AnimatePresence>
-        {popup && !guideOpen && (
+        {popup && !guideOpen && !onHome && (
           <motion.div
             role="alertdialog"
             aria-label="Avisos para revisar"
@@ -72,18 +113,23 @@ export function AlertsBell({ variant }: { variant: 'rail' | 'header' }) {
             <div className="flex items-center gap-3 bg-coral px-5 py-3 text-on-fill">
               <BellRing className="size-5" aria-hidden />
               <p className="flex-1 font-black">
-                {unseen.length} {unseen.length === 1 ? 'aviso para revisar' : 'avisos para revisar'}
+                {badge} {badge === 1 ? 'aviso para revisar' : 'avisos para revisar'}
               </p>
               <button onClick={() => setPopup(false)} className="grid size-8 place-items-center rounded-lg hover:bg-black/10" aria-label="Cerrar sin marcar">
                 <X className="size-4" />
               </button>
             </div>
             <ul className="max-h-64 divide-y divide-line overflow-y-auto">
-              {unseen.slice(0, 6).map((a) => (
+              {unseenOther.slice(0, 5).map((a) => (
                 <AlertRow key={a.id} alert={a} onClick={() => go(a)} />
               ))}
+              {grouped(unseenStock) ? (
+                <RestockRow list={unseenStock} onClick={() => goRestock(unseenStock)} />
+              ) : (
+                unseenStock.map((a) => <AlertRow key={a.id} alert={a} onClick={() => go(a)} />)
+              )}
             </ul>
-            {unseen.length > 6 && <p className="px-5 pb-1 pt-2 text-xs font-bold text-ink-soft">y {unseen.length - 6} más…</p>}
+            {unseenOther.length > 5 && <p className="px-5 pb-1 pt-2 text-xs font-bold text-ink-soft">y {unseenOther.length - 5} más…</p>}
             <div className="flex gap-2 p-3">
               <button onClick={dismiss} className="flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-ink text-sm font-extrabold text-ground">
                 <CheckCheck className="size-4" aria-hidden /> Entendido
@@ -110,14 +156,46 @@ export function AlertsBell({ variant }: { variant: 'rail' | 'header' }) {
             <p className="rounded-2xl bg-sunken px-4 py-10 text-center font-bold text-ink-soft">Todo en orden: nada para reponer.</p>
           ) : (
             <ul className="divide-y divide-line overflow-hidden rounded-2xl border-2 border-line">
-              {alerts.map((a) => (
+              {allOther.map((a) => (
                 <AlertRow key={a.id} alert={a} seen={!unseen.includes(a)} onClick={() => go(a)} />
               ))}
+              {grouped(allStock) ? (
+                <RestockRow list={allStock} seen={!unseenStock.length} onClick={() => goRestock(allStock)} />
+              ) : (
+                allStock.map((a) => <AlertRow key={a.id} alert={a} seen={!unseen.includes(a)} onClick={() => go(a)} />)
+              )}
             </ul>
           )}
         </div>
       </Drawer>
     </>
+  )
+}
+
+/** A partir de cuántos avisos de stock se muestran juntos en una sola línea. */
+const GROUP_FROM = 3
+
+/** Una línea para todos los juguetes por reponer: lleva al inventario filtrado por stock bajo. */
+function RestockRow({ list, seen, onClick }: { list: Alert[]; seen?: boolean; onClick: () => void }) {
+  const out = list.filter((a) => a.title.startsWith('Agotado')).length
+  const names = list.slice(0, 2).map((a) => a.title.replace(/^(Agotado|Reponer): /, ''))
+  return (
+    <li>
+      <button onClick={onClick} className={clsx('flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-sunken', seen && 'opacity-60')}>
+        <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-peligro-wash text-peligro">
+          <PackageX className="size-4" aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-extrabold">
+            Para reponer: {list.length} productos{out ? ` (${out} agotados)` : ''}
+          </span>
+          <span className="block truncate text-xs font-semibold text-ink-soft">
+            {names.join(', ')}
+            {list.length > 2 ? '… · Ver en el inventario' : ''}
+          </span>
+        </span>
+      </button>
+    </li>
   )
 }
 

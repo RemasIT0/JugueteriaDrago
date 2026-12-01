@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Kbd } from '@/components/ui/Button'
 import { Select } from '@/components/ui/Field'
+import { ask } from '@/lib/ask'
 import { toast } from '@/components/ui/Toaster'
 import { useInventory } from '@/stores/inventory'
 import { useCan } from '@/stores/auth'
@@ -36,9 +37,13 @@ export default function QuickAddPage() {
   const [setupOpen, setSetupOpen] = useState(false)
 
   /** Cerrar el lote se puede deshacer: el lote anterior queda guardado hasta que cierre el aviso. */
-  const closeLote = () => {
+  const closeLote = async () => {
     const prev = lote
-    if (prev.entries.length && !confirm(`¿Cerrar el lote de ${prev.entries.length} productos y empezar otro?`)) return
+    if (
+      prev.entries.length &&
+      !(await ask({ title: `¿Cerrar el lote de ${prev.entries.length} ${prev.entries.length === 1 ? 'producto' : 'productos'}?`, message: 'Los productos ya quedaron guardados. Se empieza un lote nuevo vacío.', confirmLabel: 'Cerrar y empezar otro' }))
+    )
+      return
     startNew()
     toast({
       tone: 'ok',

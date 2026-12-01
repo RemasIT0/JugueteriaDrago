@@ -19,6 +19,8 @@ export interface Answer {
   text: string
   items?: { label: string; value: string; productId?: string }[]
   link?: { to: string; label: string }
+  /** Pasos numerados (por ejemplo, cómo se usa una pantalla). */
+  steps?: string[]
 }
 
 export interface Ctx {

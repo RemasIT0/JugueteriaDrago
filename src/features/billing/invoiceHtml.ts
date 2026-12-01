@@ -1,4 +1,5 @@
 import { formatPrice } from '@/lib/format'
+import { paymentDetail } from '@/lib/cards'
 import { invoiceLabel } from '@/services/commerce'
 import type { Sale, Settings } from '@/types'
 import { openPrintable } from '@/lib/print'
@@ -59,7 +60,7 @@ ${sale.test ? '<div class="test">PRUEBA</div>' : ''}
 <div class="head">
   <div class="brand">${logoSvg('#000000', 52)}<div><h1>${esc(b.name || 'DragoToY')}</h1><small>${esc(b.address || 'Domicilio sin cargar')}</small><small>CUIT ${esc(b.cuit || 'sin cargar')} · ${esc(b.ivaCondition)}</small></div></div>
   <div class="type">${pending ? 'R' : sale.invoiceType}</div>
-  <div><strong>${esc(invoiceLabel(sale))}</strong><small>Fecha ${date}</small>${credit ? `<small><strong>Devolución sobre ${esc(sale.creditForLabel ?? 'la venta original')}</strong></small><small>Se devolvió con: ${PAY[sale.paymentMethod]}</small>${sale.voidReason ? `<small>Motivo: ${esc(sale.voidReason)}</small>` : ''}` : ''}<small>Canal: ${sale.channel === 'tienda' ? 'tienda online' : 'mostrador'} · ${pending ? 'Pagará con' : 'Pago'}: ${PAY[sale.paymentMethod]}</small>${pending && until ? `<small><strong>Guardada hasta el ${until}</strong></small>` : ''}${sale.status === 'cancelada' ? `<small class="void">CANCELADA: ${esc(sale.voidReason ?? '')}</small>` : ''}
+  <div><strong>${esc(invoiceLabel(sale))}</strong><small>Fecha ${date}</small>${credit ? `<small><strong>Devolución sobre ${esc(sale.creditForLabel ?? 'la venta original')}</strong></small><small>Se devolvió con: ${PAY[sale.paymentMethod]}</small>${sale.voidReason ? `<small>Motivo: ${esc(sale.voidReason)}</small>` : ''}` : ''}<small>Canal: ${sale.channel === 'tienda' ? 'tienda online' : 'mostrador'} · ${pending ? 'Pagará con' : 'Pago'}: ${esc(paymentDetail(settings.cards, sale, PAY[sale.paymentMethod], formatPrice))}</small>${pending && until ? `<small><strong>Guardada hasta el ${until}</strong></small>` : ''}${sale.status === 'cancelada' ? `<small class="void">CANCELADA: ${esc(sale.voidReason ?? '')}</small>` : ''}
   ${sale.status === 'anulada' ? `<small class="void">ANULADA ${new Date(sale.voidedAt!).toLocaleDateString('es-AR')}: ${esc(sale.voidReason ?? '')}</small>` : ''}</div>
 </div>
 <div class="party"><strong>${esc(sale.customer.name)}</strong>
@@ -69,6 +70,7 @@ ${sale.test ? '<div class="test">PRUEBA</div>' : ''}
   ${n.promos > 0 || n.coupon > 0 ? `<div><span>Subtotal${n.isA ? ' neto' : ''}</span><span>${formatPrice(n.subtotal)}</span></div>` : ''}
   ${n.promos > 0 ? `<div class="disc"><span>Promociones</span><span>−${formatPrice(n.promos)}</span></div>` : ''}
   ${n.coupon > 0 ? `<div class="disc"><span>Cupón ${esc(sale.couponCode ?? '')}${sale.couponPercent ? ` (−${sale.couponPercent}%)` : ''}</span><span>−${formatPrice(n.coupon)}</span></div>` : ''}
+  ${n.surcharge > 0 ? `<div><span>Recargo ${sale.installments ?? 1} cuotas</span><span>+${formatPrice(n.surcharge)}</span></div>` : ''}
   ${n.isA ? `<div class="sep"><span>Neto gravado</span><span>${formatPrice(n.net)}</span></div><div><span>IVA ${rate}%</span><span>${formatPrice(n.iva)}</span></div>` : ''}
   <div class="big"><span>Total</span><span>${formatPrice(sale.total)}</span></div>
   ${sale.invoiceType !== 'A' ? `<div><small>IVA contenido (Ley 27.743): ${formatPrice(sale.iva)}</small></div>` : ''}

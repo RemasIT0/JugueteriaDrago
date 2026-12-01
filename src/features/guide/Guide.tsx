@@ -28,7 +28,11 @@ type Step = {
 }
 
 /** Qué hace cada sección y cómo se usa, en las palabras del local. */
-const SECTION_HELP: Record<string, { body: string; how?: string[] }> = {
+export const SECTION_HELP: Record<string, { body: string; how?: string[] }> = {
+  '/inicio': {
+    body: 'El resumen del día: cuánto se vendió hoy, qué reservas esperan al cliente y qué juguetes hay que reponer.',
+    how: ['«Nueva venta» te lleva directo al mostrador.', 'Toca una reserva o un juguete para abrirlo.', 'Todo se actualiza solo mientras trabajas.'],
+  },
   '/': {
     body: 'Todos los juguetes del local con su stock, precio y costo. Los que tienen poco stock se marcan para que sepas qué reponer.',
     how: ['Busca por nombre o código.', 'Filtra por categoría o por stock bajo.', 'Toca un juguete para editarlo, cambiar su foto o ver sus movimientos.'],

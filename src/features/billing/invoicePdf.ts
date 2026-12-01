@@ -1,4 +1,5 @@
 import { formatPrice } from '@/lib/format'
+import { paymentDetail } from '@/lib/cards'
 import { invoiceLabel } from '@/services/commerce'
 import type { Sale, Settings } from '@/types'
 import { paymentLabel } from './invoiceHtml'
@@ -75,8 +76,12 @@ export async function invoicePdf(original: Sale, settings: Settings): Promise<Bl
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(8)
   doc.setTextColor(...SOFT)
-  doc.text(t(b.address || 'Domicilio sin cargar'), M + 23, top + 16, { maxWidth: midX - M - 26 })
-  doc.text(t(`CUIT ${b.cuit || 'sin cargar'} · ${b.ivaCondition}`), M + 23, top + 21, { maxWidth: midX - M - 26 })
+  // El domicilio y el CUIT pueden ocupar varias líneas: cada bloque empieza debajo del anterior.
+  const leftW = midX - M - 26
+  const address = doc.splitTextToSize(t(b.address || 'Domicilio sin cargar'), leftW) as string[]
+  doc.text(address, M + 23, top + 16)
+  const cuitY = top + 16 + address.length * 3.6 + 1.4
+  doc.text(doc.splitTextToSize(t(`CUIT ${b.cuit || 'sin cargar'} · ${b.ivaCondition}`), leftW) as string[], M + 23, cuitY)
   doc.setTextColor(...INK)
 
   doc.setFont('helvetica', 'bold')
@@ -94,7 +99,7 @@ export async function invoicePdf(original: Sale, settings: Settings): Promise<Bl
   const date = new Date(sale.at).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })
   const lines: string[] = [`Fecha ${date}`]
   if (credit) lines.push(`Devolución sobre ${sale.creditForLabel ?? 'la venta original'}`, `Se devolvió con: ${paymentLabel(sale.paymentMethod)}`)
-  lines.push(`Canal: ${sale.channel === 'tienda' ? 'tienda online' : 'mostrador'} · ${pending ? 'Pagará con' : 'Pago'}: ${paymentLabel(sale.paymentMethod)}`)
+  lines.push(`Canal: ${sale.channel === 'tienda' ? 'tienda online' : 'mostrador'} · ${pending ? 'Pagará con' : 'Pago'}: ${paymentDetail(settings.cards, sale, paymentLabel(sale.paymentMethod), money)}`)
   if (pending && sale.expiresAt) lines.push(`Guardada hasta el ${new Date(sale.expiresAt).toLocaleString('es-AR', { dateStyle: 'long', timeStyle: 'short' })}`)
   if (sale.status === 'cancelada') lines.push(`CANCELADA: ${sale.voidReason ?? ''}`)
   if (sale.status === 'anulada') lines.push(`ANULADA: ${sale.voidReason ?? ''}`)
@@ -180,6 +185,7 @@ export async function invoicePdf(original: Sale, settings: Settings): Promise<Bl
   if (num.promos > 0 || num.coupon > 0) totalRow(`Subtotal${isA ? ' neto' : ''}`, money(num.subtotal))
   if (num.promos > 0) totalRow('Promociones', '-' + money(num.promos))
   if (num.coupon > 0) totalRow(`Cupón ${sale.couponCode ?? ''}${sale.couponPercent ? ` (-${sale.couponPercent}%)` : ''}`, '-' + money(num.coupon))
+  if (num.surcharge > 0) totalRow(`Recargo ${sale.installments ?? 1} cuotas`, '+' + money(num.surcharge))
   if (isA) {
     totalRow('Neto gravado', money(num.net))
     totalRow(`IVA ${rate}%`, money(num.iva))

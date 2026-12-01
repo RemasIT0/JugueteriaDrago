@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 import { LuShieldOff as ShieldOff } from 'react-icons/lu'
 import { AppShell } from '@/components/layout/AppShell'
 import { TableSkeleton } from '@/components/ui/Skeleton'
 import LoginPage from '@/features/auth/LoginPage'
 import SetupPage from '@/features/auth/SetupPage'
+import WelcomePage, { useWelcome } from '@/features/welcome/WelcomePage'
 import InventoryPage from '@/features/inventory/InventoryPage'
 import QuickAddPage from '@/features/quick-add/QuickAddPage'
 import type { Permission } from '@/lib/permissions'
@@ -29,6 +30,7 @@ const DiscountsPage = lazy(() => import('@/features/discounts/DiscountsPage'))
 const BillingPage = lazy(() => import('@/features/billing/BillingPage'))
 const SellPage = lazy(() => import('@/features/sell/SellPage'))
 const OrdersPage = lazy(() => import('@/features/orders/OrdersPage'))
+const HomePage = lazy(() => import('@/features/home/HomePage'))
 const CashPage = lazy(() => import('@/features/cash/CashPage'))
 // La tienda para clientes es un paquete aparte: no carga nada del panel interno.
 const StorePage = lazy(() => import('@/features/store/StorePage'))
@@ -51,6 +53,7 @@ const router = createBrowserRouter([
   {
     element: <AppShell />,
     children: [
+      { path: '/inicio', element: <Guard p="inventario.ver"><HomePage /></Guard> },
       { path: '/', element: <InventoryPage /> },
       { path: '/carga', element: <QuickAddPage /> },
       { path: '/vender', element: <Guard p="ventas.crear"><SellPage /></Guard> },
@@ -133,6 +136,20 @@ function Panel() {
     if (phase === 'in') void load()
   }, [phase, load])
 
+  // Recién al ingresar (desde la pantalla de ingreso o la configuración) se arranca en Inicio.
+  // Una recarga con la sesión abierta deja a la persona donde estaba (por ejemplo, en Inventario).
+  const prevPhase = useRef(phase)
+  useEffect(() => {
+    const from = prevPhase.current
+    prevPhase.current = phase
+    if (phase !== 'in') return
+    const justLoggedIn = from === 'login' || from === 'setup'
+    // Con la sesión abierta: abrir el sistema arranca en Inicio; recargar la página (F5) no.
+    const reloaded = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload'
+    if (!justLoggedIn && reloaded) return
+    if (window.location.pathname === '/' && !window.location.search) void router.navigate('/inicio', { replace: true })
+  }, [phase])
+
   // Si en otra pestaña (la tienda) hubo una venta, se refrescan stock y ventas sin recargar.
   useEffect(() => {
     if (phase !== 'in') return
@@ -154,8 +171,11 @@ function Panel() {
     if (phase === 'in' && canSales) void loadSales()
   }, [phase, canSales, loadSales])
 
+  // La presentación abre el sistema; al ingresar queda cerrada hasta que se vuelva a abrir el programa.
+  const welcome = useWelcome((s) => s.open)
   const screen =
     phase === 'checking' ? <Splash />
+    : welcome && phase !== 'in' ? <WelcomePage setup={phase === 'setup'} />
     : phase === 'error' ? <BootError message={bootError ?? ''} retry={() => void boot()} />
     : phase === 'setup' ? <SetupPage />
     : phase === 'login' ? <LoginPage />

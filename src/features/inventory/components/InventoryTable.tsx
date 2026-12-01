@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion'
 import { LuArrowDown as ArrowDown, LuArrowUp as ArrowUp, LuChevronsUpDown as ChevronsUpDown, LuCloudOff as CloudOff, LuLoaderCircle as Loader2 } from 'react-icons/lu'
+import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { CategoryTag, StockPips } from '@/components/ui/Board'
 import { formatDate } from '@/lib/format'
@@ -22,7 +23,23 @@ interface Props {
 
 const COLS = 'md:grid-cols-[minmax(0,2.6fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,0.8fr)]'
 
+/** Filas por tanda: con catálogos grandes (1.200+ juguetes) se dibujan de a poco al bajar. */
+const PAGE = 100
+
 export function InventoryTable({ rows, categories, discounts, sort, onSort, onOpen, selectedId }: Props) {
+  const [limit, setLimit] = useState(PAGE)
+  // Al cambiar la búsqueda o un filtro se vuelve a la primera tanda.
+  useEffect(() => setLimit(PAGE), [rows])
+  // Cerca del final de la lista se suma la tanda siguiente.
+  const sentinel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = sentinel.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && setLimit((l) => l + PAGE), { rootMargin: '600px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [limit, rows.length])
+  const shown = rows.length > limit ? rows.slice(0, limit) : rows
   const header = (key: SortKey | null, label: string, align: 'left' | 'right' = 'left') => {
     const active = key && sort.key === key
     const Icon = !active ? ChevronsUpDown : sort.dir === 'asc' ? ArrowUp : ArrowDown
@@ -54,7 +71,7 @@ export function InventoryTable({ rows, categories, discounts, sort, onSort, onOp
         {header('updatedAt', 'Actualizado', 'right')}
       </div>
       <div role="rowgroup" className="divide-y divide-line">
-        {rows.map((p) => {
+        {shown.map((p) => {
           const cat = categories.find((c) => c.id === p.categoryId)
           return (
             <motion.div
@@ -106,6 +123,14 @@ export function InventoryTable({ rows, categories, discounts, sort, onSort, onOp
           )
         })}
       </div>
+      {rows.length > limit && (
+        <div ref={sentinel} className="flex items-center justify-center gap-3 px-4 py-4 text-sm font-bold text-ink-soft">
+          Mostrando {limit} de {rows.length}
+          <button onClick={() => setLimit((l) => l + PAGE)} className="rounded-lg px-2 py-1 font-extrabold text-turquesa-ink hover:bg-turquesa-wash">
+            Ver más
+          </button>
+        </div>
+      )}
     </div>
   )
 }

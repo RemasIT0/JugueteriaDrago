@@ -141,3 +141,30 @@
     animation: none;
   }
 }
+
+/* Fauces vivas: al pasar el mouse los colmillos se cierran un poco; al agregar al carrito, la tarjeta «muerde». */
+@media (prefers-reduced-motion: no-preference) {
+  .store-world .jaw > svg {
+    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .store-world .group:hover .jaw > svg:first-child {
+    transform: translateY(5%);
+  }
+  .store-world .group:hover .jaw > svg:last-child {
+    transform: translateY(-5%);
+  }
+  .store-world .jaw-chomp > svg:first-child {
+    animation: jaw-bite-top 0.42s cubic-bezier(0.5, 0, 0.3, 1);
+  }
+  .store-world .jaw-chomp > svg:last-child {
+    animation: jaw-bite-bottom 0.42s cubic-bezier(0.5, 0, 0.3, 1);
+  }
+}
+@keyframes jaw-bite-top {
+  0%, 100% { transform: translateY(5%); }
+  45% { transform: translateY(85%); }
+}
+@keyframes jaw-bite-bottom {
+  0%, 100% { transform: translateY(-5%); }
+  45% { transform: translateY(-110%); }
+}

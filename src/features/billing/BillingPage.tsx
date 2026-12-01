@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { LuBan as Ban, LuBuilding2 as Building2, LuFileText as FileText, LuLoaderCircle as Loader2, LuPrinter as Printer, LuRepeat as Repeat, LuReceiptText as ReceiptText, LuSearch as Search } from 'react-icons/lu'
+import { LuBan as Ban, LuBuilding2 as Building2, LuCreditCard as CreditCard, LuFileText as FileText, LuLoaderCircle as Loader2, LuPrinter as Printer, LuRepeat as Repeat, LuReceiptText as ReceiptText, LuSearch as Search } from 'react-icons/lu'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import clsx from 'clsx'
@@ -9,6 +9,8 @@ import { Field, Input } from '@/components/ui/Field'
 import { Shimmer } from '@/components/ui/Skeleton'
 import { toast } from '@/components/ui/Toaster'
 import { formatDate, formatPrice, formatTime } from '@/lib/format'
+import { CardsDrawer } from './CardsDrawer'
+import { paymentDetail } from '@/lib/cards'
 import { invoiceLabel, reservationLabel } from '@/services/commerce'
 import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
@@ -25,6 +27,7 @@ export default function BillingPage() {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState<string | null>(null)
   const [business, setBusiness] = useState(false)
+  const [cardsOpen, setCardsOpen] = useState(false)
 
   useEffect(() => {
     void load(true)
@@ -56,9 +59,14 @@ export default function BillingPage() {
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Facturación</h1>
           <p className="mt-1 text-sm font-semibold text-ink-soft">Comprobantes de cada venta: ver, imprimir o anular. La anulación devuelve el stock y queda registrada.</p>
         </div>
-        <Button variant="secondary" onClick={() => setBusiness(true)}>
-          <Building2 className="size-4" aria-hidden /> Datos del emisor
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => setCardsOpen(true)}>
+            <CreditCard className="size-4" aria-hidden /> Tarjetas y cuotas
+          </Button>
+          <Button variant="secondary" onClick={() => setBusiness(true)}>
+            <Building2 className="size-4" aria-hidden /> Datos del emisor
+          </Button>
+        </div>
       </header>
 
       {settings && !settings.business.cuit && (
@@ -141,6 +149,12 @@ export default function BillingPage() {
                     {s.test && <span className="rounded-full bg-sol-wash px-2 py-0.5 text-2xs font-black text-sol-ink">Prueba</span>}
                     {s.status === 'anulada' && <span className="rounded-full bg-peligro-wash px-2 py-0.5 text-2xs font-black text-peligro">Anulada</span>}
                     {s.creditFor && <span className="rounded-full bg-coral-wash px-2 py-0.5 text-2xs font-black text-coral-ink">Devolución</span>}
+                    {(s.installments ?? 1) > 1 && (
+                      <span className="num rounded-full bg-cielo-wash px-2 py-0.5 text-2xs font-black text-cielo-ink">
+                        {s.card ? `${settings?.cards?.find((c) => c.id === s.card)?.name ?? s.card} · ` : ''}
+                        {s.installments} cuotas
+                      </span>
+                    )}
                   </span>
                   <span className={clsx('num text-right font-black', s.status === 'anulada' && 'text-ink-soft line-through')}>{formatPrice(s.total)}</span>
                 </button>
@@ -152,6 +166,7 @@ export default function BillingPage() {
 
       <SaleDrawer sale={sales.find((s) => s.id === open) ?? null} onClose={() => setOpen(null)} />
       <BusinessDrawer open={business} onClose={() => setBusiness(false)} />
+      <CardsDrawer open={cardsOpen} onClose={() => setCardsOpen(false)} />
     </div>
   )
 }
@@ -223,7 +238,7 @@ function SaleDrawer({ sale, onClose }: { sale: Sale | null; onClose: () => void 
               {sale.customer.docType ? `${sale.customer.docType} ${sale.customer.doc}` : 'Consumidor final'}
               {sale.customer.email && ` · ${sale.customer.email}`}
             </p>
-            <p className="mt-1 font-semibold text-ink-soft">Pago: {paymentLabel(sale.paymentMethod)}</p>
+            <p className="mt-1 font-semibold text-ink-soft">Pago: {paymentDetail(settings?.cards, sale, paymentLabel(sale.paymentMethod), formatPrice)}</p>
           </div>
           <ul className="divide-y divide-line rounded-2xl border-2 border-line">
             {sale.items.map((i) => (
@@ -240,11 +255,17 @@ function SaleDrawer({ sale, onClose }: { sale: Sale | null; onClose: () => void 
           <dl className="flex flex-col gap-1 text-sm">
             <Row k="Subtotal" v={formatPrice(sale.subtotal)} />
             {sale.discountTotal > 0 && <Row k={`Descuentos${sale.couponCode ? ` (cupón ${sale.couponCode})` : ''}`} v={`−${formatPrice(sale.discountTotal)}`} />}
+            {(sale.surcharge ?? 0) > 0 && <Row k={`Recargo ${sale.installments} cuotas`} v={`+${formatPrice(sale.surcharge!)}`} />}
             <Row k={`IVA contenido (${settings?.ivaRate ?? 21}%)`} v={formatPrice(sale.iva)} />
             <div className="mt-1 flex justify-between border-t-2 border-line pt-2 text-lg font-black">
               <dt>Total</dt>
               <dd className="num">{formatPrice(sale.total)}</dd>
             </div>
+            {(sale.installments ?? 1) > 1 && (
+              <p className="num text-right text-sm font-extrabold text-cielo-ink">
+                {sale.installments} cuotas de {formatPrice(Math.round((sale.total / sale.installments!) * 100) / 100)}
+              </p>
+            )}
           </dl>
           <Button variant="primary" onClick={() => settings && !printInvoice(sale, settings) && toast({ tone: 'error', text: 'El navegador bloqueó la ventana de impresión. Permite ventanas emergentes.' })}>
             <Printer className="size-4" aria-hidden /> Imprimir comprobante

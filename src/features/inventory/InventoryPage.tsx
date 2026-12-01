@@ -1,6 +1,9 @@
 import { motion } from 'framer-motion'
-import { LuPackageSearch as PackageSearch, LuSearch as Search, LuTag as Tag, LuTrendingUp as TrendingUp, LuZap as Zap } from 'react-icons/lu'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { LuDownload as Download, LuPackageSearch as PackageSearch, LuSearch as Search, LuTag as Tag, LuTrendingUp as TrendingUp, LuZap as Zap } from 'react-icons/lu'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useSessionState } from '@/hooks/useSessionState'
+import { matches, toSearchable } from '@/lib/search'
+import { downloadCsv, fileDate } from '@/lib/csv'
 import { Link, useSearchParams } from 'react-router-dom'
 import clsx from 'clsx'
 import { Button, Kbd } from '@/components/ui/Button'
@@ -19,20 +22,48 @@ import { useCan } from '@/stores/auth'
 /** Cuánto le queda respecto de su mínimo: 0 = agotado; menor = más urgente. */
 const urgency = (p: { stock: number; minStock: number }) => (p.stock <= 0 ? -1 : p.stock / Math.max(1, p.minStock))
 
-const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
 export default function InventoryPage() {
   // Cambiar precios en masa es decisión del dueño (mismo permiso que editar precios).
-  const canPrices = useCan('categorias.editar')
+  const canPrices = useCan('precios.editar')
+  const canCosts = useCan('costos.ver')
+  const suppliersList = useInventory((s) => s.suppliers)
+  /** Planilla de lo que se ve (con los filtros aplicados). El costo solo para quien puede verlo. */
+  const exportCsv = () => {
+    const catName = new Map(categories.map((c) => [c.id, c.name]))
+    const supName = new Map(suppliersList.map((x) => [x.id, x.name]))
+    downloadCsv(`inventario-${fileDate()}.csv`, [
+      ['Código', 'Producto', 'Marca', 'Categoría', 'Proveedor', 'Stock', 'Stock mínimo', 'Precio de venta', ...(canCosts ? ['Precio de compra'] : []), 'Edad mínima', 'Actualizado'],
+      ...rows.map((p) => [
+        p.sku, p.name, p.brand, catName.get(p.categoryId) ?? '', (p.supplierId && supName.get(p.supplierId)) || '', p.stock, p.minStock, p.price,
+        ...(canCosts ? [p.cost] : []), p.ageMin, p.updatedAt.slice(0, 10),
+      ]),
+    ])
+  }
   const [raising, setRaising] = useState(false)
   const { status, error, products, categories, seasons, discounts } = useInventory()
-  const [query, setQuery] = useState('')
-  const [cat, setCat] = useState<string | null>(null)
-  const [level, setLevel] = useState<StockLevel | null>(null)
+  // Los filtros se conservan al recargar o al volver de otra pantalla (en esta pestaña).
+  const [query, setQuery] = useSessionState('inv-q', '')
+  const [cat, setCat] = useSessionState<string | null>('inv-cat', null)
+  const [level, setLevel] = useSessionState<StockLevel | null>('inv-level', null)
   // Por defecto, lo más urgente arriba: primero el stock bajo, luego el que está más cerca de su mínimo.
-  const [sort, setSort] = useState<Sort>({ key: 'urgencia', dir: 'asc' })
-  const [season, setSeason] = useState<string | null>(null)
-  const [promo, setPromo] = useState(false)
+  const [sort, setSort] = useSessionState<Sort>('inv-sort', { key: 'urgencia', dir: 'asc' })
+  const [season, setSeason] = useSessionState<string | null>('inv-season', null)
+  const [promo, setPromo] = useSessionState('inv-promo', false)
+  // Desde los avisos agrupados: /?stock=bajo abre el inventario con lo que hay que reponer.
+  const [stockParams, setStockParams] = useSearchParams()
+  useEffect(() => {
+    if (stockParams.get('stock') !== 'bajo') return
+    setLevel('bajo')
+    setQuery('')
+    setCat(null)
+    setSeason(null)
+    setPromo(false)
+    const next = new URLSearchParams(stockParams)
+    next.delete('stock')
+    setStockParams(next, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stockParams])
   const [open, setOpen] = useState<string | null>(null)
   const search = useRef<HTMLInputElement>(null)
   const [params, setParams] = useSearchParams()
@@ -57,15 +88,19 @@ export default function InventoryPage() {
   // Juguetes con una promoción vigente hoy (producto, categoría o temporada).
   const onPromo = useMemo(() => new Set(products.filter((p) => bestDiscount(p, discounts)).map((p) => p.id)), [products, discounts])
 
+  // Texto de búsqueda por producto, calculado una vez (no en cada tecla).
+  const haystack = useMemo(() => new Map(products.map((p) => [p.id, toSearchable(`${p.name} ${p.brand}`)])), [products])
+  // La lista se actualiza sin frenar lo que se tipea (con 1.200 juguetes se nota).
+  const deferredQuery = useDeferredValue(query)
   const rows = useMemo(() => {
-    const q = norm(query.trim())
+    const q = deferredQuery.trim()
     const out = products.filter(
       (p) =>
         (!promo || onPromo.has(p.id)) &&
         (!cat || p.categoryId === cat) &&
         (!season || p.seasons.includes(season)) &&
         (!level || stockLevel(p) === level) &&
-        (!q || norm(p.name).includes(q) || p.sku.includes(q) || norm(p.brand).includes(q)),
+        (!q || p.sku.includes(q) || matches(haystack.get(p.id)!, q)),
     )
     const dir = sort.dir === 'asc' ? 1 : -1
     if (sort.key === 'urgencia') return out.sort((a, b) => urgency(a) - urgency(b) || a.name.localeCompare(b.name, 'es'))
@@ -75,7 +110,7 @@ export default function InventoryPage() {
       const y = b[key]
       return (typeof x === 'string' ? x.localeCompare(y as string, 'es') : (x as number) - (y as number)) * dir
     })
-  }, [products, query, cat, level, season, sort, promo, onPromo])
+  }, [products, haystack, deferredQuery, cat, level, season, sort, promo, onPromo])
 
   const onSort = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'name' ? 'asc' : 'desc' }))
@@ -92,6 +127,9 @@ export default function InventoryPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" className="h-12" onClick={exportCsv} disabled={!rows.length} title="Planilla para Excel con lo que se ve en la lista">
+          <Download className="size-5" aria-hidden /> Exportar
+        </Button>
         {canPrices && (
           <Button variant="secondary" className="h-12" onClick={() => setRaising(true)}>
             <TrendingUp className="size-5" aria-hidden /> Aumentar precios

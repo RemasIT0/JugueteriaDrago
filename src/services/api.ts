@@ -9,11 +9,12 @@
 import { seedCategories, seedProducts, seedSuppliers } from '@/mocks/seed'
 import { defaultSeasons } from '@/lib/defaults'
 import { formatPrice, uid } from '@/lib/format'
-import type { Category, Product, ProductInput, StockMovement, Supplier } from '@/types'
+import { can } from '@/lib/permissions'
+import type { Category, PriceChange, Product, ProductInput, StockMovement, Supplier } from '@/types'
 import { audit } from './audit'
 import { requirePermission } from './auth'
 import { ApiError } from './http'
-import { loadDb, markInitialized, save } from './localDb'
+import { loadDb, markInitialized, save, type Tables } from './localDb'
 import { currentUser } from './session'
 import { cloud, rpc } from './supabase'
 
@@ -30,6 +31,22 @@ function movement(productId: string, delta: number, reason: StockMovement['reaso
   return { id: uid('mov'), productId, date: new Date().toISOString(), delta, reason, userId: currentUser()?.id, note }
 }
 
+/** Deja asentado un cambio de precio o de costo. Devuelve si hubo cambio. */
+function logPriceChange(db: Tables, before: Product, after: Product, note: string) {
+  if (before.price === after.price && before.cost === after.cost) return false
+  db.priceChanges.unshift({
+    productId: after.id,
+    at: new Date().toISOString(),
+    oldPrice: before.price,
+    newPrice: after.price,
+    oldCost: before.cost,
+    newCost: after.cost,
+    userName: currentUser()?.name ?? 'Sistema',
+    note,
+  })
+  return true
+}
+
 /** Foto como data URL: en modo local tiene que sobrevivir a recargas. Se reduce para no llenar el disco. */
 async function fileToDataUrl(file: File, max = 1200): Promise<string> {
   const bmp = await createImageBitmap(file)
@@ -42,6 +59,15 @@ async function fileToDataUrl(file: File, max = 1200): Promise<string> {
 /** Límites de la ficha de tienda (los mismos que valida la base en la nube). */
 export const DETAILS_LIMITS = { description: 1500, features: 12, feature: 120 } as const
 
+/** Validación del producto en la capa de datos local (misma regla que validate_product en la nube). */
+function assertProductInput(p: ProductInput) {
+  if (!p.sku?.trim()) throw new ApiError(400, 'Falta el código del producto')
+  if (!p.name?.trim()) throw new ApiError(400, 'Falta el nombre del producto')
+  if (!(p.price > 0)) throw new ApiError(400, 'El precio de venta tiene que ser mayor a $0')
+  if (p.cost != null && !(p.cost >= 0)) throw new ApiError(400, 'El precio de compra no puede ser negativo')
+  if (!Number.isInteger(p.stock) || p.stock < 0) throw new ApiError(400, 'La cantidad debe ser un número entero no negativo')
+}
+
 export const productsApi = {
   async list(): Promise<Product[]> {
     if (cloud) return rpc('list_products')
@@ -52,6 +78,7 @@ export const productsApi = {
   async create(input: ProductInput): Promise<Product> {
     if (cloud) return rpc('product_create', { p: input })
     requirePermission('productos.crear')
+    assertProductInput(input)
     const db = await loadDb()
     assertUniqueSku(db.products, input.sku)
     const p = build(input)
@@ -68,6 +95,7 @@ export const productsApi = {
     const db = await loadDb()
     const seen = new Set<string>()
     for (const i of inputs) {
+      assertProductInput(i)
       assertUniqueSku(db.products, i.sku)
       if (seen.has(i.sku)) throw new ApiError(409, `El código ${i.sku} está repetido en el archivo`)
       seen.add(i.sku)
@@ -86,24 +114,26 @@ export const productsApi = {
    */
   async setPrices(items: { id: string; price: number; cost?: number | null }[], note: string): Promise<Product[]> {
     if (cloud) return rpc('products_set_prices', { p_items: items, p_note: note })
-    requirePermission('categorias.editar')
+    requirePermission('precios.editar')
     if (!items.length) throw new ApiError(400, 'No hay productos para cambiar')
     const db = await loadDb()
     // Primero se valida todo; recién después se toca algo.
     const targets = items.map((it) => {
       const p = db.products.find((x) => x.id === it.id)
       if (!p) throw new ApiError(404, 'Un producto ya no existe: vuelve a abrir el aumento')
-      if (!(it.price >= 0)) throw new ApiError(400, 'Hay un precio inválido')
+      if (!(it.price > 0)) throw new ApiError(400, 'Hay un precio de venta en $0 o inválido')
       if (it.cost != null && !(it.cost >= 0)) throw new ApiError(400, 'Hay un costo inválido')
       return { p, it }
     })
     const now = new Date().toISOString()
     for (const { p, it } of targets) {
+      const before = { ...p }
       p.price = Math.round(it.price * 100) / 100
       if ('cost' in it) p.cost = it.cost == null ? null : Math.round(it.cost * 100) / 100
       p.updatedAt = now
+      logPriceChange(db, before, p, note.trim() || 'Aumento masivo')
     }
-    await save('products')
+    await Promise.all([save('products'), save('priceChanges')])
     await audit('Cambio de precios masivo', `${note.trim() || 'Precios actualizados'} · ${items.length} producto${items.length === 1 ? '' : 's'}`)
     return targets.map(({ p }) => structuredClone(p))
   },
@@ -138,9 +168,17 @@ export const productsApi = {
     } else {
       requirePermission('productos.crear')
     }
+    const priceChanges = patch.price !== undefined && patch.price !== before.price
+    if (priceChanges) {
+      requirePermission('precios.editar')
+      if (!(patch.price! > 0)) throw new ApiError(400, 'El precio de venta tiene que ser mayor a $0')
+    }
+    // El costo solo lo cambia quien puede verlo (igual que en la nube).
+    if ('cost' in patch && !can(currentUser()?.role, 'costos.ver')) delete patch.cost
     if (patch.sku) assertUniqueSku(db.products, patch.sku, id)
     db.products[i] = { ...before, ...patch, updatedAt: new Date().toISOString() }
     const writes = [save('products')]
+    if (logPriceChange(db, before, db.products[i], '')) writes.push(save('priceChanges'))
     if (stockChanges) {
       const delta = patch.stock! - before.stock
       db.movements.unshift(movement(id, delta, 'ajuste', reason))
@@ -151,6 +189,17 @@ export const productsApi = {
       await audit('Cambio de precio', `${before.name}: ${formatPrice(before.price)} → ${formatPrice(patch.price)}`)
     await Promise.all(writes)
     return structuredClone(db.products[i])
+  },
+
+  /** Historial de precios del producto (el más reciente primero). El costo solo para quien puede verlo. */
+  async priceHistory(id: string): Promise<PriceChange[]> {
+    if (cloud) return rpc('list_price_changes', { p_product_id: id })
+    requirePermission('inventario.ver')
+    const costs = can(currentUser()?.role, 'costos.ver')
+    return (await loadDb()).priceChanges
+      .filter((c) => c.productId === id)
+      .slice(0, 200)
+      .map(({ productId: _, ...c }) => ({ ...c, oldCost: costs ? c.oldCost : null, newCost: costs ? c.newCost : null }))
   },
 
   // Se conserva su historial de movimientos.

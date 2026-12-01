@@ -24,7 +24,7 @@ const TINT: Record<BoardColor, string> = { sol: 'text-sol', coral: 'text-coral',
 
 const STEPS = [
   { title: 'Elige tus juguetes', text: 'Agrégalos al carrito desde el catálogo. Los precios ya incluyen IVA.', scene: 'sol' as BoardColor },
-  { title: 'Reserva sin pagar online', text: 'Deja tu nombre y cómo vas a pagar. Te los guardamos 3 días con un código de retiro.', scene: 'lila' as BoardColor },
+  { title: 'Reserva sin pagar online', text: 'Deja tu nombre y cómo vas a pagar. Te los guardamos unos días con un código de retiro.', scene: 'lila' as BoardColor },
   { title: 'Retira y paga en el local', text: 'Pagas al retirar, con el medio que elegiste.', scene: 'hoja' as BoardColor },
 ]
 
@@ -39,7 +39,7 @@ const PAYS = [
  * Los tres pasos para comprar como un camino del valle: un azulejo viaja entre las estaciones
  * y cada paso tiene su escena animada. Avanza solo hasta que la persona toca algo.
  */
-export function HowToBuy({ categories, cartCount, address, onOpenCart }: { categories: Category[]; cartCount: number; address: string; onOpenCart: () => void }) {
+export function HowToBuy({ categories, cartCount, address, days, onOpenCart }: { categories: Category[]; cartCount: number; address: string; days: number; onOpenCart: () => void }) {
   const [step, setStep] = useState(0)
   const [touched, setTouched] = useState(false)
   const [hover, setHover] = useState(false)
@@ -70,9 +70,12 @@ export function HowToBuy({ categories, cartCount, address, onOpenCart }: { categ
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
     >
-      <h2 id="como-comprar-titulo" className="font-medieval mt-14 text-[2.2rem] leading-none sm:text-[2.8rem]">
-        Cómo comprar
-      </h2>
+      {/* Se observa el título (visible), no el texto escondido bajo su máscara. */}
+      <motion.h2 id="como-comprar-titulo" initial="hidden" whileInView="show" viewport={{ once: true, amount: 0.6 }} className="font-medieval mt-14 overflow-hidden text-[2.2rem] leading-none sm:text-[2.8rem]">
+        <motion.span className="block pb-[0.1em]" variants={{ hidden: { y: '110%' }, show: { y: '0%' } }} transition={{ duration: 0.8, ease: [0.76, 0, 0.24, 1] }}>
+          Cómo comprar
+        </motion.span>
+      </motion.h2>
       <p className="mt-3 font-semibold text-[rgb(var(--sw-sage))]">Toca cada paso para verlo.</p>
 
       {/* El camino: tres estaciones y el azulejo que viaja entre ellas */}
@@ -155,7 +158,7 @@ export function HowToBuy({ categories, cartCount, address, onOpenCart }: { categ
           <motion.div key={step} initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ type: 'spring', stiffness: 260, damping: 26 }}>
             <p className="num font-display text-[1.1rem] text-[rgb(var(--sw-moss))]">Paso {step + 1} de 3</p>
             <h3 className="mt-2 font-display text-[1.9rem] leading-tight sm:text-[2.3rem]">{STEPS[step].title}</h3>
-            <p className="mt-3 max-w-md font-semibold leading-relaxed text-[rgb(var(--sw-sage))]">{STEPS[step].text}</p>
+            <p className="mt-3 max-w-md font-semibold leading-relaxed text-[rgb(var(--sw-sage))]">{step === 1 ? `Deja tu nombre y cómo vas a pagar. Te los guardamos ${days} día${days === 1 ? '' : 's'} con un código de retiro.` : STEPS[step].text}</p>
 
             {step === 0 && (
               <a href="#juguetes" className="mt-6 inline-flex h-12 items-center gap-2 rounded-full border-2 border-[rgb(var(--sw-ink)/0.85)] px-5 font-display text-lg hover:bg-[rgb(var(--sw-ink))] hover:text-[rgb(var(--sw-ground))]">
