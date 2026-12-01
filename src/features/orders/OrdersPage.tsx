@@ -26,6 +26,7 @@ import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
 import { useOrders } from '@/stores/orders'
 import type { PaymentMethod, Sale } from '@/types'
+import { RegisterPicker, useDeviceRegister } from '@/features/cash/RegisterPicker'
 
 type Tab = 'pendientes' | 'retirados' | 'cancelados'
 
@@ -240,6 +241,7 @@ export default function OrdersPage() {
 function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => void }) {
   const settings = useInventory((s) => s.settings)
   const { complete, cancel } = useOrders()
+  const deviceRegister = useDeviceRegister()
   const [mode, setMode] = useState<'cobrar' | 'cancelar' | null>(null)
   const [pay, setPay] = useState<PaymentMethod>('efectivo')
   const [card, setCard] = useState<string | null>(null)
@@ -267,7 +269,7 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
     setBusy(true)
     try {
       if (!pickQuote?.ok) throw new Error(pickQuote?.error ?? 'Revisa el medio de pago')
-      const sale = await complete(order.id, pay, card, installments)
+      const sale = await complete(order.id, pay, card, installments, deviceRegister.register?.id ?? null)
       toast({ tone: 'ok', text: `Entregado. Se emitió ${invoiceLabel(sale)}.` })
       setMode(null)
     } catch (e) {
@@ -380,6 +382,7 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
                     onSubmit={(e) => (e.preventDefault(), void doComplete())}
                     className="flex flex-col gap-3"
                   >
+                    <RegisterPicker />
                     <p className="font-black">¿Con qué pagó?</p>
                     <div role="radiogroup" aria-label="Medio de pago" className="flex flex-wrap gap-2">
                       {PAYMENTS.map((m) => (
