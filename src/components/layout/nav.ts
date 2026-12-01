@@ -26,11 +26,13 @@ export const NAV: NavItem[] = [
 ]
 
 /**
- * El menú de cada rol. El vendedor trabaja en el mostrador: Vender va primero y no ve Inicio ni Pedidos
+ * El menú de cada rol. El repositor ve Cargar stock y Proveedores. El vendedor trabaja en el mostrador: Vender va primero y no ve Inicio ni Pedidos
  * (los pedidos los atiende desde la pestaña «Pedidos» de Vender).
  */
 export function navFor(role: Role | undefined): NavItem[] {
   const allowed = NAV.filter((n) => can(role, n.perm))
+  // El repositor solo carga mercadería y ve proveedores (los avisos de faltantes le siguen llegando).
+  if (role === 'repositor') return allowed.filter((n) => n.to === '/carga' || n.to === '/proveedores')
   if (role !== 'vendedor') return allowed
   const mine = allowed.filter((n) => n.to !== '/inicio' && n.to !== '/pedidos')
   return [...mine.filter((n) => n.to === '/vender'), ...mine.filter((n) => n.to !== '/vender')]

@@ -882,7 +882,7 @@ function AssistantDemo() {
 /* ───────────────────────── Roles ───────────────────────── */
 
 function Roles() {
-  const [role, setRole] = useState<'dueno' | 'vendedor'>('dueno')
+  const [role, setRole] = useState<'dueno' | 'vendedor' | 'repositor'>('dueno')
   const allowed = navFor(role)
   return (
     <section aria-labelledby="roles-t" className={clsx('border-y', C.mid, C.line)}>
@@ -890,19 +890,19 @@ function Roles() {
         <div className="flex flex-col gap-6">
           <Lines lines={['Cada uno', 've lo suyo']} className="text-[2.6rem] leading-[1] font-black tracking-[-0.02em] sm:text-6xl" id="roles-t" />
           <p className={clsx('text-lg font-semibold leading-relaxed', C.soft)}>
-            El dueño crea una cuenta para cada vendedor. El menú se arma según el rol: el vendedor atiende, cobra y carga, pero no ve costos, ganancias ni la caja.
+            El dueño crea una cuenta para cada empleado. El menú se arma según el rol: el vendedor atiende y cobra; el repositor carga la mercadería. Ninguno ve costos ni ganancias.
           </p>
           <div role="radiogroup" aria-label="Ver el menú de" className="flex w-fit gap-1 rounded-2xl bg-black/25 p-1.5">
-            {(['dueno', 'vendedor'] as const).map((r) => (
+            {(['dueno', 'vendedor', 'repositor'] as const).map((r) => (
               <button
                 key={r}
                 role="radio"
                 aria-checked={role === r}
                 onClick={() => setRole(r)}
-                className={clsx('relative h-12 rounded-xl px-6 font-black transition-colors', role === r ? 'text-[#24303a]' : clsx(C.soft, 'hover:text-white'))}
+                className={clsx('relative h-12 rounded-xl px-4 font-black transition-colors sm:px-6', role === r ? 'text-[#24303a]' : clsx(C.soft, 'hover:text-white'))}
               >
                 {role === r && <motion.span layoutId="role-pill" className="absolute inset-0 rounded-xl bg-sol" transition={{ type: 'spring', stiffness: 500, damping: 34 }} />}
-                <span className="relative">{r === 'dueno' ? 'Dueño' : 'Vendedor'}</span>
+                <span className="relative">{r === 'dueno' ? 'Dueño' : r === 'vendedor' ? 'Vendedor' : 'Repositor'}</span>
               </button>
             ))}
           </div>

@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/Button'
 import { Field, Input } from '@/components/ui/Field'
 import { Shimmer } from '@/components/ui/Skeleton'
 import { toast } from '@/components/ui/Toaster'
-import { formatPrice } from '@/lib/format'
+import clsx from 'clsx'
+import { formatDate, formatPrice } from '@/lib/format'
 import type { SupplierInput } from '@/services/commerce'
 import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
@@ -130,6 +131,8 @@ export default function SuppliersPage() {
             })}
       </div>
 
+      {claims.length > 0 && <DamageHistory claims={claims} onOpen={setDetail} />}
+
       <SupplierDetail supplier={suppliers.find((s) => s.id === detail) ?? null} onClose={() => setDetail(null)} onChanged={loadClaims} />
     </div>
   )
@@ -181,5 +184,45 @@ function SupplierForm({ initial, onSave, onCancel }: { initial: SupplierInput; o
         </Button>
       </div>
     </motion.form>
+  )
+}
+
+const STATUS_TONE: Record<SupplierClaim['status'], string> = {
+  pendiente: 'bg-sol-wash text-sol-ink',
+  resuelto: 'bg-turquesa-wash text-turquesa-ink',
+  rechazado: 'bg-peligro-wash text-peligro',
+}
+
+/** Todo lo que llegó dañado, de todos los proveedores: qué, cuánto, qué daño y cómo terminó el reclamo. */
+function DamageHistory({ claims, onOpen }: { claims: SupplierClaim[]; onOpen: (supplierId: string) => void }) {
+  const pending = claims.filter((c) => c.status === 'pendiente').length
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="dmg-hist">
+      <h2 id="dmg-hist" className="text-lg font-black">
+        Historial de dañados {pending > 0 && <span className="num ml-1 rounded-full bg-sol-wash px-2 py-0.5 text-sm text-sol-ink">{pending} pendiente{pending === 1 ? '' : 's'}</span>}
+      </h2>
+      <ul className="divide-y divide-line overflow-hidden rounded-3xl bg-surface shadow-card">
+        {claims.slice(0, 50).map((c) => (
+          <li key={c.id}>
+            <button
+              type="button"
+              onClick={() => c.supplierId && onOpen(c.supplierId)}
+              className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 px-5 py-3 text-left transition-colors hover:bg-sunken/70"
+            >
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-extrabold">
+                  {c.qty}× {c.productName} · {c.supplierName}
+                </span>
+                <span className="block truncate text-xs font-semibold text-ink-soft">
+                  {formatDate(c.createdAt)} · {c.note || 'sin detalle'} · pide {c.request} · {c.userName}
+                  {c.resolution && ` · ${c.resolution}`}
+                </span>
+              </span>
+              <span className={clsx('rounded-full px-2.5 py-1 text-xs font-black capitalize', STATUS_TONE[c.status])}>{c.status}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }

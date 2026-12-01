@@ -3,16 +3,19 @@ import { LuCamera as Camera, LuPackagePlus as PackagePlus, LuSearch as Search, L
 import { useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
+import { Select } from '@/components/ui/Field'
 import { StockPips } from '@/components/ui/Board'
 import { toast } from '@/components/ui/Toaster'
 import { uid } from '@/lib/format'
 import { ProductThumb } from '@/features/inventory/components/ProductThumb'
 import { categoryById, useInventory } from '@/stores/inventory'
 import { useLote } from '@/stores/lote'
+import { supplierClaimsApi } from '@/services/suppliers'
+import type { SupplierClaim } from '@/types'
 import type { Product } from '@/types'
 import { useScannerDetection } from '../hooks/useScannerDetection'
 
-const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const QUICK = [1, 6, 12, 24]
 
 interface Props {
@@ -29,10 +32,18 @@ export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef }: Props
   const categories = useInventory((s) => s.categories)
   const restock = useInventory((s) => s.restock)
   const undoEntry = useInventory((s) => s.undoEntry)
-  const { record, undoLast } = useLote()
+  const suppliers = useInventory((s) => s.suppliers)
+  const { record, undoLast, lote } = useLote()
   const [query, setQuery] = useState('')
   const [picked, setPicked] = useState<Product | null>(null)
   const [qty, setQty] = useState('')
+  // ¿Llegó alguno dañado? Se suma solo lo bueno y lo dañado queda como reclamo al proveedor.
+  const [dmgOn, setDmgOn] = useState(false)
+  const [dmgQty, setDmgQty] = useState('')
+  const [dmgNote, setDmgNote] = useState('')
+  const [dmgReq, setDmgReq] = useState<SupplierClaim['request']>('cambio')
+  const [dmgSupplier, setDmgSupplier] = useState('')
+  const [busy, setBusy] = useState(false)
   const search = useRef<HTMLInputElement>(null)
   const qtyInput = useRef<HTMLInputElement>(null)
 
@@ -42,15 +53,24 @@ export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef }: Props
     return products.filter((p) => p.sku === query.trim() || norm(`${p.name} ${p.sku} ${p.brand}`).includes(q)).slice(0, 6)
   }, [query, products])
 
+  const resetDamage = () => {
+    setDmgOn(false)
+    setDmgQty('')
+    setDmgNote('')
+    setDmgReq('cambio')
+  }
   const pick = (p: Product) => {
     setPicked(p)
     setQty('')
+    resetDamage()
+    setDmgSupplier(p.supplierId ?? lote.supplierId ?? '')
     requestAnimationFrame(() => qtyInput.current?.focus())
   }
   const backToSearch = () => {
     setPicked(null)
     setQuery('')
     setQty('')
+    resetDamage()
     requestAnimationFrame(() => search.current?.focus())
   }
 
@@ -73,12 +93,45 @@ export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef }: Props
   const n = Number(qty)
   // Mismo tope que el alta: un error de tipeo (999999) no infla el stock.
   const qtyOk = Number.isInteger(n) && n > 0 && n <= 9999
-  const save = () => {
-    if (!picked || !qtyOk) return
+  const d = dmgOn ? Number(dmgQty) : 0
+  const dmgError = !dmgOn
+    ? null
+    : !(Number.isInteger(d) && d > 0)
+      ? 'Escribe cuántos llegaron dañados'
+      : qtyOk && d > n
+        ? `No pueden ser más que las ${n} que llegaron`
+        : !dmgSupplier
+          ? 'Elige a qué proveedor se le reclama'
+          : dmgNote.trim().length < 3
+            ? 'Cuenta qué daño tienen (ej.: caja rota)'
+            : null
+  const good = qtyOk ? n - d : 0
+  const ready = !!picked && qtyOk && !dmgError && !busy
+
+  const save = async () => {
+    if (!picked || !ready) return
     const p = picked
-    void restock(p.id, n).catch(() => toast({ tone: 'error', text: `No se pudo reponer ${p.name}. Revisa la conexión.` }))
-    record({ id: uid('e'), kind: 'reposicion', productId: p.id, sku: p.sku, name: p.name, categoryId: p.categoryId, qty: n, stock: p.stock + n, minStock: p.minStock, at: new Date().toISOString() })
-    toast({ tone: 'ok', text: `+${n} ${p.name} · ahora hay ${p.stock + n}` })
+    const supplierName = suppliers.find((x) => x.id === dmgSupplier)?.name ?? 'el proveedor'
+    if (good > 0) {
+      void restock(p.id, good).catch(() => toast({ tone: 'error', text: `No se pudo reponer ${p.name}. Revisa la conexión.` }))
+      record({ id: uid('e'), kind: 'reposicion', productId: p.id, sku: p.sku, name: p.name, categoryId: p.categoryId, qty: good, stock: p.stock + good, minStock: p.minStock, at: new Date().toISOString() })
+    }
+    if (d > 0) {
+      setBusy(true)
+      try {
+        // Las dañadas nunca entraron al stock: no se descuentan, solo quedan para reclamar.
+        await supplierClaimsApi.create({ supplierId: dmgSupplier, productId: p.id, qty: d, request: dmgReq, note: dmgNote, discountStock: false })
+      } catch (e) {
+        setBusy(false)
+        toast({ tone: 'error', text: `${good > 0 ? `Se sumaron ${good}, pero no` : 'No'} se pudo registrar el reclamo: ${e instanceof Error ? e.message : 'error'}` })
+        return
+      }
+      setBusy(false)
+    }
+    toast({
+      tone: 'ok',
+      text: d > 0 ? `${good > 0 ? `+${good} ${p.name} · ` : ''}${d} dañad${d === 1 ? 'o' : 'os'} anotad${d === 1 ? 'o' : 'os'} para pedir ${dmgReq} a ${supplierName}` : `+${n} ${p.name} · ahora hay ${p.stock + n}`,
+    })
     backToSearch()
   }
 
@@ -165,7 +218,7 @@ export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef }: Props
             key={picked.id}
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            onSubmit={(e) => (e.preventDefault(), save())}
+            onSubmit={(e) => (e.preventDefault(), void save())}
             className="flex flex-col gap-4"
           >
             <div className="flex items-center gap-3">
@@ -203,9 +256,76 @@ export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef }: Props
               ))}
             </div>
 
+            <div className={clsx('flex flex-col gap-3 rounded-2xl p-3 transition-colors', dmgOn ? 'bg-peligro-wash/60' : 'bg-sunken/60')}>
+              <label className="flex cursor-pointer items-center gap-2.5 text-sm font-extrabold">
+                <input type="checkbox" id="rs-dmg" checked={dmgOn} onChange={(e) => setDmgOn(e.target.checked)} className="size-5 accent-[rgb(var(--peligro))]" />
+                ¿Llegó alguno dañado?
+              </label>
+              {dmgOn && (
+                <div className="flex flex-col gap-3">
+                  <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3">
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-xs font-extrabold text-ink-soft">Cuántos</span>
+                      <input
+                        id="rs-dmg-qty"
+                        inputMode="numeric"
+                        value={dmgQty}
+                        onChange={(e) => setDmgQty(e.target.value.replace(/\D/g, ''))}
+                        placeholder="0"
+                        className="num h-11 rounded-xl border-2 border-line bg-surface px-3 font-black focus:border-turquesa focus:shadow-focus focus:outline-none"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-xs font-extrabold text-ink-soft">Qué daño tienen</span>
+                      <input
+                        id="rs-dmg-note"
+                        maxLength={300}
+                        value={dmgNote}
+                        onChange={(e) => setDmgNote(e.target.value)}
+                        placeholder="Ej.: caja aplastada, le falta una rueda"
+                        className="h-11 rounded-xl border-2 border-line bg-surface px-3 font-bold focus:border-turquesa focus:shadow-focus focus:outline-none"
+                      />
+                    </label>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-xs font-extrabold text-ink-soft">Proveedor al que se reclama</span>
+                      <Select id="rs-dmg-supplier" value={dmgSupplier} onChange={(e) => setDmgSupplier(e.target.value)} className="h-11">
+                        <option value="">Elegir proveedor…</option>
+                        {suppliers.map((x) => (
+                          <option key={x.id} value={x.id}>
+                            {x.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-extrabold text-ink-soft">Qué pedimos</span>
+                      <div className="flex gap-2" role="radiogroup" aria-label="Qué pedimos al proveedor">
+                        {(['cambio', 'reembolso'] as const).map((k) => (
+                          <button
+                            key={k}
+                            type="button"
+                            role="radio"
+                            aria-checked={dmgReq === k}
+                            onClick={() => setDmgReq(k)}
+                            className={clsx('h-11 rounded-xl px-4 text-sm font-black', dmgReq === k ? 'bg-ink text-surface' : 'bg-surface text-ink-soft')}
+                          >
+                            {k === 'cambio' ? 'Cambio' : 'Reembolso'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  {dmgError && <p className="text-xs font-extrabold text-peligro">{dmgError}</p>}
+                  <p className="text-xs font-semibold text-ink-soft">Se suman al stock solo las que llegaron bien. Las dañadas quedan en el historial del proveedor para reclamar.</p>
+                </div>
+              )}
+            </div>
+
             <div className="flex flex-wrap items-center gap-3">
-              <Button type="submit" variant="primary" size="lg" className="min-w-[14rem] flex-1 sm:flex-none" disabled={!qtyOk}>
-                {qtyOk ? `Sumar ${n} · quedan ${picked.stock + n}` : 'Sumar al stock'}
+              <Button type="submit" variant="primary" size="lg" className="min-w-[14rem] flex-1 sm:flex-none" disabled={!ready}>
+                {!qtyOk ? 'Sumar al stock' : d > 0 && !dmgError ? (good > 0 ? `Sumar ${good} buenas · ${d} al reclamo` : `Anotar ${d} dañadas`) : `Sumar ${n} · quedan ${picked.stock + n}`}
               </Button>
               <Button variant="ghost" onClick={backToSearch}>
                 Otro producto

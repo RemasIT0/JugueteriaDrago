@@ -46,7 +46,7 @@ export const SECTION_HELP: Record<string, { body: string; how?: string[] }> = {
     how: ['Cuando el cliente viene, busca su código (R-0001), su nombre o su DNI.', 'Toca «Retiró y pagó»: se cobra, se emite el comprobante y la reserva pasa a venta.', 'Si no vino o cambió de idea, toca «No vino / cancelar»: el stock vuelve solo.'],
   },
   '/carga': {
-    body: 'La forma más rápida de cargar mercadería. Arriba eliges la categoría y el proveedor; la edad, las baterías y el aviso de stock se completan solos.',
+    body: 'Donde se carga la mercadería que llega. En «Reponer stock» escaneas el juguete y sumas las unidades; si alguno llegó dañado, lo marcas y queda el reclamo al proveedor. En «Producto nuevo» das de alta lo que todavía no está.',
     how: ['Escanea con el lector o con la cámara del celular.', 'Si el código ya existe, se suma stock; si es nuevo, completas nombre y precio.', 'También puedes importar desde Excel o pegar una lista. Atajo: Alt + N.'],
   },
   '/temporadas': {

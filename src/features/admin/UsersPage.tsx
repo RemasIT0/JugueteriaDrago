@@ -263,12 +263,13 @@ function ResetPasswordRow({ user, submit, onDone }: { user: PublicUser; submit: 
 
 function RoleLegend() {
   return (
-    <section className="grid gap-3 sm:grid-cols-3">
+    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {(
         [
           ['admin', 'La cuenta que creó el sistema. Puede todo, y nadie le puede quitar el rol, desactivarla ni cambiarle la contraseña. Hay uno solo.'],
           ['dueno', 'Todo: inventario, carga, importar archivos, ajustar o borrar stock, reportes, usuarios, actividad y copias de seguridad.'],
-          ['vendedor', 'Ver inventario, cargar productos nuevos, reponer stock y subir fotos. No puede ajustar ni borrar stock, ni ver reportes.'],
+          ['vendedor', 'Vende en el mostrador, entrega pedidos online, hace cambios y cierra su caja. No cambia el stock ni ve costos ni reportes.'],
+          ['repositor', 'Carga la mercadería: repone stock, da de alta productos nuevos, registra lo que llegó dañado y ve proveedores. No vende ni ve dinero.'],
         ] as const
       ).map(([role, text]) => (
         <div key={role} className={clsx('rounded-2xl p-4', role === 'admin' ? 'border-2 border-sol/60 bg-sol-wash/50' : 'bg-sunken')}>

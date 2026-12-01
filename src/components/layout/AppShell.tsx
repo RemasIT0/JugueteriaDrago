@@ -10,7 +10,7 @@ import { Field } from '@/components/ui/Field'
 import { Dialogs } from '@/components/ui/Dialog'
 import { toast, Toaster } from '@/components/ui/Toaster'
 import { PasswordInput } from '@/features/auth/PasswordInput'
-import { ROLE_LABEL } from '@/lib/permissions'
+import { can, ROLE_LABEL } from '@/lib/permissions'
 import { changeOwnPassword, validatePassword } from '@/services/auth'
 import { useAuth } from '@/stores/auth'
 import { useHotkeys } from '@/hooks/useHotkeys'
@@ -63,7 +63,7 @@ export function AppShell() {
 
   // Atajo global para ir a cargar. En Cargar productos, el formulario usa los mismos atajos para limpiar.
   const goCarga = () => location.pathname !== '/carga' && navigate('/carga')
-  useHotkeys({ 'alt+n': goCarga, 'mod+n': goCarga }, location.pathname !== '/carga')
+  useHotkeys({ 'alt+n': goCarga, 'mod+n': goCarga }, location.pathname !== '/carga' && can(user?.role, 'productos.reponer'))
 
   return (
     <div className="flex min-h-dvh">
