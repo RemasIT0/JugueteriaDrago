@@ -136,12 +136,17 @@ function Panel() {
     if (phase === 'in') void load()
   }, [phase, load])
 
-  // Al entrar se arranca en Inicio; si se abrió un enlace directo (un producto, una sección), se respeta.
-  const landed = useRef(false)
+  // Recién al ingresar (desde la pantalla de ingreso o la configuración) se arranca en Inicio.
+  // Una recarga con la sesión abierta deja a la persona donde estaba (por ejemplo, en Inventario).
+  const prevPhase = useRef(phase)
   useEffect(() => {
-    if (phase !== 'in') return void (landed.current = false)
-    if (landed.current) return
-    landed.current = true
+    const from = prevPhase.current
+    prevPhase.current = phase
+    if (phase !== 'in') return
+    const justLoggedIn = from === 'login' || from === 'setup'
+    // Con la sesión abierta: abrir el sistema arranca en Inicio; recargar la página (F5) no.
+    const reloaded = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload'
+    if (!justLoggedIn && reloaded) return
     if (window.location.pathname === '/' && !window.location.search) void router.navigate('/inicio', { replace: true })
   }, [phase])
 

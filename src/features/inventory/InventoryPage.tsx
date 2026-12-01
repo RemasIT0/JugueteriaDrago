@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion'
 import { LuPackageSearch as PackageSearch, LuSearch as Search, LuTag as Tag, LuTrendingUp as TrendingUp, LuZap as Zap } from 'react-icons/lu'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSessionState } from '@/hooks/useSessionState'
 import { Link, useSearchParams } from 'react-router-dom'
 import clsx from 'clsx'
 import { Button, Kbd } from '@/components/ui/Button'
@@ -26,13 +27,14 @@ export default function InventoryPage() {
   const canPrices = useCan('precios.editar')
   const [raising, setRaising] = useState(false)
   const { status, error, products, categories, seasons, discounts } = useInventory()
-  const [query, setQuery] = useState('')
-  const [cat, setCat] = useState<string | null>(null)
-  const [level, setLevel] = useState<StockLevel | null>(null)
+  // Los filtros se conservan al recargar o al volver de otra pantalla (en esta pestaña).
+  const [query, setQuery] = useSessionState('inv-q', '')
+  const [cat, setCat] = useSessionState<string | null>('inv-cat', null)
+  const [level, setLevel] = useSessionState<StockLevel | null>('inv-level', null)
   // Por defecto, lo más urgente arriba: primero el stock bajo, luego el que está más cerca de su mínimo.
-  const [sort, setSort] = useState<Sort>({ key: 'urgencia', dir: 'asc' })
-  const [season, setSeason] = useState<string | null>(null)
-  const [promo, setPromo] = useState(false)
+  const [sort, setSort] = useSessionState<Sort>('inv-sort', { key: 'urgencia', dir: 'asc' })
+  const [season, setSeason] = useSessionState<string | null>('inv-season', null)
+  const [promo, setPromo] = useSessionState('inv-promo', false)
   const [open, setOpen] = useState<string | null>(null)
   const search = useRef<HTMLInputElement>(null)
   const [params, setParams] = useSearchParams()
