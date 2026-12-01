@@ -61,3 +61,36 @@ export function clearTicket(userId: string) {
     /* nada que borrar */
   }
 }
+
+// ── Tickets en espera ────────────────────────────────────────────────────────────
+// Con varios clientes a la vez: el ticket de uno se deja en espera y se atiende al siguiente.
+// Se guardan en este equipo, por usuario. No separan stock: al retomarlos se ajustan al stock de ese momento.
+
+export interface HeldTicket {
+  id: string
+  label: string
+  savedAt: number
+  ticket: Omit<SavedTicket, 'v' | 'savedAt' | 'requestId'>
+}
+
+/** Tope de tickets en espera (más que esto ya no ayuda en el mostrador). */
+export const MAX_HELD = 5
+const holdKey = (userId: string) => `dragotoy-espera-${userId}`
+
+export function loadHeld(userId: string): HeldTicket[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(holdKey(userId)) ?? '[]') as HeldTicket[]
+    return Array.isArray(list) ? list.filter((h) => h && Array.isArray(h.ticket?.lines) && Date.now() - h.savedAt < MAX_AGE) : []
+  } catch {
+    return []
+  }
+}
+
+export function saveHeld(userId: string, list: HeldTicket[]) {
+  try {
+    if (list.length) localStorage.setItem(holdKey(userId), JSON.stringify(list))
+    else localStorage.removeItem(holdKey(userId))
+  } catch {
+    /* sin almacenamiento: los tickets en espera duran mientras la pantalla esté abierta */
+  }
+}

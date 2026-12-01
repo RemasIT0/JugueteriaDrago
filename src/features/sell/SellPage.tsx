@@ -12,6 +12,7 @@ import {
   LuSearch as Search,
   LuTicket as Ticket,
   LuTrash2 as Trash2,
+  LuPause as Pause,
   LuX as X,
 } from 'react-icons/lu'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -22,7 +23,7 @@ import { Input } from '@/components/ui/Field'
 import { CardPicker, CashChange } from '@/components/ui/PayExtras'
 import { paymentDetail, quote } from '@/lib/cards'
 import { toast } from '@/components/ui/Toaster'
-import { formatDate, formatPrice, opId } from '@/lib/format'
+import { formatDate, formatPrice, opId, uid } from '@/lib/format'
 import { priceFor, round2 } from '@/lib/pricing'
 import { discountsApi, invoiceLabel, returnsApi } from '@/services/commerce'
 import { paymentLabel, printInvoice } from '@/features/billing/invoiceHtml'
@@ -33,7 +34,8 @@ import { normalize } from '@/features/quick-add/parseList'
 import { matches, toSearchable } from '@/lib/search'
 import { unitsSold } from '@/lib/forecast'
 import { useAuth, useCan } from '@/stores/auth'
-import { clearTicket, loadTicket, saveTicket } from './ticketStore'
+import { clearTicket, loadHeld, loadTicket, MAX_HELD, saveHeld, saveTicket, type HeldTicket } from './ticketStore'
+import { ask } from '@/lib/ask'
 import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
 import type { InvoiceType, PaymentMethod, Sale } from '@/types'
@@ -68,6 +70,7 @@ export default function SellPage() {
   // El ticket que quedó armado antes de recargar (o de un corte) se recupera al entrar.
   const userId = useAuth((s) => s.user?.id ?? 'anon')
   const [saved] = useState(() => loadTicket(userId))
+  const [held, setHeld] = useState<HeldTicket[]>(() => loadHeld(userId))
   const [q, setQ] = useState('')
   const [lines, setLines] = useState<Line[]>(() => saved?.lines ?? [])
   const [pay, setPay] = useState<PaymentMethod>(() => saved?.pay ?? 'efectivo')
@@ -119,6 +122,8 @@ export default function SellPage() {
     if (!lines.length) return clearTicket(userId)
     saveTicket(userId, { lines, pay, card, installments, invoice, name, doc, coupon, requestId: requestId.current })
   }, [userId, lines, pay, card, installments, invoice, name, doc, coupon, original])
+
+  useEffect(() => saveHeld(userId, held), [userId, held])
 
   // Al recuperar: lo que ya no existe se quita y la cantidad no pasa del stock actual.
   const ready = useInventory((s) => s.status === 'ready')
@@ -278,6 +283,47 @@ export default function SellPage() {
     setError(null)
     exitExchange()
     search.current?.focus()
+  }
+
+  // ── Tickets en espera: atender a otro cliente sin perder el ticket armado ──
+  const clampLines = (ls: Line[]) =>
+    ls.filter((l) => byId.has(l.productId)).map((l) => ({ ...l, qty: Math.min(l.qty, byId.get(l.productId)!.stock) })).filter((l) => l.qty > 0)
+  const current = () => ({ lines, pay, card, installments, invoice, name, doc, coupon })
+  const nextLabel = (list: HeldTicket[]) => {
+    for (let n = 1; ; n++) if (!list.some((h) => h.label === `Cliente ${n}`)) return `Cliente ${n}`
+  }
+  const holdCurrent = () => {
+    if (!lines.length || exchange) return
+    if (held.length >= MAX_HELD) return toast({ tone: 'error', text: `Ya hay ${MAX_HELD} tickets en espera: cobra o descarta alguno.` })
+    const label = name.trim() || nextLabel(held)
+    setHeld((list) => [...list, { id: uid('esp'), label, savedAt: Date.now(), ticket: current() }])
+    reset()
+    toast({ tone: 'ok', text: `Ticket de ${label} en espera. Ya puedes atender al siguiente.` })
+  }
+  const resume = (h: HeldTicket) => {
+    const t = h.ticket
+    const ls = clampLines(t.lines)
+    const rest = held.filter((x) => x.id !== h.id)
+    // Si había un ticket armado, pasa a la espera en su lugar.
+    setHeld(lines.length ? [...rest, { id: uid('esp'), label: name.trim() || nextLabel(rest), savedAt: Date.now(), ticket: current() }] : rest)
+    setLines(ls)
+    setPay(t.pay)
+    setCard(t.card)
+    setInstallments(t.installments)
+    setInvoice(t.invoice)
+    setName(t.name)
+    setDoc(t.doc)
+    setCoupon(t.coupon)
+    setCouponText(t.coupon?.code ?? '')
+    setCash('')
+    setError(null)
+    setDone(null)
+    const lost = t.lines.reduce((a, l) => a + l.qty, 0) - ls.reduce((a, l) => a + l.qty, 0)
+    toast({ tone: lost ? 'error' : 'ok', text: `Retomaste el ticket de ${h.label}${lost ? `. Se quitaron ${lost} unidades que ya no hay en stock.` : '.'}` })
+  }
+  const discard = async (h: HeldTicket) => {
+    if (await ask({ title: `¿Descartar el ticket de ${h.label}?`, message: 'Se borra el ticket en espera. No afecta el stock ni las ventas.', confirmLabel: 'Descartar', tone: 'danger' }))
+      setHeld((list) => list.filter((x) => x.id !== h.id))
   }
 
   // Candado inmediato: el botón se deshabilita recién al redibujar, y un doble toque llega antes.
@@ -537,14 +583,42 @@ export default function SellPage() {
             )}
           </AnimatePresence>
 
-          <div className="flex items-baseline justify-between">
+          <div className="flex items-baseline justify-between gap-3">
             <h2 className="font-black">{exchange ? 'Cambio o devolución' : 'Ticket'}</h2>
-            {(rows.length > 0 || exchange) && (
-              <button onClick={reset} className="text-sm font-extrabold text-ink-soft hover:text-peligro">
-                {exchange ? 'Cancelar' : 'Vaciar'}
-              </button>
-            )}
+            <div className="flex items-baseline gap-3">
+              {!exchange && rows.length > 0 && (
+                <button onClick={holdCurrent} className="flex items-center gap-1 text-sm font-extrabold text-ink-soft hover:text-ink" title="Guardar este ticket y atender a otro cliente">
+                  <Pause className="size-3.5 self-center" aria-hidden /> En espera
+                </button>
+              )}
+              {(rows.length > 0 || exchange) && (
+                <button onClick={reset} className="text-sm font-extrabold text-ink-soft hover:text-peligro">
+                  {exchange ? 'Cancelar' : 'Vaciar'}
+                </button>
+              )}
+            </div>
           </div>
+
+          {!exchange && held.length > 0 && (
+            <div className="flex flex-col gap-1.5" aria-label="Tickets en espera">
+              <span className="text-xs font-extrabold text-ink-soft">En espera · tócalo para retomarlo</span>
+              <ul className="flex flex-wrap gap-1.5">
+                {held.map((h) => {
+                  const units = h.ticket.lines.reduce((a, l) => a + l.qty, 0)
+                  return (
+                    <li key={h.id} className="flex items-center rounded-xl bg-sol-wash text-sol-ink">
+                      <button onClick={() => resume(h)} className="h-9 rounded-l-xl pl-3 pr-2 text-sm font-extrabold hover:bg-sol/30">
+                        {h.label} · {units} u
+                      </button>
+                      <button onClick={() => void discard(h)} className="grid h-9 w-8 place-items-center rounded-r-xl hover:bg-sol/30" aria-label={`Descartar el ticket de ${h.label}`}>
+                        <X className="size-3.5" aria-hidden />
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          )}
 
           {exchange && (
             <div className="flex flex-col gap-1 rounded-2xl bg-coral-wash px-4 py-3 text-sm">
