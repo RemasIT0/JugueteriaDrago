@@ -1,4 +1,4 @@
-import { LuTriangleAlert as AlertTriangle, LuArrowDownRight as ArrowDownRight, LuArrowUpRight as ArrowUpRight, LuCalendarRange as CalendarRange, LuWallet as Wallet, LuLoaderCircle as Loader2, LuPlus as Plus, LuReceiptText as Receipt, LuTable2 as Table2, LuTarget as Target, LuTrash2 as Trash2, LuTrendingDown as TrendingDown, LuTrendingUp as TrendingUp } from 'react-icons/lu'
+import { LuDownload as Download, LuTriangleAlert as AlertTriangle, LuArrowDownRight as ArrowDownRight, LuArrowUpRight as ArrowUpRight, LuCalendarRange as CalendarRange, LuWallet as Wallet, LuLoaderCircle as Loader2, LuPlus as Plus, LuReceiptText as Receipt, LuTable2 as Table2, LuTarget as Target, LuTrash2 as Trash2, LuTrendingDown as TrendingDown, LuTrendingUp as TrendingUp } from 'react-icons/lu'
 import { useEffect, useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import clsx from 'clsx'
@@ -14,6 +14,9 @@ import { balance, breakEven, bucketCount, buckets, bucketsInRange, completed, mo
 import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
 import { useChartColors } from './useChartColors'
+import { downloadCsv, fileDate } from '@/lib/csv'
+import { invoiceLabel } from '@/services/commerce'
+import { paymentLabel } from '@/features/billing/invoiceHtml'
 
 const G: { id: Granularity; label: string; hint: string }[] = [
   { id: 'dia', label: 'Día', hint: 'últimos 14 días' },
@@ -114,6 +117,39 @@ export default function ReportsPage() {
   const be = useMemo(() => breakEven(done, products, settings), [done, products, settings])
   const testCount = sales.filter((s) => s.test && s.status === 'completada').length
 
+  // Planillas del período elegido (las mismas ventas que muestran los gráficos).
+  const inRange = (s: { at: string }) => {
+    const t = new Date(s.at).getTime()
+    return t >= rangeFrom && t < rangeTo
+  }
+  const exportSales = () => {
+    const list = done.filter(inRange).sort((a, b) => a.at.localeCompare(b.at))
+    downloadCsv(`ventas-${fileDate()}.csv`, [
+      ['Fecha', 'Hora', 'Comprobante', 'Canal', 'Cliente', 'Documento', 'Medio de pago', 'Tarjeta', 'Cuotas', 'Artículos', 'Subtotal', 'Descuentos', 'Recargo', 'Total', 'IVA contenido'],
+      ...list.map((x) => [
+        new Date(x.at).toLocaleDateString('es-AR'), new Date(x.at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }), invoiceLabel(x),
+        x.channel === 'tienda' ? 'Tienda online' : 'Mostrador', x.customer.name, x.customer.doc, paymentLabel(x.paymentMethod),
+        x.card ? (settings?.cards?.find((c) => c.id === x.card)?.name ?? x.card) : '', x.installments ?? 1,
+        x.items.map((i) => `${i.qty}× ${i.name}`).join(', '), x.subtotal, x.discountTotal, x.surcharge ?? 0, x.total, x.iva,
+      ]),
+    ])
+  }
+  const exportProducts = () => {
+    const map = new Map<string, { name: string; units: number; revenue: number }>()
+    for (const x of done.filter(inRange))
+      for (const i of x.items) {
+        const r = map.get(i.productId) ?? { name: i.name, units: 0, revenue: 0 }
+        r.units += i.qty
+        r.revenue += i.unitFinal * i.qty * (1 - x.couponPercent / 100)
+        map.set(i.productId, r)
+      }
+    const sku = new Map(products.map((p) => [p.id, p.sku]))
+    downloadCsv(`productos-vendidos-${fileDate()}.csv`, [
+      ['Código', 'Producto', 'Unidades', 'Facturado'],
+      ...[...map.entries()].sort((a, b) => b[1].units - a[1].units).map(([id, r]) => [sku.get(id) ?? '', r.name, r.units, Math.round(r.revenue * 100) / 100]),
+    ])
+  }
+
   if (status !== 'ready' || salesStatus === 'loading')
     return (
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -149,6 +185,21 @@ export default function ReportsPage() {
               </button>
             ))}
           </div>
+          <details className="relative">
+            <summary className="flex h-11 cursor-pointer list-none items-center gap-2 rounded-2xl bg-sunken px-4 text-sm font-extrabold text-ink-soft hover:text-ink [&::-webkit-details-marker]:hidden">
+              <Download className="size-4" aria-hidden /> Exportar
+            </summary>
+            <div className="absolute right-0 z-20 mt-2 flex w-60 flex-col gap-1 rounded-2xl bg-surface p-2 shadow-lift ring-1 ring-line">
+              <button onClick={exportSales} className="rounded-xl px-3 py-2 text-left text-sm font-extrabold hover:bg-sunken">
+                Ventas del período
+                <span className="block text-xs font-semibold text-ink-soft">Una fila por comprobante (Excel)</span>
+              </button>
+              <button onClick={exportProducts} className="rounded-xl px-3 py-2 text-left text-sm font-extrabold hover:bg-sunken">
+                Productos vendidos
+                <span className="block text-xs font-semibold text-ink-soft">Unidades y facturado por juguete</span>
+              </button>
+            </div>
+          </details>
           {testCount > 0 && (
             <label className="flex h-11 cursor-pointer items-center gap-2 rounded-2xl bg-sunken px-3 text-sm font-extrabold text-ink-soft">
               <input type="checkbox" checked={tests} onChange={(e) => setTests(e.target.checked)} className="size-4 accent-[rgb(var(--turquesa))]" />

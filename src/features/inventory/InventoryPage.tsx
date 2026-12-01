@@ -1,8 +1,9 @@
 import { motion } from 'framer-motion'
-import { LuPackageSearch as PackageSearch, LuSearch as Search, LuTag as Tag, LuTrendingUp as TrendingUp, LuZap as Zap } from 'react-icons/lu'
+import { LuDownload as Download, LuPackageSearch as PackageSearch, LuSearch as Search, LuTag as Tag, LuTrendingUp as TrendingUp, LuZap as Zap } from 'react-icons/lu'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useSessionState } from '@/hooks/useSessionState'
 import { matches, toSearchable } from '@/lib/search'
+import { downloadCsv, fileDate } from '@/lib/csv'
 import { Link, useSearchParams } from 'react-router-dom'
 import clsx from 'clsx'
 import { Button, Kbd } from '@/components/ui/Button'
@@ -25,6 +26,20 @@ const urgency = (p: { stock: number; minStock: number }) => (p.stock <= 0 ? -1 :
 export default function InventoryPage() {
   // Cambiar precios en masa es decisión del dueño (mismo permiso que editar precios).
   const canPrices = useCan('precios.editar')
+  const canCosts = useCan('costos.ver')
+  const suppliersList = useInventory((s) => s.suppliers)
+  /** Planilla de lo que se ve (con los filtros aplicados). El costo solo para quien puede verlo. */
+  const exportCsv = () => {
+    const catName = new Map(categories.map((c) => [c.id, c.name]))
+    const supName = new Map(suppliersList.map((x) => [x.id, x.name]))
+    downloadCsv(`inventario-${fileDate()}.csv`, [
+      ['Código', 'Producto', 'Marca', 'Categoría', 'Proveedor', 'Stock', 'Stock mínimo', 'Precio de venta', ...(canCosts ? ['Precio de compra'] : []), 'Edad mínima', 'Actualizado'],
+      ...rows.map((p) => [
+        p.sku, p.name, p.brand, catName.get(p.categoryId) ?? '', (p.supplierId && supName.get(p.supplierId)) || '', p.stock, p.minStock, p.price,
+        ...(canCosts ? [p.cost] : []), p.ageMin, p.updatedAt.slice(0, 10),
+      ]),
+    ])
+  }
   const [raising, setRaising] = useState(false)
   const { status, error, products, categories, seasons, discounts } = useInventory()
   // Los filtros se conservan al recargar o al volver de otra pantalla (en esta pestaña).
@@ -98,6 +113,9 @@ export default function InventoryPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" className="h-12" onClick={exportCsv} disabled={!rows.length} title="Planilla para Excel con lo que se ve en la lista">
+          <Download className="size-5" aria-hidden /> Exportar
+        </Button>
         {canPrices && (
           <Button variant="secondary" className="h-12" onClick={() => setRaising(true)}>
             <TrendingUp className="size-5" aria-hidden /> Aumentar precios
