@@ -14,11 +14,10 @@ import {
 import { SiDragonframe } from 'react-icons/si'
 import { create } from 'zustand'
 import clsx from 'clsx'
-import { NAV } from '@/components/layout/nav'
+import { NAV, navFor } from '@/components/layout/nav'
 import { Logo } from '@/features/auth/AuthLayout'
 import { BOARD } from '@/lib/colors'
 import { STORE } from '@/lib/config'
-import { can } from '@/lib/permissions'
 import { cloud } from '@/services/supabase'
 import type { BoardColor } from '@/types'
 
@@ -884,7 +883,7 @@ function AssistantDemo() {
 
 function Roles() {
   const [role, setRole] = useState<'dueno' | 'vendedor'>('dueno')
-  const allowed = NAV.filter((n) => can(role, n.perm))
+  const allowed = navFor(role)
   return (
     <section aria-labelledby="roles-t" className={clsx('border-y', C.mid, C.line)}>
       <div className="mx-auto grid max-w-7xl items-center gap-14 px-4 py-20 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:py-28">

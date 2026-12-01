@@ -6,10 +6,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useLocation, useNavigate } from 'react-router-dom'
 import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
-import { NAV } from '@/components/layout/nav'
+import { navFor } from '@/components/layout/nav'
 import { hasStore } from '@/lib/print'
 import { BOARD } from '@/lib/colors'
-import { can, ROLE_LABEL } from '@/lib/permissions'
+import { ROLE_LABEL } from '@/lib/permissions'
 import { useAuth } from '@/stores/auth'
 import { markGuideSeen, useGuide } from '@/stores/guide'
 import type { BoardColor } from '@/types'
@@ -38,7 +38,7 @@ export const SECTION_HELP: Record<string, { body: string; how?: string[] }> = {
     how: ['Busca por nombre o código.', 'Filtra por categoría o por stock bajo.', 'Toca un juguete para editarlo, cambiar su foto o ver sus movimientos.'],
   },
   '/vender': {
-    body: 'La venta en el mostrador, cuando el cliente está en el local. Desde acá también se hacen los cambios y devoluciones, con «Cambio o devolución», y el cierre de caja, en la pestaña «Cierre de caja».',
+    body: 'La venta en el mostrador, cuando el cliente está en el local. Desde acá también se hacen los cambios y devoluciones, con «Cambio o devolución», los pedidos online que vienen a retirar, en la pestaña «Pedidos», y el cierre de caja, en la pestaña «Cierre de caja».',
     how: ['Escanea el código de barras o busca el juguete.', 'Elige cómo paga y el comprobante: A (con CUIT), B (consumidor final) o X.', 'Toca «Cobrar» e imprime el comprobante si el cliente lo pide.', 'Al terminar el turno, pasa a la pestaña «Cierre de caja», cuenta el efectivo y cierra.'],
   },
   '/pedidos': {
@@ -82,7 +82,7 @@ export const SECTION_HELP: Record<string, { body: string; how?: string[] }> = {
 function useSteps(): Step[] {
   const user = useAuth((s) => s.user)
   return useMemo(() => {
-    const items = NAV.filter((n) => can(user?.role, n.perm))
+    const items = navFor(user?.role)
     const steps: Step[] = [
       {
         title: `¡Hola${user ? `, ${user.name.split(' ')[0]}` : ''}! Te mostramos DragoToY`,

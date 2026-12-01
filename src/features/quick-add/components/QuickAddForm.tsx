@@ -49,6 +49,8 @@ function templateValues(cat?: Category) {
 }
 
 interface Props {
+  /** Lo que se escribió al buscar en «Reponer stock» y no estaba en el inventario. */
+  prefill?: { sku?: string; name?: string }
   onSaved: (ms: number) => void
   onOpenCamera?: () => void
   /** Registro de la función de deshacer, para que la pila de recientes pueda llamarla. */
@@ -57,7 +59,7 @@ interface Props {
   scanRef: React.MutableRefObject<(code: string) => void>
 }
 
-export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef }: Props) {
+export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill }: Props) {
   const categories = useInventory((s) => s.categories)
   const seasonsList = useInventory((s) => s.seasons)
   const addCategory = useInventory((s) => s.addCategory)
@@ -87,7 +89,7 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef }: Props)
     // Valida al guardar y luego en vivo mientras se corrige: sin avisos mientras se teclea rápido.
     mode: 'onSubmit',
     reValidateMode: 'onChange',
-    defaultValues: { ...EMPTY, categoryId: startCategory, ...templateValues(startCat) },
+    defaultValues: { ...EMPTY, sku: prefill?.sku ?? '', name: prefill?.name ?? '', categoryId: startCategory, ...templateValues(startCat) },
   })
 
   /** Campos de plantilla que el usuario cambió a mano en este producto. */
@@ -271,7 +273,10 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef }: Props)
   }, [startCategory, chooseCategory, getValues])
 
   useEffect(() => {
-    focusSku()
+    // Con el código ya escrito, se sigue por el nombre.
+    if (prefill?.sku) focusField('name')
+    else focusSku()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusSku])
 
   const skuField = register('sku')

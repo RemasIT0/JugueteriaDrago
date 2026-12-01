@@ -10,7 +10,7 @@ import { Field } from '@/components/ui/Field'
 import { Dialogs } from '@/components/ui/Dialog'
 import { toast, Toaster } from '@/components/ui/Toaster'
 import { PasswordInput } from '@/features/auth/PasswordInput'
-import { can, ROLE_LABEL } from '@/lib/permissions'
+import { ROLE_LABEL } from '@/lib/permissions'
 import { changeOwnPassword, validatePassword } from '@/services/auth'
 import { useAuth } from '@/stores/auth'
 import { useHotkeys } from '@/hooks/useHotkeys'
@@ -20,23 +20,13 @@ import { useTheme } from '@/stores/theme'
 import { AlertsBell } from '@/features/alerts/AlertsCenter'
 import { AssistantWidget } from '@/features/assistant/AssistantWidget'
 import { AnimatedBackdrop } from './AnimatedBackdrop'
-import { usePendingOrders } from '@/stores/orders'
 import { guideSeen, useGuide } from '@/stores/guide'
 import { Guide } from '@/features/guide/Guide'
-import { NAV, NAV_PARENT, type NavItem } from './nav'
+import { navActive, navFor, type NavItem } from './nav'
+import { OrdersBadge } from '@/features/orders/OrdersBadge'
 import { hasStore, storeHref } from '@/lib/print'
 
 /** Número de pedidos online por retirar, junto a «Pedidos». */
-function OrdersBadge({ className }: { className?: string }) {
-  const n = usePendingOrders().length
-  if (!n) return null
-  return (
-    <span className={clsx('num grid h-5 min-w-5 place-items-center rounded-full bg-coral px-1.5 text-2xs font-black text-on-fill', className)} aria-label={`${n} por retirar`}>
-      {n}
-    </span>
-  )
-}
-
 function Logo() {
   return (
     <span className="flex items-center gap-2.5 text-xl font-black tracking-tight">
@@ -63,9 +53,11 @@ export function AppShell() {
     const t = setTimeout(startGuide, 700)
     return () => clearTimeout(t)
   }, [user, startGuide])
-  const allowedNav = NAV.filter((n) => can(user?.role, n.perm))
   // El vendedor trabaja en el mostrador: Vender va primero (también en la barra del celular).
-  const items = user?.role === 'vendedor' ? [...allowedNav.filter((n) => n.to === '/vender'), ...allowedNav.filter((n) => n.to !== '/vender')] : allowedNav
+  const items = navFor(user?.role)
+  const activeTo = navActive(items, location.pathname)
+  // Sin «Pedidos» en el menú (vendedor), el aviso de reservas va en Vender.
+  const badgeTo = items.some((i) => i.to === '/pedidos') ? '/pedidos' : '/vender'
   // En el celular caben 4 secciones; el resto va en «Más».
   const mobileMain = items.filter((n) => !n.admin).slice(0, 4)
 
@@ -86,7 +78,7 @@ export function AppShell() {
           {items.map((item, i) => (
             <Fragment key={item.to}>
               {item.group !== items[i - 1]?.group && <p className="mb-1.5 ml-3 mt-4 text-xs font-black text-rail-ink/70 first:mt-0">{item.group}</p>}
-              <BoardLink item={item} pathConnect={item.group === items[i + 1]?.group} />
+              <BoardLink item={item} pathConnect={item.group === items[i + 1]?.group} activeTo={activeTo} badgeTo={badgeTo} />
             </Fragment>
           ))}
           {hasStore && (
@@ -169,16 +161,16 @@ export function AppShell() {
               to={to}
               end={to === '/'}
               className={({ isActive }) =>
-                clsx('flex h-16 flex-col items-center justify-center gap-1 text-[0.6875rem] font-extrabold', isActive || NAV_PARENT[location.pathname] === to ? 'text-ink' : 'text-ink-soft')
+                clsx('flex h-16 flex-col items-center justify-center gap-1 text-[0.6875rem] font-extrabold', isActive || activeTo === to ? 'text-ink' : 'text-ink-soft')
               }
             >
               {({ isActive: own }) => {
-                const isActive = own || NAV_PARENT[location.pathname] === to
+                const isActive = own || activeTo === to
                 return (
                 <>
                   <span className={clsx('relative grid h-8 w-12 place-items-center rounded-full transition-colors', isActive && 'bg-sol text-on-fill')}>
                     <Icon className="size-5" strokeWidth={2.4} aria-hidden />
-                    {to === '/pedidos' && <OrdersBadge className="absolute -right-1 -top-1" />}
+                    {to === badgeTo && <OrdersBadge className="absolute -right-1 -top-1" />}
                   </span>
                   <span className="max-w-full truncate px-1">{short ?? label}</span>
                 </>
@@ -215,13 +207,12 @@ export function AppShell() {
 }
 
 /** Casilla del menú: cuadro de color con el ícono, unida a la siguiente por un camino punteado. La ficha salta a la activa. */
-function BoardLink({ item, pathConnect }: { item: NavItem; pathConnect: boolean }) {
+function BoardLink({ item, pathConnect, activeTo, badgeTo }: { item: NavItem; pathConnect: boolean; activeTo: string; badgeTo: string }) {
   const { to, label, icon: Icon, color } = item
-  const { pathname } = useLocation()
   return (
     <NavLink to={to} end={to === '/'} data-tour={`nav:${to}`} className="group relative flex items-center gap-3 rounded-2xl py-1.5 pl-2 pr-2 font-extrabold">
       {({ isActive: own }) => {
-        const isActive = own || NAV_PARENT[pathname] === to
+        const isActive = own || activeTo === to
         return (
         <>
           {pathConnect && <span className="absolute left-[1.55rem] top-[2.6rem] h-[1.2rem] border-l-[3px] border-dotted border-rail-ink/30" aria-hidden />}
@@ -245,7 +236,7 @@ function BoardLink({ item, pathConnect }: { item: NavItem; pathConnect: boolean 
           </span>
           <span className={clsx('relative transition-colors', isActive ? 'text-white' : 'group-hover:text-white')}>{label}</span>
           {to === '/carga' && !isActive && <Kbd className="relative ml-auto text-rail-ink">Alt N</Kbd>}
-          {to === '/pedidos' && <OrdersBadge className="relative ml-auto" />}
+          {to === badgeTo && <OrdersBadge className="relative ml-auto" />}
         </>
         )
       }}

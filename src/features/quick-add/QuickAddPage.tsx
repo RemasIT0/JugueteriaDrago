@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { LuFileSpreadsheet as FileSpreadsheet, LuKeyboard as Keyboard, LuListPlus as ListPlus, LuZap as Zap } from 'react-icons/lu'
+import { LuFileSpreadsheet as FileSpreadsheet, LuKeyboard as Keyboard, LuListPlus as ListPlus, LuPackageCheck as PackageCheck, LuPackagePlus as PackagePlus } from 'react-icons/lu'
 import { useCallback, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Kbd } from '@/components/ui/Button'
@@ -9,47 +9,59 @@ import { CameraScanner, cameraScanSupported } from './components/CameraScanner'
 import { ListEntry } from './components/ListEntry'
 import { QuickAddForm } from './components/QuickAddForm'
 import { RecentStack } from './components/RecentStack'
+import { RestockPanel } from './components/RestockPanel'
 import { MOD } from '@/hooks/useHotkeys'
 
-type Mode = 'continua' | 'lista' | 'archivo'
+type Mode = 'reponer' | 'nuevo' | 'importar'
 
 export default function QuickAddPage() {
-  const [mode, setMode] = useState<Mode>('continua')
+  const [mode, setMode] = useState<Mode>('reponer')
   const canImport = useCan('productos.importar')
+  const canCreate = useCan('productos.crear')
   const [lastMs, setLastMs] = useState<number | null>(null)
   const [camera, setCamera] = useState(false)
+  const [prefill, setPrefill] = useState<{ sku?: string; name?: string } | undefined>()
+  const [importFrom, setImportFrom] = useState<'lista' | 'archivo'>('lista')
   const undoRef = useRef<() => void>(() => {})
 
   // La cámara usa el mismo camino que el lector USB.
   const scanRef = useRef<(code: string) => void>(() => {})
   const onCameraScan = useCallback((code: string) => scanRef.current(code), [])
-
   const closeCamera = useCallback(() => setCamera(false), [])
+  const openCamera = cameraScanSupported() ? () => setCamera(true) : undefined
+
+  const go = (m: Mode) => {
+    setPrefill(undefined)
+    setMode(m)
+  }
+  const tabs = [
+    ['reponer', 'Reponer stock', PackageCheck],
+    ...(canCreate ? ([['nuevo', 'Producto nuevo', PackagePlus]] as const) : []),
+    ...(canCreate ? ([['importar', 'Importar varios', FileSpreadsheet]] as const) : []),
+  ] as const
 
   return (
     <div className="flex flex-col gap-5">
-      <header className="flex flex-wrap items-end justify-between gap-4">
+      <header className="flex flex-col gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Cargar productos</h1>
+          <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Cargar stock</h1>
           <p className="mt-1 text-sm font-semibold text-ink-soft">
-            Elige categoría y proveedor, escanea el código, completa precio y cantidad, y guarda. Lo que se repite queda para el siguiente.
+            {mode === 'reponer'
+              ? 'Llegó mercadería: escanea o busca el juguete y suma las unidades.'
+              : mode === 'nuevo'
+                ? 'Un juguete que todavía no está en el inventario: código, nombre, precio y cantidad.'
+                : 'Muchos productos de una vez, pegando una lista o subiendo un Excel.'}
           </p>
         </div>
-        <div role="tablist" aria-label="Modo de carga" className="flex max-w-full overflow-x-auto rounded-2xl bg-sunken p-1">
-          {(
-            [
-              ['continua', 'Carga continua', Zap],
-              ['lista', 'Desde lista', ListPlus],
-              ...(canImport ? ([['archivo', 'Desde archivo', FileSpreadsheet]] as const) : []),
-            ] as const
-          ).map(([id, label, Icon]) => (
+        <div role="tablist" aria-label="Qué vas a cargar" className="flex w-fit max-w-full overflow-x-auto rounded-2xl bg-sunken p-1">
+          {tabs.map(([id, label, Icon]) => (
             <button
               key={id}
               role="tab"
               aria-selected={mode === id}
-              onClick={() => setMode(id)}
+              onClick={() => go(id)}
               className={clsx(
-                'relative flex h-10 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-extrabold transition-colors sm:px-4',
+                'relative flex h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-extrabold transition-colors sm:px-4',
                 mode === id ? 'text-ink' : 'text-ink-soft hover:text-ink',
               )}
             >
@@ -63,23 +75,53 @@ export default function QuickAddPage() {
         </div>
       </header>
 
-      {mode === 'lista' ? (
-        <ListEntry />
-      ) : mode === 'continua' || !canImport ? (
+      {mode === 'importar' ? (
+        <div className="flex flex-col gap-4">
+          {canImport && (
+            <div className="flex gap-2" role="radiogroup" aria-label="Importar desde">
+              {(
+                [
+                  ['lista', 'Pegar una lista', ListPlus],
+                  ['archivo', 'Subir Excel', FileSpreadsheet],
+                ] as const
+              ).map(([id, label, Icon]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={importFrom === id}
+                  onClick={() => setImportFrom(id)}
+                  className={clsx('flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-extrabold', importFrom === id ? 'bg-ink text-surface' : 'bg-sunken text-ink-soft hover:text-ink')}
+                >
+                  <Icon className="size-4" aria-hidden /> {label}
+                </button>
+              ))}
+            </div>
+          )}
+          {importFrom === 'archivo' && canImport ? <BulkDropzone /> : <ListEntry />}
+        </div>
+      ) : (
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="flex min-w-0 flex-col gap-3">
-            <QuickAddForm
-              onSaved={setLastMs}
-              undoRef={undoRef}
-              scanRef={scanRef}
-              onOpenCamera={cameraScanSupported() ? () => setCamera(true) : undefined}
-            />
-            <ShortcutStrip />
+            {mode === 'reponer' ? (
+              <RestockPanel
+                undoRef={undoRef}
+                scanRef={scanRef}
+                onOpenCamera={openCamera}
+                onCreate={(p) => {
+                  setPrefill(p)
+                  setMode('nuevo')
+                }}
+              />
+            ) : (
+              <>
+                <QuickAddForm key={JSON.stringify(prefill ?? {})} prefill={prefill} onSaved={setLastMs} undoRef={undoRef} scanRef={scanRef} onOpenCamera={openCamera} />
+                <ShortcutStrip />
+              </>
+            )}
           </div>
           <RecentStack lastMs={lastMs} onUndo={() => undoRef.current()} />
         </div>
-      ) : (
-        <BulkDropzone />
       )}
 
       <CameraScanner open={camera} onClose={closeCamera} onScan={onCameraScan} />
