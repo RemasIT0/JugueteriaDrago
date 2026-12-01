@@ -31,7 +31,7 @@ function DialogCard({ req, onClose }: { req: Req; onClose: (v: unknown) => void 
   const cancelValue = req.kind === 'text' ? null : false
 
   const value = text.trim()
-  const textOk = req.kind !== 'text' || (req.mustType ? value.toUpperCase() === req.mustType.toUpperCase() : value.length > 0)
+  const textOk = req.kind !== 'text' || (req.mustType ? value.toUpperCase() === req.mustType.toUpperCase() : req.optional || value.length > 0)
   const confirm = () => {
     if (req.kind === 'text') {
       setTouched(true)

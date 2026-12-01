@@ -5,23 +5,24 @@ import type { Role } from '@/types'
  * y otra vez en la capa de datos (para que no alcance con ocultar un botón).
  */
 const MATRIX = {
-  'inventario.ver': ['dueno', 'vendedor'],
-  'productos.crear': ['dueno', 'vendedor'],
-  'productos.reponer': ['dueno', 'vendedor'],
-  'productos.fotos': ['dueno', 'vendedor'],
+  'inventario.ver': ['dueno', 'vendedor', 'repositor'],
+  // Cargar mercadería (stock y productos nuevos) es tarea del repositor; el vendedor no cambia el stock.
+  'productos.crear': ['dueno', 'repositor'],
+  'productos.reponer': ['dueno', 'repositor'],
+  'productos.fotos': ['dueno', 'vendedor', 'repositor'],
   // Cambiar stock a mano o borrar puede ocultar faltantes: solo el dueño.
   'stock.ajustar': ['dueno'],
   'productos.eliminar': ['dueno'],
   'productos.importar': ['dueno'],
   // Regla del negocio: los precios los cambia solo el dueño (el precio inicial de un juguete nuevo lo pone quien lo carga).
   'precios.editar': ['dueno'],
-  'proveedores.ver': ['dueno', 'vendedor'],
-  'categorias.ver': ['dueno', 'vendedor'],
+  'proveedores.ver': ['dueno', 'vendedor', 'repositor'],
+  'categorias.ver': ['dueno', 'vendedor', 'repositor'],
   // Crear categorías hace falta al cargar mercadería; editarlas cambia plantillas y márgenes.
-  'categorias.crear': ['dueno', 'vendedor'],
+  'categorias.crear': ['dueno', 'repositor'],
   'categorias.editar': ['dueno'],
   'proveedores.gestionar': ['dueno'],
-  'temporadas.ver': ['dueno', 'vendedor'],
+  'temporadas.ver': ['dueno', 'vendedor', 'repositor'],
   'temporadas.gestionar': ['dueno'],
   'descuentos.gestionar': ['dueno'],
   'costos.ver': ['dueno'],
@@ -49,8 +50,8 @@ export type Permission = keyof typeof MATRIX
 /** El Admin puede todo; el resto, lo que diga la matriz. */
 export const can = (role: Role | undefined, p: Permission) => role === 'admin' || (!!role && (MATRIX[p] as readonly Role[]).includes(role))
 
-export const ROLE_LABEL: Record<Role, string> = { admin: 'Admin', dueno: 'Dueño', vendedor: 'Vendedor' }
+export const ROLE_LABEL: Record<Role, string> = { admin: 'Admin', dueno: 'Dueño', vendedor: 'Vendedor', repositor: 'Repositor' }
 
 /** Roles que se pueden dar a otros usuarios. El de Admin no se asigna: es de la cuenta que creó el sistema. */
-export const ASSIGNABLE_ROLES = ['dueno', 'vendedor'] as const satisfies readonly Role[]
+export const ASSIGNABLE_ROLES = ['dueno', 'vendedor', 'repositor'] as const satisfies readonly Role[]
 export type AssignableRole = (typeof ASSIGNABLE_ROLES)[number]

@@ -24,6 +24,8 @@ create table if not exists public.registers (
   id text primary key,
   name text not null,
   active boolean not null default true,
+  -- Fondo con el que abre la caja: lo fija el dueño; no se cambia mientras está abierta.
+  opening_fund numeric(12, 2) not null default 0 check (opening_fund >= 0),
   created_at timestamptz not null default now()
 );
 create unique index if not exists registers_name_key on public.registers (lower(name));
@@ -174,7 +176,7 @@ begin
   v_mgr := can('cajas.gestionar');
   v_exp := can('caja.historial');
   return coalesce((select jsonb_agg(jsonb_build_object(
-      'id', r.id, 'name', r.name, 'active', r.active,
+      'id', r.id, 'name', r.name, 'active', r.active, 'openingFund', r.opening_fund,
       'userIds', coalesce((select jsonb_agg(u.user_id) from register_users u where u.register_id = r.id), '[]'),
       'canOperate', register_can_operate(r.id),
       'hasHistory', exists (select 1 from register_sessions x where x.register_id = r.id) or exists (select 1 from sales x where x.register_id = r.id),
@@ -191,14 +193,16 @@ declare
   v_id text := nullif(p ->> 'id', '');
   v_name text := trim(coalesce(p ->> 'name', ''));
   v_active boolean := coalesce((p ->> 'active')::boolean, true);
+  v_fund numeric := (p ->> 'openingFund')::numeric;
   u text;
   r registers;
 begin
   perform req('cajas.gestionar');
   if length(v_name) < 2 or length(v_name) > 40 then perform api_error(400, 'El nombre de la caja tiene que tener entre 2 y 40 letras'); end if;
+  if v_fund is not null and v_fund < 0 then perform api_error(400, 'El fondo inicial no puede ser negativo'); end if;
   if exists (select 1 from registers where lower(name) = lower(v_name) and id is distinct from v_id) then perform api_error(409, 'Ya hay una caja llamada «' || v_name || '»'); end if;
   if v_id is null then
-    insert into registers (id, name, active) values (new_id('cja'), v_name, v_active) returning * into r;
+    insert into registers (id, name, active, opening_fund) values (new_id('cja'), v_name, v_active, round(coalesce(v_fund, 0), 2)) returning * into r;
     perform log_audit('Caja creada', v_name);
   else
     select * into r from registers where id = v_id for update;
@@ -206,7 +210,11 @@ begin
     if not v_active and exists (select 1 from register_sessions where register_id = v_id and closed_at is null) then
       perform api_error(409, 'Cierra la caja antes de desactivarla');
     end if;
-    update registers set name = v_name, active = v_active where id = v_id returning * into r;
+    if v_fund is not null and v_fund is distinct from r.opening_fund
+       and exists (select 1 from register_sessions where register_id = v_id and closed_at is null) then
+      perform api_error(409, 'La caja está abierta: el fondo inicial se cambia cuando esté cerrada');
+    end if;
+    update registers set name = v_name, active = v_active, opening_fund = round(coalesce(v_fund, opening_fund), 2) where id = v_id returning * into r;
     perform log_audit('Caja editada', v_name || case when v_active then '' else ' (desactivada)' end);
   end if;
   if p ? 'userIds' then
@@ -217,7 +225,7 @@ begin
     end loop;
   end if;
   perform touch('sales');
-  return jsonb_build_object('id', r.id, 'name', r.name, 'active', r.active);
+  return jsonb_build_object('id', r.id, 'name', r.name, 'active', r.active, 'openingFund', r.opening_fund);
 end $$;
 
 /** Borrar solo cajas sin historial; con historial se desactivan. */
@@ -238,7 +246,7 @@ begin
 end $$;
 
 -- ── Sesiones ───────────────────────────────────────────────────────────────────
-/** Abrir la caja con un fondo: quien la abre queda como único responsable de la sesión. */
+/** Abrir la caja con un fondo (el dueño lo puede ajustar; el vendedor usa el fijado): quien la abre queda como único responsable. */
 create or replace function public.register_open(p_register text, p_opening numeric) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
@@ -252,6 +260,8 @@ begin
   if r.id is null then perform api_error(404, 'La caja ya no existe'); end if;
   if not r.active then perform api_error(409, 'La caja está desactivada'); end if;
   if not register_can_operate(p_register) then perform api_error(403, 'No estás habilitado para abrir esta caja.'); end if;
+  -- El fondo lo fija el dueño: quien no administra cajas abre con ese monto.
+  if not can('cajas.gestionar') then p_opening := r.opening_fund; end if;
   select * into o from register_sessions where register_id = p_register and closed_at is null;
   if o.id is not null then perform api_error(409, r.name || ' ya está abierta por ' || o.responsible_name || ' desde las ' || to_char(o.opened_at at time zone 'America/Argentina/Buenos_Aires', 'HH24:MI')); end if;
   insert into register_sessions (id, register_id, responsible_id, responsible_name, opening_cash)

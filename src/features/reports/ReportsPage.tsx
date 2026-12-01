@@ -2,14 +2,13 @@ import { LuDownload as Download, LuTriangleAlert as AlertTriangle, LuArrowDownRi
 import { useEffect, useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import clsx from 'clsx'
-import { CategoryTag, StockPips } from '@/components/ui/Board'
 import { Button } from '@/components/ui/Button'
 import { Field, Input } from '@/components/ui/Field'
 import { Shimmer } from '@/components/ui/Skeleton'
 import { ask } from '@/lib/ask'
 import { toast } from '@/components/ui/Toaster'
 import { BOARD } from '@/lib/colors'
-import { formatPrice, stockLevel, uid } from '@/lib/format'
+import { formatPrice, uid } from '@/lib/format'
 import { balance, breakEven, bucketCount, buckets, bucketsInRange, completed, monthsIn, previousRange, productRanking, type Granularity } from '@/lib/salesStats'
 import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
@@ -27,15 +26,14 @@ const G: { id: Granularity; label: string; hint: string }[] = [
 
 type Preset = 'recientes' | 'este-mes' | 'mes-pasado' | 'este-anio' | 'anio-pasado' | 'personalizado'
 const PRESETS: { id: Preset; label: string }[] = [
-  { id: 'recientes', label: 'Recientes' },
   { id: 'este-mes', label: 'Este mes' },
   { id: 'mes-pasado', label: 'Mes pasado' },
   { id: 'este-anio', label: 'Este año' },
   { id: 'anio-pasado', label: 'Año pasado' },
   { id: 'personalizado', label: 'Elegir fechas' },
 ]
-/** Más barras que esto no se leen: esa agrupación se desactiva para el rango. */
-const MAX_BARS = 120
+/** Más barras que esto no se leen: se agrupa por la siguiente unidad (día → semana → mes → año). */
+const MAX_BARS = 40
 
 const toInput = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const fromInput = (v: string) => {
@@ -64,10 +62,9 @@ const compact = new Intl.NumberFormat('es-AR', { notation: 'compact', maximumFra
 const pct = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(0)}%`
 
 export default function ReportsPage() {
-  const { status, categories, products, settings } = useInventory()
+  const { status, products, settings } = useInventory()
   const { sales, load, status: salesStatus } = useSales()
-  const [g, setG] = useState<Granularity>('dia')
-  const [preset, setPreset] = useState<Preset>('recientes')
+  const [preset, setPreset] = useState<Preset>('este-mes')
   const [customFrom, setCustomFrom] = useState(() => toInput(new Date(new Date().getFullYear(), new Date().getMonth(), 1)))
   const [customTo, setCustomTo] = useState(() => toInput(new Date()))
   const [tests, setTests] = useState(true)
@@ -89,12 +86,11 @@ export default function ReportsPage() {
   const customError =
     preset === 'personalizado' && !range ? (!fromInput(customFrom) || !fromInput(customTo) ? 'Completa las dos fechas' : '«Desde» es posterior a «Hasta»') : null
   const allowed = (x: Granularity) => !range || bucketCount(x, range[0], range[1]) <= MAX_BARS
-  // Si la agrupación elegida daría demasiadas barras para el rango, se usa la siguiente que entre.
-  const gEff = allowed(g) ? g : (G.map((x) => x.id).find(allowed) ?? 'anio')
+  // La agrupación sale sola del período: la más fina que entra en el gráfico.
+  const gEff: Granularity = G.map((x) => x.id).find(allowed) ?? 'anio'
 
   const done = useMemo(() => completed(sales, tests), [sales, tests])
   const series = useMemo(() => (range ? bucketsInRange(done, gEff, range[0], range[1]) : buckets(done, gEff)), [done, gEff, range])
-  const current = series.at(-1)
   const rangeTotal = series.reduce((a, b) => a + b.total, 0)
   const rangeFrom = range ? range[0].getTime() : new Date(series[0]?.key ?? Date.now()).getTime()
   // El final no pasa de hoy: un mes en curso no carga gastos fijos de días que no pasaron.
@@ -163,28 +159,10 @@ export default function ReportsPage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Reportes</h1>
-          <p className="mt-1 text-sm font-semibold text-ink-soft">Ventas, productos que más y menos salen, balance del mes y punto de equilibrio.</p>
+          <p className="mt-1 text-sm font-semibold text-ink-soft">Cuánto vendiste, cuánto ganaste y qué juguetes salen más.</p>
         </div>
         {/* Filtros en una sola fila, arriba de los gráficos. */}
         <div className="flex flex-wrap items-center gap-2">
-          <div role="tablist" aria-label="Agrupar por" className="flex rounded-2xl bg-sunken p-1">
-            {G.map((x) => (
-              <button
-                key={x.id}
-                role="tab"
-                aria-selected={gEff === x.id}
-                disabled={!allowed(x.id)}
-                title={allowed(x.id) ? undefined : 'Demasiados períodos para este rango'}
-                onClick={() => setG(x.id)}
-                className={clsx(
-                  'h-9 rounded-xl px-4 text-sm font-extrabold transition-colors disabled:cursor-not-allowed disabled:opacity-40',
-                  gEff === x.id ? 'bg-surface text-ink shadow-card' : 'text-ink-soft enabled:hover:text-ink',
-                )}
-              >
-                {x.label}
-              </button>
-            ))}
-          </div>
           <details className="relative">
             <summary className="flex h-11 cursor-pointer list-none items-center gap-2 rounded-2xl bg-sunken px-4 text-sm font-extrabold text-ink-soft hover:text-ink [&::-webkit-details-marker]:hidden">
               <Download className="size-4" aria-hidden /> Exportar
@@ -246,30 +224,16 @@ export default function ReportsPage() {
         <span className="num text-sm font-bold text-ink-soft sm:ml-auto">{range ? profit.label : G.find((x) => x.id === gEff)!.hint}</span>
       </section>
 
-      {/* Indicadores del período */}
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {range ? (
-          <>
-            <Stat
-              label="Ventas del período"
-              value={formatPrice(profit.cur.gross)}
-              change={profit.prev.gross > 0 ? ((profit.cur.gross - profit.prev.gross) / profit.prev.gross) * 100 : null}
-              sub="Sin ventas en el período anterior"
-            />
-            <Stat label="Ganancia (margen bruto)" value={formatPrice(profit.cur.margin)} sub="Ventas netas − costo de lo vendido" />
-          </>
-        ) : (
-          <>
-            <Stat label={`Ventas · ${G.find((x) => x.id === gEff)!.label.toLowerCase()} actual`} value={formatPrice(current?.total ?? 0)} change={current?.change ?? null} />
-            <Stat label="Participación en el rango" value={`${(current?.share ?? 0).toFixed(1)}%`} sub={G.find((x) => x.id === gEff)!.hint} />
-          </>
-        )}
-        <Stat label="Unidades vendidas (rango)" value={String(series.reduce((a, b) => a + b.units, 0))} sub={`${series.reduce((a, b) => a + b.count, 0)} ventas`} />
+      {/* Lo importante, en tres números */}
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Stat
-          label="Ticket promedio (rango)"
-          value={formatPrice(series.reduce((a, b) => a + b.count, 0) ? rangeTotal / series.reduce((a, b) => a + b.count, 0) : 0)}
-          sub={`Total ${formatPrice(rangeTotal)}`}
+          label="Vendido"
+          value={formatPrice(profit.cur.gross)}
+          change={profit.prev.gross > 0 ? ((profit.cur.gross - profit.prev.gross) / profit.prev.gross) * 100 : null}
+          sub="Sin ventas en el período anterior"
         />
+        <Stat label="Ganancia" value={formatPrice(profit.cur.margin)} sub="Lo vendido menos lo que costó la mercadería" />
+        <Stat label="Ventas" value={String(series.reduce((a, b) => a + b.count, 0))} sub={`Ticket promedio ${formatPrice(series.reduce((a, b) => a + b.count, 0) ? rangeTotal / series.reduce((a, b) => a + b.count, 0) : 0)} · ${series.reduce((a, b) => a + b.units, 0)} juguetes`} />
       </section>
 
       <section className="flex flex-col gap-4 rounded-3xl bg-surface p-5 shadow-card sm:p-6">
@@ -298,24 +262,23 @@ export default function ReportsPage() {
         )}
       </section>
 
-      <ProfitCard {...profit} />
+      <Ranking title="Los más vendidos" icon={TrendingUp} rows={ranking.top} empty="Sin ventas en el período." />
 
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
-        <Ranking title="Más vendidos" icon={TrendingUp} rows={ranking.top} empty="Sin ventas en el rango." />
-        <Ranking title="Menos vendidos" icon={TrendingDown} rows={ranking.bottom} empty="Sin productos." muted />
-      </div>
-
-      <BreakEvenCard be={be} month={month} />
-
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-        <StockValue />
-        <section className="flex flex-col gap-3 rounded-3xl bg-surface p-5 shadow-card sm:p-6">
-          <h2 className="flex items-center gap-2 font-black">
-            <AlertTriangle className="size-5 text-peligro" strokeWidth={2.5} aria-hidden /> Para reponer
-          </h2>
-          <LowStock categories={categories} />
-        </section>
-      </div>
+      {/* Lo específico queda plegado: no abruma a quien solo quiere ver cómo va el negocio. */}
+      <details className="group flex flex-col gap-5">
+        <summary className="flex cursor-pointer list-none items-center justify-center gap-2 rounded-2xl bg-sunken px-4 py-3 text-sm font-extrabold text-ink-soft hover:text-ink [&::-webkit-details-marker]:hidden">
+          <span className="group-open:hidden">Ver más detalles: ganancias y gastos, menos vendidos, punto de equilibrio y stock</span>
+          <span className="hidden group-open:inline">Ocultar detalles</span>
+        </summary>
+        <div className="mt-5 flex flex-col gap-5">
+          <ProfitCard {...profit} />
+          <BreakEvenCard be={be} month={month} />
+          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
+            <Ranking title="Menos vendidos" icon={TrendingDown} rows={ranking.bottom} empty="Sin productos." muted />
+            <StockValue />
+          </div>
+        </div>
+      </details>
     </div>
   )
 }
@@ -896,28 +859,6 @@ function StockValue() {
         ))}
       </ul>
     </section>
-  )
-}
-
-function LowStock({ categories }: { categories: ReturnType<typeof useInventory.getState>['categories'] }) {
-  const products = useInventory((s) => s.products)
-  const low = products.filter((p) => stockLevel(p) === 'bajo').sort((a, b) => a.stock - b.stock)
-  if (!low.length) return <p className="py-8 text-center text-sm font-bold text-ink-soft">Ningún producto está por debajo de su mínimo.</p>
-  return (
-    <ul className="divide-y divide-line">
-      {low.map((p) => (
-        <li key={p.id} className="flex items-center gap-3 py-2.5">
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-extrabold">{p.name}</p>
-            <CategoryTag category={categories.find((c) => c.id === p.categoryId)} size="xs" />
-          </div>
-          <span className="num text-sm font-bold text-ink-soft">
-            <span className="font-black text-peligro">{p.stock}</span> / mín {p.minStock}
-          </span>
-          <StockPips product={p} />
-        </li>
-      ))}
-    </ul>
   )
 }
 

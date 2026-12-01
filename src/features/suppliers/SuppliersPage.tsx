@@ -1,14 +1,19 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { LuLoaderCircle as Loader2, LuMail as Mail, LuPencil as Pencil, LuPhone as Phone, LuPlus as Plus, LuTruck as Truck, LuUserRound as UserRound } from 'react-icons/lu'
-import { useState } from 'react'
+import { LuLoaderCircle as Loader2, LuMail as Mail, LuPackageX as PackageX, LuPencil as Pencil, LuPhone as Phone, LuPlus as Plus, LuTruck as Truck, LuUserRound as UserRound } from 'react-icons/lu'
+import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Field, Input } from '@/components/ui/Field'
 import { Shimmer } from '@/components/ui/Skeleton'
 import { toast } from '@/components/ui/Toaster'
-import { formatPrice } from '@/lib/format'
+import clsx from 'clsx'
+import { formatDate, formatPrice } from '@/lib/format'
 import type { SupplierInput } from '@/services/commerce'
 import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
+import { onExternalChange } from '@/services/localDb'
+import { supplierClaimsApi } from '@/services/suppliers'
+import type { SupplierClaim } from '@/types'
+import { SupplierDetail } from './SupplierDetail'
 
 const EMPTY: SupplierInput = { name: '', contact: '', phone: '', email: '' }
 
@@ -17,6 +22,16 @@ export default function SuppliersPage() {
   const canManage = useCan('proveedores.gestionar')
   const canSeeCosts = useCan('costos.ver')
   const [editing, setEditing] = useState<string | 'new' | null>(null)
+  const [detail, setDetail] = useState<string | null>(null)
+  const [claims, setClaims] = useState<SupplierClaim[]>([])
+  const loadClaims = useCallback(() => {
+    supplierClaimsApi.list().then(setClaims).catch(() => setClaims([]))
+  }, [])
+  useEffect(() => {
+    loadClaims()
+    return onExternalChange((t) => t === 'supplierClaims' && loadClaims())
+  }, [loadClaims])
+  const pendingOf = (id: string) => claims.filter((c) => c.supplierId === id && c.status === 'pendiente').length
 
   const save = async (v: SupplierInput, id?: string) => {
     try {
@@ -34,7 +49,7 @@ export default function SuppliersPage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Proveedores</h1>
-          <p className="mt-1 text-sm font-semibold text-ink-soft">Quién nos trae cada lote y cuánto de su mercadería está en tienda.</p>
+          <p className="mt-1 text-sm font-semibold text-ink-soft">Qué le compramos a cada uno y qué juguetes llegaron dañados, para pedir el reembolso o el cambio.</p>
         </div>
         {canManage && editing !== 'new' && (
           <Button variant="accent" size="lg" onClick={() => setEditing('new')}>
@@ -91,6 +106,14 @@ export default function SuppliersPage() {
                       </div>
                     ))}
                   </dl>
+                  <Button variant="secondary" onClick={() => setDetail(s.id)}>
+                    Compras y dañados
+                    {pendingOf(s.id) > 0 && (
+                      <span className="num ml-1 flex items-center gap-1 rounded-full bg-sol-wash px-2 py-0.5 text-xs font-black text-sol-ink">
+                        <PackageX className="size-3.5" aria-hidden /> {pendingOf(s.id)} pendiente{pendingOf(s.id) === 1 ? '' : 's'}
+                      </span>
+                    )}
+                  </Button>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm font-bold text-ink-soft">
                     {s.phone && (
                       <a href={`tel:${s.phone}`} className="flex items-center gap-1.5 hover:text-ink">
@@ -107,6 +130,10 @@ export default function SuppliersPage() {
               )
             })}
       </div>
+
+      {claims.length > 0 && <DamageHistory claims={claims} onOpen={setDetail} />}
+
+      <SupplierDetail supplier={suppliers.find((s) => s.id === detail) ?? null} onClose={() => setDetail(null)} onChanged={loadClaims} />
     </div>
   )
 }
@@ -157,5 +184,45 @@ function SupplierForm({ initial, onSave, onCancel }: { initial: SupplierInput; o
         </Button>
       </div>
     </motion.form>
+  )
+}
+
+const STATUS_TONE: Record<SupplierClaim['status'], string> = {
+  pendiente: 'bg-sol-wash text-sol-ink',
+  resuelto: 'bg-turquesa-wash text-turquesa-ink',
+  rechazado: 'bg-peligro-wash text-peligro',
+}
+
+/** Todo lo que llegó dañado, de todos los proveedores: qué, cuánto, qué daño y cómo terminó el reclamo. */
+function DamageHistory({ claims, onOpen }: { claims: SupplierClaim[]; onOpen: (supplierId: string) => void }) {
+  const pending = claims.filter((c) => c.status === 'pendiente').length
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="dmg-hist">
+      <h2 id="dmg-hist" className="text-lg font-black">
+        Historial de dañados {pending > 0 && <span className="num ml-1 rounded-full bg-sol-wash px-2 py-0.5 text-sm text-sol-ink">{pending} pendiente{pending === 1 ? '' : 's'}</span>}
+      </h2>
+      <ul className="divide-y divide-line overflow-hidden rounded-3xl bg-surface shadow-card">
+        {claims.slice(0, 50).map((c) => (
+          <li key={c.id}>
+            <button
+              type="button"
+              onClick={() => c.supplierId && onOpen(c.supplierId)}
+              className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 px-5 py-3 text-left transition-colors hover:bg-sunken/70"
+            >
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-extrabold">
+                  {c.qty}× {c.productName} · {c.supplierName}
+                </span>
+                <span className="block truncate text-xs font-semibold text-ink-soft">
+                  {formatDate(c.createdAt)} · {c.note || 'sin detalle'} · pide {c.request} · {c.userName}
+                  {c.resolution && ` · ${c.resolution}`}
+                </span>
+              </span>
+              <span className={clsx('rounded-full px-2.5 py-1 text-xs font-black capitalize', STATUS_TONE[c.status])}>{c.status}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }

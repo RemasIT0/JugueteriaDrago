@@ -4,7 +4,7 @@ import { LuCamera as Camera, LuCheck as Check, LuPackageCheck as PackageCheck, L
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { Button, Kbd } from '@/components/ui/Button'
-import { Field, Input } from '@/components/ui/Field'
+import { Field, Input, Select } from '@/components/ui/Field'
 import { StockPips } from '@/components/ui/Board'
 import { askText } from '@/lib/ask'
 import { toast } from '@/components/ui/Toaster'
@@ -49,6 +49,8 @@ function templateValues(cat?: Category) {
 }
 
 interface Props {
+  /** Lo que se escribió al buscar en «Reponer stock» y no estaba en el inventario. */
+  prefill?: { sku?: string; name?: string }
   onSaved: (ms: number) => void
   onOpenCamera?: () => void
   /** Registro de la función de deshacer, para que la pila de recientes pueda llamarla. */
@@ -57,7 +59,7 @@ interface Props {
   scanRef: React.MutableRefObject<(code: string) => void>
 }
 
-export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef }: Props) {
+export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill }: Props) {
   const categories = useInventory((s) => s.categories)
   const seasonsList = useInventory((s) => s.seasons)
   const addCategory = useInventory((s) => s.addCategory)
@@ -67,7 +69,8 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef }: Props)
   const addOptimistic = useInventory((s) => s.addOptimistic)
   const restock = useInventory((s) => s.restock)
   const undoEntry = useInventory((s) => s.undoEntry)
-  const { lote, record, undoLast, lastCategoryId, setLastCategory } = useLote()
+  const { lote, record, undoLast, lastCategoryId, setLastCategory, setSupplier } = useLote()
+  const suppliers = useInventory((s) => s.suppliers)
 
   const startCategory = lastCategoryId && categories.some((c) => c.id === lastCategoryId) ? lastCategoryId : ''
   const startCat = categories.find((c) => c.id === startCategory)
@@ -86,13 +89,14 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef }: Props)
     // Valida al guardar y luego en vivo mientras se corrige: sin avisos mientras se teclea rápido.
     mode: 'onSubmit',
     reValidateMode: 'onChange',
-    defaultValues: { ...EMPTY, categoryId: startCategory, ...templateValues(startCat) },
+    defaultValues: { ...EMPTY, sku: prefill?.sku ?? '', name: prefill?.name ?? '', categoryId: startCategory, ...templateValues(startCat) },
   })
 
   /** Campos de plantilla que el usuario cambió a mano en este producto. */
   const manual = useRef(new Set<string>())
   const [scope, animate] = useAnimate()
   const [savedTick, setSavedTick] = useState(0)
+  const [showTpl, setShowTpl] = useState(false)
 
   // ── Producto existente: si el código ya está, guardar = reponer stock ──────────
   const sku = watch('sku')
@@ -114,6 +118,8 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef }: Props)
     setValue('minStock', String(existing.minStock))
     setValue('brand', existing.brand)
   }, [existing, setValue])
+
+  const tplOpen = showTpl || !!errors.ageMin || !!errors.minStock
 
   // ── Plantillas inteligentes ────────────────────────────────────────────────────
   const category = categories.find((c) => c.id === categoryId)
@@ -267,7 +273,10 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef }: Props)
   }, [startCategory, chooseCategory, getValues])
 
   useEffect(() => {
-    focusSku()
+    // Con el código ya escrito, se sigue por el nombre.
+    if (prefill?.sku) focusField('name')
+    else focusSku()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusSku])
 
   const skuField = register('sku')
@@ -282,6 +291,132 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef }: Props)
       className="flex flex-col rounded-3xl bg-surface shadow-card"
       aria-label="Cargar un producto"
     >
+      <fieldset className="flex flex-col gap-3 rounded-t-3xl bg-sunken/60 px-4 pb-4 pt-4 sm:px-6">
+        <legend className="sr-only">Categoría y datos que se completan solos</legend>
+        <Field label="Categoría" htmlFor="qa-category" error={errors.categoryId?.message}>
+          <Controller
+            control={control}
+            name="categoryId"
+            render={({ field }) => (
+              <CategoryPicker
+                ref={field.ref}
+                categories={categories}
+                value={field.value}
+                onChange={chooseCategory}
+                invalid={!!errors.categoryId}
+                describedBy={errors.categoryId ? 'qa-category-error' : undefined}
+                onCreate={canCreateCategory ? createCategory : undefined}
+              />
+            )}
+          />
+        </Field>
+
+        <label className="flex flex-col gap-1.5 sm:max-w-xs">
+          <span className="text-sm font-extrabold">Proveedor</span>
+          <Select value={lote.supplierId ?? ''} onChange={(e) => setSupplier(e.target.value || null)} className="h-11">
+            <option value="">Sin proveedor</option>
+            {suppliers.map((sp) => (
+              <option key={sp.id} value={sp.id}>
+                {sp.name}
+              </option>
+            ))}
+          </Select>
+        </label>
+        {/* Los datos de la plantilla se completan solos: se muestran en una línea y se abren solo para cambiarlos. */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-extrabold text-ink-soft">
+          <Sparkles className="size-4 text-sol-ink" strokeWidth={2.5} aria-hidden />
+          <span className="min-w-0 flex-1">
+            {category
+              ? `Se completa solo: ${formatAge(Number(watch('ageMin')))}, ${watch('batteries') ? 'con baterías' : 'sin baterías'}, aviso con stock ≤ ${watch('minStock')}${watch('brand') ? `, marca ${watch('brand')}` : ''}${watch('seasons').length ? `, ${watch('seasons').length} temporada${watch('seasons').length === 1 ? '' : 's'}` : ''}.`
+              : 'Elige una categoría y la edad, las baterías y el aviso de stock se completan solos.'}
+          </span>
+          <button type="button" onClick={() => setShowTpl((v) => !v)} aria-expanded={tplOpen} className="rounded-md font-black text-turquesa-ink underline decoration-dotted underline-offset-2 hover:decoration-solid">
+            {tplOpen ? 'Listo' : 'Cambiar'}
+          </button>
+        </div>
+        {tplOpen && (
+          <>
+        {seasonsList.length > 0 && (
+          <Controller
+            control={control}
+            name="seasons"
+            render={({ field }) => (
+              <div role="group" aria-label="Temporadas" className="flex flex-wrap items-center gap-2">
+                <span className="mr-1 text-xs font-extrabold text-ink-soft">Temporadas</span>
+                {seasonsList.map((s) => {
+                  const on = field.value.includes(s.id)
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => field.onChange(on ? field.value.filter((x) => x !== s.id) : [...field.value, s.id])}
+                      className={clsx(
+                        'flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-extrabold transition-colors',
+                        on ? clsx(BOARD[s.color].fill, 'text-on-fill') : 'bg-surface text-ink-soft hover:text-ink',
+                      )}
+                    >
+                      {on && <Check className="size-3.5" strokeWidth={3} aria-hidden />}
+                      {s.name}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          />
+        )}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Field label="Edad mínima" htmlFor="qa-age" error={errors.ageMin?.message}>
+            <Input
+              id="qa-age"
+              inputMode="numeric"
+              className="num h-11"
+              {...register('ageMin', { onChange: () => manual.current.add('ageMin') })}
+            />
+          </Field>
+          <Field label="Requiere baterías" htmlFor="qa-batteries">
+            <Controller
+              control={control}
+              name="batteries"
+              render={({ field }) => (
+                <button
+                  id="qa-batteries"
+                  type="button"
+                  role="switch"
+                  aria-checked={field.value}
+                  onClick={() => {
+                    manual.current.add('batteries')
+                    field.onChange(!field.value)
+                  }}
+                  className="flex h-11 items-center gap-3 rounded-xl border-2 border-line bg-surface px-3 text-[0.9375rem] font-bold"
+                >
+                  <span className={`relative h-6 w-10 rounded-full transition-colors ${field.value ? 'bg-turquesa' : 'bg-line'}`}>
+                    <motion.span
+                      className="absolute top-1 size-4 rounded-full bg-surface shadow"
+                      animate={{ left: field.value ? 20 : 4 }}
+                      transition={{ type: 'spring', stiffness: 700, damping: 32 }}
+                    />
+                  </span>
+                  {field.value ? 'Sí' : 'No'}
+                </button>
+              )}
+            />
+          </Field>
+          <Field label="Avisar con stock ≤" htmlFor="qa-min" error={errors.minStock?.message}>
+            <Input
+              id="qa-min"
+              inputMode="numeric"
+              className="num h-11"
+              {...register('minStock', { onChange: () => manual.current.add('minStock') })}
+            />
+          </Field>
+          <Field label="Marca (opcional)" htmlFor="qa-brand">
+            <Input id="qa-brand" autoComplete="off" className="h-11" placeholder="Se mantiene" {...register('brand')} />
+          </Field>
+        </div>
+          </>
+        )}
+      </fieldset>
       <div ref={scope} className="flex flex-col gap-5 p-4 sm:p-6">
         <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
           <Field
@@ -355,24 +490,6 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef }: Props)
           )}
         </AnimatePresence>
 
-        <Field label="Categoría" htmlFor="qa-category" error={errors.categoryId?.message}>
-          <Controller
-            control={control}
-            name="categoryId"
-            render={({ field }) => (
-              <CategoryPicker
-                ref={field.ref}
-                categories={categories}
-                value={field.value}
-                onChange={chooseCategory}
-                invalid={!!errors.categoryId}
-                describedBy={errors.categoryId ? 'qa-category-error' : undefined}
-                onCreate={canCreateCategory ? createCategory : undefined}
-              />
-            )}
-          />
-        </Field>
-
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
           <Field label="Precio de compra" htmlFor="qa-cost" error={errors.cost?.message} hint={existing ? undefined : 'Lo que te cobra el proveedor'}>
             <Input
@@ -431,7 +548,6 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef }: Props)
         </div>
       </div>
 
-      {/* Acciones antes de la plantilla: Tab desde Cantidad llega directo a Guardar. */}
       <div className="flex flex-wrap items-center gap-3 border-t-2 border-line/70 px-4 py-4 sm:px-6">
         <Button type="submit" variant="primary" size="lg" className="relative min-w-[15rem] flex-1 overflow-hidden sm:flex-none">
           <AnimatePresence mode="popLayout" initial={false}>
@@ -456,93 +572,6 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef }: Props)
         </Button>
       </div>
 
-      <fieldset className="rounded-b-3xl bg-sunken/60 px-4 pb-5 pt-4 sm:px-6">
-        <legend className="sr-only">Plantilla de la categoría</legend>
-        <p className="mb-3 flex items-center gap-2 text-xs font-extrabold text-ink-soft">
-          <Sparkles className="size-4 text-sol-ink" strokeWidth={2.5} aria-hidden />
-          {category
-            ? `Plantilla «${category.name}»: ${formatAge(Number(watch('ageMin')))}, ${watch('batteries') ? 'con baterías' : 'sin baterías'}. Cambia solo si este producto es distinto.`
-            : 'Elige una categoría y estos datos se completan solos.'}
-        </p>
-        {seasonsList.length > 0 && (
-          <Controller
-            control={control}
-            name="seasons"
-            render={({ field }) => (
-              <div role="group" aria-label="Temporadas" className="mb-3 flex flex-wrap items-center gap-2">
-                <span className="mr-1 text-xs font-extrabold text-ink-soft">Temporadas</span>
-                {seasonsList.map((s) => {
-                  const on = field.value.includes(s.id)
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => field.onChange(on ? field.value.filter((x) => x !== s.id) : [...field.value, s.id])}
-                      className={clsx(
-                        'flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-extrabold transition-colors',
-                        on ? clsx(BOARD[s.color].fill, 'text-on-fill') : 'bg-surface text-ink-soft hover:text-ink',
-                      )}
-                    >
-                      {on && <Check className="size-3.5" strokeWidth={3} aria-hidden />}
-                      {s.name}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-          />
-        )}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Field label="Edad mínima" htmlFor="qa-age" error={errors.ageMin?.message}>
-            <Input
-              id="qa-age"
-              inputMode="numeric"
-              className="num h-11"
-              {...register('ageMin', { onChange: () => manual.current.add('ageMin') })}
-            />
-          </Field>
-          <Field label="Requiere baterías" htmlFor="qa-batteries">
-            <Controller
-              control={control}
-              name="batteries"
-              render={({ field }) => (
-                <button
-                  id="qa-batteries"
-                  type="button"
-                  role="switch"
-                  aria-checked={field.value}
-                  onClick={() => {
-                    manual.current.add('batteries')
-                    field.onChange(!field.value)
-                  }}
-                  className="flex h-11 items-center gap-3 rounded-xl border-2 border-line bg-surface px-3 text-[0.9375rem] font-bold"
-                >
-                  <span className={`relative h-6 w-10 rounded-full transition-colors ${field.value ? 'bg-turquesa' : 'bg-line'}`}>
-                    <motion.span
-                      className="absolute top-1 size-4 rounded-full bg-surface shadow"
-                      animate={{ left: field.value ? 20 : 4 }}
-                      transition={{ type: 'spring', stiffness: 700, damping: 32 }}
-                    />
-                  </span>
-                  {field.value ? 'Sí' : 'No'}
-                </button>
-              )}
-            />
-          </Field>
-          <Field label="Avisar con stock ≤" htmlFor="qa-min" error={errors.minStock?.message}>
-            <Input
-              id="qa-min"
-              inputMode="numeric"
-              className="num h-11"
-              {...register('minStock', { onChange: () => manual.current.add('minStock') })}
-            />
-          </Field>
-          <Field label="Marca (opcional)" htmlFor="qa-brand">
-            <Input id="qa-brand" autoComplete="off" className="h-11" placeholder="Se mantiene" {...register('brand')} />
-          </Field>
-        </div>
-      </fieldset>
     </form>
   )
 }

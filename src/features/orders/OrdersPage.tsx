@@ -27,6 +27,7 @@ import { useInventory } from '@/stores/inventory'
 import { useOrders } from '@/stores/orders'
 import type { PaymentMethod, Sale } from '@/types'
 import { RegisterPicker, useDeviceRegister } from '@/features/cash/RegisterPicker'
+import { SellTabs } from '@/features/sell/SellTabs'
 
 type Tab = 'pendientes' | 'retirados' | 'cancelados'
 
@@ -97,6 +98,7 @@ export default function OrdersPage() {
 
   return (
     <div className="flex flex-col gap-5">
+      <SellTabs />
       <header>
         <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Pedidos online</h1>
         <p className="mt-1 max-w-2xl text-sm font-semibold text-ink-soft">

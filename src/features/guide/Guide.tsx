@@ -6,10 +6,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useLocation, useNavigate } from 'react-router-dom'
 import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
-import { NAV } from '@/components/layout/nav'
+import { navFor } from '@/components/layout/nav'
 import { hasStore } from '@/lib/print'
 import { BOARD } from '@/lib/colors'
-import { can, ROLE_LABEL } from '@/lib/permissions'
+import { ROLE_LABEL } from '@/lib/permissions'
 import { useAuth } from '@/stores/auth'
 import { markGuideSeen, useGuide } from '@/stores/guide'
 import type { BoardColor } from '@/types'
@@ -38,15 +38,15 @@ export const SECTION_HELP: Record<string, { body: string; how?: string[] }> = {
     how: ['Busca por nombre o código.', 'Filtra por categoría o por stock bajo.', 'Toca un juguete para editarlo, cambiar su foto o ver sus movimientos.'],
   },
   '/vender': {
-    body: 'La venta en el mostrador, cuando el cliente está en el local. Desde acá también se hacen los cambios y devoluciones, con «Cambio o devolución».',
-    how: ['Escanea el código de barras o busca el juguete.', 'Elige cómo paga y el comprobante: A (con CUIT), B (consumidor final) o X.', 'Toca «Cobrar» e imprime el comprobante si el cliente lo pide.'],
+    body: 'La venta en el mostrador, cuando el cliente está en el local. Desde acá también se hacen los cambios y devoluciones, con «Cambio o devolución», los pedidos online que vienen a retirar, en la pestaña «Pedidos», y el cierre de caja, en la pestaña «Cierre de caja».',
+    how: ['Escanea el código de barras o busca el juguete.', 'Elige cómo paga y el comprobante: A (con CUIT), B (consumidor final) o X.', 'Toca «Cobrar» e imprime el comprobante si el cliente lo pide.', 'Al terminar el turno, pasa a la pestaña «Cierre de caja», cuenta el efectivo y cierra.'],
   },
   '/pedidos': {
     body: 'Las reservas que los clientes hacen en la tienda online llegan acá al instante. El número rojo del menú te dice cuántas faltan retirar.',
     how: ['Cuando el cliente viene, busca su código (R-0001), su nombre o su DNI.', 'Toca «Retiró y pagó»: se cobra, se emite el comprobante y la reserva pasa a venta.', 'Si no vino o cambió de idea, toca «No vino / cancelar»: el stock vuelve solo.'],
   },
   '/carga': {
-    body: 'La forma más rápida de cargar mercadería. Cada producto guardado avanza una casilla del lote.',
+    body: 'Donde se carga la mercadería que llega. En «Reponer stock» escaneas el juguete y sumas las unidades; si alguno llegó dañado, lo marcas y queda el reclamo al proveedor. En «Producto nuevo» das de alta lo que todavía no está.',
     how: ['Escanea con el lector o con la cámara del celular.', 'Si el código ya existe, se suma stock; si es nuevo, completas nombre y precio.', 'También puedes importar desde Excel o pegar una lista. Atajo: Alt + N.'],
   },
   '/temporadas': {
@@ -82,7 +82,7 @@ export const SECTION_HELP: Record<string, { body: string; how?: string[] }> = {
 function useSteps(): Step[] {
   const user = useAuth((s) => s.user)
   return useMemo(() => {
-    const items = NAV.filter((n) => can(user?.role, n.perm))
+    const items = navFor(user?.role)
     const steps: Step[] = [
       {
         title: `¡Hola${user ? `, ${user.name.split(' ')[0]}` : ''}! Te mostramos DragoToY`,

@@ -10,6 +10,7 @@ import InventoryPage from '@/features/inventory/InventoryPage'
 import QuickAddPage from '@/features/quick-add/QuickAddPage'
 import type { Permission } from '@/lib/permissions'
 import { useAuth, useCan } from '@/stores/auth'
+import type { Role } from '@/types'
 import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
 import { onExternalChange } from '@/services/localDb'
@@ -42,12 +43,15 @@ function Guard({ p, children }: { p: Permission; children: React.ReactNode }) {
     return (
       <div className="flex flex-col items-center gap-3 px-6 py-24 text-center">
         <ShieldOff className="size-10 text-ink-soft" strokeWidth={1.8} aria-hidden />
-        <p className="text-lg font-black">Esta sección es solo para el dueño</p>
+        <p className="text-lg font-black">Tu usuario no tiene acceso a esta sección</p>
         <p className="max-w-sm text-sm font-semibold text-ink-soft">Si necesitas acceso, pídele al dueño que cambie tu rol en Usuarios.</p>
       </div>
     )
   return <Suspense fallback={<TableSkeleton rows={4} />}>{children}</Suspense>
 }
+
+/** Pantalla de arranque de cada rol: el vendedor en el mostrador, el repositor cargando mercadería. */
+const START: Partial<Record<Role, string>> = { vendedor: '/vender', repositor: '/carga' }
 
 const router = createBrowserRouter([
   {
@@ -55,7 +59,7 @@ const router = createBrowserRouter([
     children: [
       { path: '/inicio', element: <Guard p="inventario.ver"><HomePage /></Guard> },
       { path: '/', element: <InventoryPage /> },
-      { path: '/carga', element: <QuickAddPage /> },
+      { path: '/carga', element: <Guard p="productos.reponer"><QuickAddPage /></Guard> },
       { path: '/vender', element: <Guard p="ventas.crear"><SellPage /></Guard> },
       { path: '/caja', element: <Guard p="caja.cerrar"><CashPage /></Guard> },
       { path: '/pedidos', element: <Guard p="pedidos.gestionar"><OrdersPage /></Guard> },
@@ -147,7 +151,8 @@ function Panel() {
     // Con la sesión abierta: abrir el sistema arranca en Inicio; recargar la página (F5) no.
     const reloaded = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload'
     if (!justLoggedIn && reloaded) return
-    if (window.location.pathname === '/' && !window.location.search) void router.navigate('/inicio', { replace: true })
+    // El vendedor arranca en Vender (su pantalla de trabajo); el dueño, en Inicio.
+    if (window.location.pathname === '/' && !window.location.search) void router.navigate(START[useAuth.getState().user?.role ?? 'dueno'] ?? '/inicio', { replace: true })
   }, [phase])
 
   // Si en otra pestaña (la tienda) hubo una venta, se refrescan stock y ventas sin recargar.
