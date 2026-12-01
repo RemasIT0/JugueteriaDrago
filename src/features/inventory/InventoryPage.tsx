@@ -50,6 +50,20 @@ export default function InventoryPage() {
   const [sort, setSort] = useSessionState<Sort>('inv-sort', { key: 'urgencia', dir: 'asc' })
   const [season, setSeason] = useSessionState<string | null>('inv-season', null)
   const [promo, setPromo] = useSessionState('inv-promo', false)
+  // Desde los avisos agrupados: /?stock=bajo abre el inventario con lo que hay que reponer.
+  const [stockParams, setStockParams] = useSearchParams()
+  useEffect(() => {
+    if (stockParams.get('stock') !== 'bajo') return
+    setLevel('bajo')
+    setQuery('')
+    setCat(null)
+    setSeason(null)
+    setPromo(false)
+    const next = new URLSearchParams(stockParams)
+    next.delete('stock')
+    setStockParams(next, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stockParams])
   const [open, setOpen] = useState<string | null>(null)
   const search = useRef<HTMLInputElement>(null)
   const [params, setParams] = useSearchParams()
