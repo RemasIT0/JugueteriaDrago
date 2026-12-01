@@ -16,7 +16,7 @@ import type { ProductRow } from '@/types'
 export function PricingPanel({ product }: { product: ProductRow }) {
   const { categories, settings, seasons, discounts, update } = useInventory()
   const canCost = useCan('costos.ver')
-  const canEdit = useCan('categorias.editar') // el dueño edita precios
+  const canEdit = useCan('precios.editar')
   const canTag = useCan('productos.crear')
   const [editing, setEditing] = useState(false)
   const [price, setPrice] = useState(String(product.price))

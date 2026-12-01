@@ -11,7 +11,7 @@ import { formatAge, formatDate, formatPrice, formatTime } from '@/lib/format'
 import { DETAILS_LIMITS, productsApi } from '@/services/api'
 import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
-import type { ProductRow, StockMovement } from '@/types'
+import type { PriceChange, ProductRow, StockMovement } from '@/types'
 import { ProductThumb } from './ProductThumb'
 import { PricingPanel } from './PricingPanel'
 import { EditProductForm } from './EditProductForm'
@@ -24,6 +24,7 @@ export function ProductDrawer({ productId, onClose }: { productId: string | null
   const update = useInventory((s) => s.update)
   const remove = useInventory((s) => s.remove)
   const [moves, setMoves] = useState<StockMovement[] | null>(null)
+  const [prices, setPrices] = useState<PriceChange[] | 'error' | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [adjusting, setAdjusting] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -33,11 +34,16 @@ export function ProductDrawer({ productId, onClose }: { productId: string | null
 
   useEffect(() => {
     setMoves(null)
+    setPrices(null)
     setConfirming(false)
     setAdjusting(false)
     if (!product || product.syncState) return
     let alive = true
     productsApi.movements(product).then((m) => alive && setMoves(m))
+    productsApi
+      .priceHistory(product.id)
+      .then((h) => alive && setPrices(h))
+      .catch(() => alive && setPrices('error'))
     return () => {
       alive = false
     }
@@ -151,6 +157,19 @@ export function ProductDrawer({ productId, onClose }: { productId: string | null
                 <p className="rounded-2xl bg-sunken px-4 py-6 text-center text-sm font-bold text-ink-soft">Todavía no hay movimientos.</p>
               ) : (
                 <MovementList moves={moves} />
+              )}
+            </section>
+
+            <section className="flex flex-col gap-3">
+              <h3 className="font-black">Historial de precios</h3>
+              {!prices ? (
+                <Shimmer className="h-14 rounded-2xl" />
+              ) : prices === 'error' ? (
+                <p className="rounded-2xl bg-sunken px-4 py-5 text-center text-sm font-bold text-ink-soft">No se pudo cargar el historial de precios.</p>
+              ) : prices.length === 0 ? (
+                <p className="rounded-2xl bg-sunken px-4 py-5 text-center text-sm font-bold text-ink-soft">El precio no cambió desde que se cargó.</p>
+              ) : (
+                <PriceList changes={prices} />
               )}
             </section>
 
@@ -642,6 +661,37 @@ function AdjustStockForm({ stock, onSubmit, onCancel }: { stock: number; onSubmi
         </div>
       </div>
     </motion.form>
+  )
+}
+
+/** Cambios de precio, el más reciente arriba. El costo aparece solo si quien mira puede verlo. */
+function PriceList({ changes }: { changes: PriceChange[] }) {
+  return (
+    <ol className="flex max-h-60 flex-col divide-y divide-line overflow-y-auto rounded-2xl bg-sunken">
+      {changes.map((c, i) => {
+        const up = c.newPrice > c.oldPrice
+        return (
+          <li key={i} className="flex items-center gap-3 px-4 py-2.5">
+            <div className="min-w-0 flex-1">
+              <p className="num text-sm font-extrabold">
+                {formatPrice(c.oldPrice)} → {formatPrice(c.newPrice)}
+                {c.oldPrice !== c.newPrice && (
+                  <span className={clsx('ml-1.5 text-xs', up ? 'text-peligro' : 'text-turquesa-ink')}>
+                    {up ? '+' : ''}
+                    {c.oldPrice ? Math.round(((c.newPrice - c.oldPrice) / c.oldPrice) * 100) : 0}%
+                  </span>
+                )}
+              </p>
+              <p className="num text-xs font-semibold text-ink-soft">
+                {formatDate(c.at)} {formatTime(c.at)} · {c.userName}
+                {c.note && ` · ${c.note}`}
+                {c.oldCost !== c.newCost && (c.oldCost !== null || c.newCost !== null) && ` · costo ${c.oldCost === null ? '—' : formatPrice(c.oldCost)} → ${c.newCost === null ? '—' : formatPrice(c.newCost)}`}
+              </p>
+            </div>
+          </li>
+        )
+      })}
+    </ol>
   )
 }
 

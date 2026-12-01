@@ -1,0 +1,148 @@
+// Pruebas de la base en un Postgres real (PGlite), con un entorno mínimo que imita Supabase. Uso: npm run test:db
+// Aplica 0001…0008 en orden y verifica las reglas nuevas con un dueño (Admin) y un vendedor.
+import fs from 'node:fs'
+import { PGlite } from '@electric-sql/pglite'
+
+const DIR = new URL('../migrations/', import.meta.url)
+const db = new PGlite()
+
+await db.exec(`
+  create schema auth;
+  create schema extensions;
+  create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}', encrypted_password text, updated_at timestamptz);
+  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+  create role anon; create role authenticated;
+  -- pgcrypto no hace falta para estas pruebas: funciones de reemplazo con la misma firma.
+  create function extensions.gen_salt(text) returns text language sql as $$ select 'sal' $$;
+  create function extensions.crypt(text, text) returns text language sql as $$ select md5($1 || $2) $$;
+`)
+for (const f of fs.readdirSync(DIR).filter((f) => f.endsWith('.sql')).sort()) {
+  const sql = fs.readFileSync(new URL(f, DIR), 'utf8').replace(/create extension if not exists pgcrypto[^;]*;/i, '')
+  try {
+    await db.exec(sql)
+    console.log('aplicada', f)
+  } catch (e) {
+    console.log('ERROR al aplicar', f, '→', e.message)
+    process.exit(1)
+  }
+}
+
+const OWNER = '11111111-1111-1111-1111-111111111111'
+const SELLER = '22222222-2222-2222-2222-222222222222'
+await db.exec(`
+  insert into auth.users (id, email, raw_user_meta_data) values ('${OWNER}', 'mariana@x', '{"username":"mariana","name":"Mariana Fernández"}');
+  insert into auth.users (id, email, raw_user_meta_data) values ('${SELLER}', 'juan@x', '{"username":"juan","name":"Juan"}');
+  update public.profiles set approved = true, active = true where id = '${SELLER}';
+  insert into public.categories (id, name, color) values ('cat_munecas', 'Muñecas', 'coral');
+  insert into public.products (id, sku, name, category_id, price, cost, stock) values
+    ('p1', '7790001', 'Muñeca Bailarina', 'cat_munecas', 10000, 6000, 10),
+    ('p2', '7790002', 'Última unidad', 'cat_munecas', 5000, 3000, 1);
+`)
+const as = (uid) => db.query(`select set_config('test.uid', $1, false)`, [uid])
+const call = async (sql, params = []) => {
+  try {
+    return { ok: true, rows: (await db.query(sql, params)).rows }
+  } catch (e) {
+    return { ok: false, error: e.message }
+  }
+}
+const one = async (sql, params) => (await db.query(sql, params)).rows[0]
+const results = []
+const check = (name, ok, detail) => (results.push(ok), console.log(ok ? 'PASA ' : 'FALLA', name, '·', detail))
+
+const roles = (await db.query('select username, role from profiles order by username')).rows
+console.log('perfiles:', JSON.stringify(roles))
+
+// 1. Cobro repetido con el mismo identificador
+await as(OWNER)
+const sale = (rid) => call(`select checkout($1::jsonb) r`, [JSON.stringify({ channel: 'mostrador', items: [{ productId: 'p1', qty: 2 }], customer: { name: 'Consumidor final', email: '', docType: '', doc: '' }, paymentMethod: 'efectivo', invoiceType: 'B', test: false, requestId: rid })])
+const s1 = await sale('cobro-1')
+const s2 = await sale('cobro-1')
+const n = await one(`select count(*)::int n from sales where request_id = 'cobro-1'`)
+const st = await one(`select stock from products where id = 'p1'`)
+check('1. El mismo cobro dos veces registra 1 venta', s1.ok && s2.ok && s1.rows[0].r.id === s2.rows[0].r.id && n.n === 1 && st.stock === 8, `ventas=${n.n}, stock 10→${st.stock}, mismo id=${s1.rows[0]?.r.id === s2.rows[0]?.r.id}`)
+const s3 = await sale('cobro-2')
+check('1b. Otro cobro (otro identificador) sí es otra venta', s3.ok && s3.rows[0].r.id !== s1.rows[0].r.id, `stock ahora ${(await one(`select stock from products where id = 'p1'`)).stock}`)
+
+// 2. Vendedor no cambia precios (llamando directo a la base)
+await as(SELLER)
+const v1 = await call(`select product_update('p1', '{"price": 1}'::jsonb)`)
+check('2. Vendedor NO puede cambiar el precio', !v1.ok && /permiso/i.test(v1.error), v1.error ?? 'lo cambió')
+const v2 = await call(`select product_update('p1', '{"name": "Muñeca Bailarina 30 cm", "price": 10000}'::jsonb)`)
+check('2b. Vendedor sí edita el nombre (con el mismo precio)', v2.ok, v2.error ?? 'ok')
+const v3 = await call(`select products_set_prices('[{"id":"p1","price":1}]'::jsonb, 'x')`)
+check('2c. Vendedor NO puede hacer un aumento masivo', !v3.ok && /permiso/i.test(v3.error), v3.error ?? 'lo hizo')
+const v4 = await call(`select product_update('p1', '{"cost": 1}'::jsonb)`)
+const cost = await one(`select cost from products where id = 'p1'`)
+check('2d. Vendedor no toca el costo', v4.ok && Number(cost.cost) === 6000, `costo=${cost.cost}`)
+
+// 3. Dueño cambia precio → historial; el vendedor lo ve sin costos
+await as(OWNER)
+const o1 = await call(`select product_update('p1', '{"price": 12500, "cost": 7000}'::jsonb)`)
+const h = await call(`select list_price_changes('p1') r`)
+check('3. El dueño cambia el precio y queda en el historial', o1.ok && h.ok && h.rows[0].r.length === 1 && Number(h.rows[0].r[0].newPrice) === 12500 && Number(h.rows[0].r[0].newCost) === 7000, JSON.stringify(h.rows?.[0]?.r?.[0] ?? h.error))
+await as(SELLER)
+const hv = await call(`select list_price_changes('p1') r`)
+check('3b. El vendedor ve el historial sin costos', hv.ok && hv.rows[0].r[0].newCost === null && Number(hv.rows[0].r[0].newPrice) === 12500, JSON.stringify(hv.rows?.[0]?.r?.[0] ?? hv.error))
+await as(OWNER)
+const o2 = await call(`select products_set_prices('[{"id":"p1","price":13000}]'::jsonb, 'Aumento noviembre')`)
+const h2 = await one(`select count(*)::int n, max(note) note from price_changes where product_id = 'p1'`)
+check('3c. El aumento masivo también queda en el historial', o2.ok && h2.n === 2 && h2.note === 'Aumento noviembre', `registros=${h2.n}, nota=${h2.note}`)
+
+// 4. Reservas configurables
+const bad = await call(`select settings_update('{"reservationDays": 0}'::jsonb)`)
+check('4. No acepta 0 días de reserva', !bad.ok, bad.error ?? 'lo aceptó')
+const good = await call(`select settings_update('{"reservationDays": 5}'::jsonb) r`)
+check('4b. Guarda 5 días', good.ok && good.rows[0].r.reservationDays === 5, JSON.stringify(good.rows?.[0]?.r?.reservationDays ?? good.error))
+await as('')
+const res = await call(`select checkout($1::jsonb) r`, [JSON.stringify({ channel: 'tienda', items: [{ productId: 'p1', qty: 1 }], customer: { name: 'Lucía', email: '', docType: '', doc: '' }, paymentMethod: 'efectivo', invoiceType: 'B', test: false })])
+const days = res.ok ? await one(`select round(extract(epoch from (expires_at - reserved_at)) / 86400) d from sales where id = $1`, [res.rows[0].r.id]) : null
+check('4c. Una reserva de la tienda vence a los 5 días', res.ok && Number(days.d) === 5, res.error ?? `vence a los ${days.d} días`)
+const pub = await one(`select public_settings() r`)
+check('4d. La tienda recibe los días de reserva', pub.r.reservationDays === 5, String(pub.r.reservationDays))
+
+// 5. Cambio o devolución repetido
+await as(OWNER)
+const ex = (rid) => call(`select exchange($1::jsonb) r`, [JSON.stringify({ saleId: s1.rows[0].r.id, returns: [{ productId: 'p1', qty: 1, restock: true }], items: [], paymentMethod: 'efectivo', reason: 'No le gustó', requestId: rid })])
+const e1 = await ex('dev-1')
+const e2 = await ex('dev-1')
+const ncs = await one(`select count(*)::int n from sales where credit_for = $1`, [s1.rows[0].r.id])
+check('5. La misma devolución dos veces genera 1 nota de crédito', e1.ok && e2.ok && ncs.n === 1, e1.error ?? e2.error ?? `notas=${ncs.n}`)
+
+// 6. Última unidad (Caso 6, secuencial: la base bloquea la fila; la segunda venta ve stock 0)
+const u1 = await call(`select checkout($1::jsonb)`, [JSON.stringify({ channel: 'mostrador', items: [{ productId: 'p2', qty: 1 }], customer: { name: 'A', email: '', docType: '', doc: '' }, paymentMethod: 'efectivo', invoiceType: 'B', test: false, requestId: 'pc-1' })])
+const u2 = await call(`select checkout($1::jsonb)`, [JSON.stringify({ channel: 'mostrador', items: [{ productId: 'p2', qty: 1 }], customer: { name: 'B', email: '', docType: '', doc: '' }, paymentMethod: 'efectivo', invoiceType: 'B', test: false, requestId: 'pc-2' })])
+const last = await one(`select stock from products where id = 'p2'`)
+check('6. La última unidad no se vende dos veces', u1.ok && !u2.ok && last.stock === 0, `segunda: ${u2.error}; stock ${last.stock}`)
+
+// 7. Tarjetas y cuotas (0009)
+await db.exec(`update products set stock = 50 where id = 'p1'`)
+const pay = (extra, rid) => call(`select checkout($1::jsonb) r`, [JSON.stringify({ channel: 'mostrador', items: [{ productId: 'p1', qty: 1 }], customer: { name: 'C', email: '', docType: '', doc: '' }, invoiceType: 'B', test: false, requestId: rid, ...extra })])
+const base = Number((await one(`select price from products where id = 'p1'`)).price)
+const c6 = await pay({ paymentMethod: 'credito', card: 'visa', installments: 6 }, 'cuotas-1')
+check('7. Visa en 6 cuotas suma el recargo configurado (20 %)', c6.ok && Number(c6.rows[0].r.total) === base * 1.2 && Number(c6.rows[0].r.surcharge) === base * 0.2 && c6.rows[0].r.installments === 6 && c6.rows[0].r.card === 'visa', c6.error ?? `total ${c6.rows[0].r.total} sobre ${base}`)
+const c5 = await pay({ paymentMethod: 'credito', card: 'visa', installments: 5 }, 'cuotas-2')
+check('7b. Un plan que no existe se rechaza', !c5.ok && /5 cuotas/.test(c5.error), c5.error ?? 'lo aceptó')
+const md = await pay({ paymentMethod: 'credito', card: 'maestro', installments: 1 }, 'cuotas-3')
+check('7c. Maestro (solo débito) no se acepta como crédito', !md.ok && /no es tarjeta de crédito/.test(md.error), md.error ?? 'lo aceptó')
+const ef = await pay({ paymentMethod: 'efectivo', installments: 3 }, 'cuotas-4')
+check('7d. Efectivo no puede ir en cuotas', !ef.ok && /solo con tarjeta de crédito/.test(ef.error), ef.error ?? 'lo aceptó')
+const deb = await pay({ paymentMethod: 'debito', card: 'maestro' }, 'cuotas-5')
+check('7e. Débito con Maestro: sin recargo', deb.ok && Number(deb.rows[0].r.surcharge) === 0 && Number(deb.rows[0].r.total) === base, deb.error ?? `total ${deb.rows[0].r.total}`)
+const cr1 = await pay({ paymentMethod: 'credito' }, 'cuotas-6')
+check('7f. Crédito sin elegir tarjeta: 1 pago sin recargo (lo que usa el cambio de producto)', cr1.ok && Number(cr1.rows[0].r.surcharge) === 0, cr1.error ?? 'ok')
+// Reserva en la tienda con 3 cuotas → al retirar paga en efectivo: el recargo se quita
+await as('')
+const rv = await call(`select checkout($1::jsonb) r`, [JSON.stringify({ channel: 'tienda', items: [{ productId: 'p1', qty: 1 }], customer: { name: 'Ana', email: '', docType: '', doc: '' }, paymentMethod: 'credito', card: 'naranja', installments: 3, invoiceType: 'B', test: false })])
+check('7g. La tienda reserva con Naranja X en 3 cuotas (+10 %)', rv.ok && Number(rv.rows[0].r.total) === Math.round(base * 110) / 100, rv.error ?? `total ${rv.rows[0].r.total}`)
+await as(OWNER)
+const pick = await call(`select reservation_complete($1, 'efectivo') r`, [rv.rows[0].r.id])
+check('7h. Al retirar en efectivo, el recargo se quita', pick.ok && Number(pick.rows[0].r.total) === base && Number(pick.rows[0].r.surcharge) === 0, pick.error ?? `total ${pick.rows[0].r.total}`)
+const badCards = await call(`select settings_update('{"cards":[{"id":"visa","name":"Visa","credit":true,"debit":false,"active":true,"installments":[]}]}'::jsonb)`)
+check('7i. No se guarda una tarjeta de crédito sin planes', !badCards.ok && /plan de cuotas/.test(badCards.error), badCards.error ?? 'la guardó')
+await as(SELLER)
+const sellerCards = await call(`select settings_update('{"cards":[]}'::jsonb)`)
+check('7j. El vendedor no cambia las tarjetas ni los recargos', !sellerCards.ok && /permiso/.test(sellerCards.error), sellerCards.error ?? 'las cambió')
+
+console.log(`\n${results.filter(Boolean).length}/${results.length} pruebas pasan`)
+process.exit(results.every(Boolean) ? 0 : 1)

@@ -1,3 +1,4 @@
+import type { CardPlan } from '@/lib/cards'
 /** Colores de casilla disponibles para categorías (ver tailwind.config.js). */
 export type BoardColor = 'sol' | 'coral' | 'turquesa' | 'lila' | 'hoja' | 'cielo'
 
@@ -211,6 +212,14 @@ export interface Sale {
    * así Reportes y ganancias restan solos.
    */
   creditFor?: string | null
+  /** Identificador del cobro que mandó la caja: si llega repetido (doble clic, reintento), no se registra otra venta. */
+  requestId?: string | null
+  /** Tarjeta (id de la lista de Tarjetas y cuotas), si pagó con débito o crédito y se indicó. */
+  card?: string | null
+  /** Cuotas (1 = un pago). */
+  installments?: number
+  /** Recargo por cuotas, ya incluido en total. */
+  surcharge?: number
   creditForLabel?: string | null
   /** Solo al buscar una venta para devolver: unidades ya devueltas por producto. */
   returned?: Record<string, number>
@@ -266,4 +275,20 @@ export interface Settings {
   ivaRate: number
   /** Datos del emisor para los comprobantes. */
   business: { name: string; cuit: string; address: string; ivaCondition: string }
+  /** Días que se guarda una reserva de la tienda online antes de vencer (lo define la dueña). */
+  reservationDays: number
+  /** Tarjetas aceptadas y sus planes de cuotas con recargo. */
+  cards: CardPlan[]
+}
+
+/** Un cambio de precio (o de costo) de un producto, con quién y cuándo. */
+export interface PriceChange {
+  at: string
+  oldPrice: number
+  newPrice: number
+  /** null si quien consulta no puede ver costos. */
+  oldCost: number | null
+  newCost: number | null
+  userName: string
+  note: string
 }

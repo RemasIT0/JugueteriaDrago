@@ -6,6 +6,7 @@ import { CategoryTag, StockPips } from '@/components/ui/Board'
 import { Button } from '@/components/ui/Button'
 import { Field, Input } from '@/components/ui/Field'
 import { Shimmer } from '@/components/ui/Skeleton'
+import { ask } from '@/lib/ask'
 import { toast } from '@/components/ui/Toaster'
 import { BOARD } from '@/lib/colors'
 import { formatPrice, stockLevel, uid } from '@/lib/format'
@@ -680,7 +681,10 @@ function BreakEvenCard({ be, month }: { be: ReturnType<typeof breakEven>; month:
                   <span className="min-w-0 flex-1 truncate font-bold">{fc.name}</span>
                   <span className="num shrink-0 font-black">{formatPrice(fc.amount)}</span>
                   <button
-                    onClick={() => confirm(`¿Quitar «${fc.name}» de los gastos fijos?`) && void updateSettings({ fixedCosts: costs.filter((x) => x.id !== fc.id) })}
+                    onClick={async () =>
+                      (await ask({ title: `¿Quitar «${fc.name}» de los gastos fijos?`, message: 'Deja de contarse para calcular cuánto te falta vender.', confirmLabel: 'Quitar', tone: 'danger' })) &&
+                      void updateSettings({ fixedCosts: costs.filter((x) => x.id !== fc.id) })
+                    }
                     className="grid size-8 shrink-0 place-items-center rounded-lg text-ink-soft hover:bg-peligro-wash hover:text-peligro"
                     aria-label={`Quitar ${fc.name}`}
                   >

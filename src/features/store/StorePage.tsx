@@ -9,6 +9,8 @@ import { nextOccurrence } from '@/lib/defaults'
 import { formatAge, formatPrice } from '@/lib/format'
 import { priceFor, round2 } from '@/lib/pricing'
 import { discountsApi, publicCatalog, salesApi, settingsApi } from '@/services/commerce'
+import { CardPicker } from '@/components/ui/PayExtras'
+import { quote, type CardPlan } from '@/lib/cards'
 import { categoryIcon } from '@/features/inventory/components/ProductThumb'
 import { downloadInvoicePdf } from '@/features/billing/invoicePdf'
 import type { BoardColor, Category, Discount, InvoiceType, PaymentMethod, Sale, Season } from '@/types'
@@ -47,6 +49,8 @@ export default function StorePage() {
   const cartBtn = useRef<HTMLButtonElement>(null)
   const [sparks, setSparks] = useState<{ id: number; from: DOMRect; to: DOMRect; color: BoardColor }[]>([])
   const [address, setAddress] = useState('')
+  const [days, setDays] = useState(3)
+  const [cards, setCards] = useState<CardPlan[]>([])
   const [toyId, setToyId] = useState<string | null>(toyFromLocation)
   /** Dónde estaba el cliente en la portada, para volver al mismo lugar. */
   const homeScroll = useRef(0)
@@ -113,7 +117,7 @@ export default function StorePage() {
     // La dirección del local (si el dueño la cargó) para el paso de retiro.
     settingsApi
       .get()
-      .then((st) => setAddress(st.business.address?.trim() ?? ''))
+      .then((st) => (setAddress(st.business.address?.trim() ?? ''), setDays(st.reservationDays ?? 3), setCards(st.cards ?? [])))
       .catch(() => {})
   }, [])
 
@@ -379,13 +383,14 @@ export default function StorePage() {
       <div className="mx-auto max-w-[1312px] px-4 sm:px-8 lg:px-0">
         <Rule at={0.9} />
       </div>
-      <HowToBuy categories={tabs} cartCount={count} address={address} onOpenCart={() => setCartOpen(true)} />
+      <HowToBuy categories={tabs} cartCount={count} address={address} days={days} onOpenCart={() => setCartOpen(true)} />
       <Footer onCart={() => setCartOpen(true)} homeLink={homeLink} />
       </div>
       </>
       )}
 
       <CartPanel
+        cards={cards}
         open={cartOpen}
         onClose={() => setCartOpen(false)}
         catalog={data}
@@ -562,6 +567,8 @@ function Tab({ on, onClick, children }: { on: boolean; onClick: () => void; chil
 function Pill({ on, onClick, dot, children }: { on: boolean; onClick: () => void; dot?: BoardColor; children: React.ReactNode }) {
   return (
     <button
+      // Va dentro del formulario de datos: sin type="button", elegir un medio de pago enviaba la reserva.
+      type="button"
       onClick={onClick}
       aria-pressed={on}
       className={clsx(
@@ -608,10 +615,11 @@ function ProductCard({
   return (
     <motion.li
       layout
-      initial={{ opacity: 0, y: 28 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={{ opacity: 0, y: 40, rotate: i % 2 ? 1.5 : -1.5 }}
+      whileInView={{ opacity: 1, y: 0, rotate: 0 }}
+      viewport={{ once: true, amount: 0.25 }}
       exit={{ opacity: 0, scale: 0.94 }}
-      transition={{ type: 'spring', stiffness: 220, damping: 24, delay: Math.min(i, 9) * 0.04 }}
+      transition={{ type: 'spring', stiffness: 200, damping: 22, delay: (i % 3) * 0.07 }}
       className="group relative"
     >
       <div className="keep-panel relative flex h-full flex-col rounded-[20px] p-3 sm:p-5">
@@ -650,7 +658,7 @@ function ProductCard({
             ¡Últimas {p.stock}!
           </span>
         )}
-        <DragonJaw seed={i + 3} />
+        <DragonJaw key={pop} seed={i + 3} className={pop ? 'jaw-chomp' : undefined} />
       </a>
       <h3 className="font-medieval mt-4 line-clamp-2 text-[1.15rem] leading-tight sm:mt-5 sm:text-[1.5rem]">
         <a href={toyPath(p.id)} onClick={open} className="decoration-[rgb(var(--sw-moss))] decoration-2 underline-offset-4 hover:underline">
@@ -732,7 +740,7 @@ const PAYMENTS: { id: PaymentMethod; label: string }[] = [
 const field =
   'h-12 w-full rounded-2xl border-2 border-[rgb(var(--sw-line))] bg-[rgb(var(--sw-ground))] px-4 font-bold text-[rgb(var(--sw-ink))] placeholder:text-[rgb(var(--sw-sage)/0.8)] focus:border-[rgb(var(--sw-moss))] focus:outline-none'
 
-function CartPanel({ open, onClose, catalog, onDone }: { open: boolean; onClose: () => void; catalog: Catalog | null; onDone: (s: Sale) => void }) {
+function CartPanel({ open, onClose, catalog, onDone, cards }: { open: boolean; onClose: () => void; catalog: Catalog | null; onDone: (s: Sale) => void; cards: CardPlan[] }) {
   const { lines, setQty, remove, clear } = useCart()
   const [step, setStep] = useState<'carrito' | 'datos'>('carrito')
   const [coupon, setCoupon] = useState('')
@@ -743,6 +751,8 @@ function CartPanel({ open, onClose, catalog, onDone }: { open: boolean; onClose:
   const [invoice, setInvoice] = useState<InvoiceType>('B')
   const [doc, setDoc] = useState('')
   const [pay, setPay] = useState<PaymentMethod>('efectivo')
+  const [card, setCard] = useState<string | null>(null)
+  const [installments, setInstallments] = useState(1)
   const [test, setTest] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -764,7 +774,10 @@ function CartPanel({ open, onClose, catalog, onDone }: { open: boolean; onClose:
     .filter((r): r is { l: (typeof lines)[number]; p: Item } => !!r.p)
   const missing = lines.length - rows.length
   const subtotal = rows.reduce((a, r) => a + priceFor(r.p, catalog?.discounts ?? []).final * r.l.qty, 0)
-  const total = round2(subtotal * (1 - (couponOk?.percent ?? 0) / 100))
+  const base = round2(subtotal * (1 - (couponOk?.percent ?? 0) / 100))
+  // Con crédito en cuotas, el total que verá al retirar (la base lo vuelve a calcular al reservar).
+  const payQuote = quote(cards, pay, card, installments, base)
+  const total = payQuote.ok ? payQuote.total : base
 
   const applyCoupon = async () => {
     setCouponErr(null)
@@ -794,6 +807,8 @@ function CartPanel({ open, onClose, catalog, onDone }: { open: boolean; onClose:
         couponCode: couponOk?.code,
         customer: { name, email, docType: invoice === 'A' ? 'CUIT' : doc ? 'DNI' : '', doc: doc.replace(/\D/g, '') },
         paymentMethod: pay,
+        card,
+        installments,
         invoiceType: invoice,
         test,
       })
@@ -806,6 +821,8 @@ function CartPanel({ open, onClose, catalog, onDone }: { open: boolean; onClose:
       setDoc('')
       setInvoice('B')
       setPay('efectivo')
+      setCard(null)
+      setInstallments(1)
       setTest(false)
       onDone(sale)
     } catch (e) {
@@ -946,12 +963,13 @@ function CartPanel({ open, onClose, catalog, onDone }: { open: boolean; onClose:
                     <span className="text-sm font-extrabold text-[rgb(var(--sw-sage))]">¿Cómo vas a pagar al retirar?</span>
                     <div className="flex flex-wrap gap-2">
                       {PAYMENTS.map((m) => (
-                        <Pill key={m.id} on={pay === m.id} onClick={() => setPay(m.id)}>
+                        <Pill key={m.id} on={pay === m.id} onClick={() => (setPay(m.id), setCard(null), setInstallments(1))}>
                           {m.label}
                         </Pill>
                       ))}
                     </div>
                   </div>
+                  <CardPicker skin="store" cards={cards} method={pay} card={card} installments={installments} base={base} onChange={(v) => (setCard(v.card), setInstallments(v.installments))} />
                   <label className="flex cursor-pointer items-start gap-3 rounded-2xl border-2 border-dashed border-[rgb(var(--sw-ember)/0.5)] p-3.5">
                     <input type="checkbox" checked={test} onChange={(e) => setTest(e.target.checked)} className="mt-0.5 size-5 accent-[#FF8A2B]" />
                     <span className="text-sm">
@@ -967,8 +985,16 @@ function CartPanel({ open, onClose, catalog, onDone }: { open: boolean; onClose:
               <footer className="flex flex-col gap-4 border-t border-[rgb(var(--sw-line))] p-6">
                 <div className="flex items-baseline justify-between">
                   <span className="font-extrabold text-[rgb(var(--sw-sage))]">Total</span>
-                  <span className="num font-display text-[2rem] leading-none">{formatPrice(total)}</span>
+                  <motion.span key={total} initial={{ y: -6, opacity: 0.4 }} animate={{ y: 0, opacity: 1 }} className="num font-display text-[2rem] leading-none">
+                    {formatPrice(total)}
+                  </motion.span>
                 </div>
+                {payQuote.ok && payQuote.installments > 1 && (
+                  <p className="-mt-2 text-right text-sm font-bold text-[rgb(var(--sw-sage))]">
+                    {payQuote.installments} cuotas de {formatPrice(payQuote.perInstallment)}
+                    {payQuote.percent > 0 && ` · incluye ${payQuote.percent}% de recargo`}
+                  </p>
+                )}
                 {step === 'carrito' ? (
                   <motion.button
                     whileTap={{ scale: 0.97 }}

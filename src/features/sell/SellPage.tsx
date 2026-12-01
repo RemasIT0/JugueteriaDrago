@@ -19,8 +19,10 @@ import { useSearchParams } from 'react-router-dom'
 import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Field'
+import { CardPicker, CashChange } from '@/components/ui/PayExtras'
+import { paymentDetail, quote } from '@/lib/cards'
 import { toast } from '@/components/ui/Toaster'
-import { formatDate, formatPrice } from '@/lib/format'
+import { formatDate, formatPrice, opId } from '@/lib/format'
 import { priceFor, round2 } from '@/lib/pricing'
 import { discountsApi, invoiceLabel, returnsApi } from '@/services/commerce'
 import { paymentLabel, printInvoice } from '@/features/billing/invoiceHtml'
@@ -28,6 +30,7 @@ import { ProductThumb } from '@/features/inventory/components/ProductThumb'
 import { CameraScanner, cameraScanSupported } from '@/features/quick-add/components/CameraScanner'
 import { useScannerDetection } from '@/features/quick-add/hooks/useScannerDetection'
 import { normalize } from '@/features/quick-add/parseList'
+import { unitsSold } from '@/lib/forecast'
 import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
@@ -63,6 +66,8 @@ export default function SellPage() {
   const [q, setQ] = useState('')
   const [lines, setLines] = useState<Line[]>([])
   const [pay, setPay] = useState<PaymentMethod>('efectivo')
+  const [card, setCard] = useState<string | null>(null)
+  const [installments, setInstallments] = useState(1)
   const [cash, setCash] = useState('')
   const [invoice, setInvoice] = useState<InvoiceType>('B')
   const [name, setName] = useState('')
@@ -75,6 +80,9 @@ export default function SellPage() {
   const [done, setDone] = useState<Done | null>(null)
   const [camera, setCamera] = useState(false)
   const search = useRef<HTMLInputElement>(null)
+  // Identificador del cobro en curso: si se toca «Cobrar» dos veces o se reintenta tras un corte,
+  // la base reconoce el mismo cobro y no registra otra venta. Cambia apenas cambia el ticket.
+  const requestId = useRef<string | null>(null)
 
   // Cambio o devolución
   const [finding, setFinding] = useState(false)
@@ -83,6 +91,9 @@ export default function SellPage() {
   const [reason, setReason] = useState('')
 
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
+  useEffect(() => {
+    requestId.current = null
+  }, [lines, pay, card, installments, invoice, coupon, name, doc, returns, original])
 
   // Desde Facturación: /vender?devolver=<id de la venta>
   useEffect(() => {
@@ -125,6 +136,17 @@ export default function SellPage() {
       .slice(0, 30)
   }, [products, q])
 
+  // Accesos rápidos antes de buscar: lo más vendido del último mes (o, sin ventas a la vista, lo que hay en stock).
+  const sales = useSales((s) => s.sales)
+  const quick = useMemo(() => {
+    const sold = unitsSold(sales, Date.now() - 30 * 864e5, Date.now())
+    return products
+      .filter((p) => !p.syncState && p.stock > 0)
+      .sort((a, b) => (sold.get(b.id) ?? 0) - (sold.get(a.id) ?? 0) || a.name.localeCompare(b.name, 'es'))
+      .slice(0, 8)
+  }, [products, sales])
+  const topSellers = quick.some((p) => sales.some((s) => s.items.some((i) => i.productId === p.id)))
+
   const rows = lines
     .map((l) => {
       const p = byId.get(l.productId)
@@ -138,6 +160,9 @@ export default function SellPage() {
   const subtotal = round2(rows.reduce((a, r) => a + r.price.list * r.qty, 0))
   const afterPromos = round2(rows.reduce((a, r) => a + r.total, 0))
   const newTotal = round2(afterPromos * (1 - (exchange ? 0 : (coupon?.percent ?? 0)) / 100))
+  // Recargo por cuotas (misma cuenta que hace la base al cobrar). En cambios no se ofrecen cuotas.
+  const payQuote = quote(settings?.cards ?? [], pay, exchange ? null : card, exchange ? 1 : installments, newTotal)
+  const chargeTotal = !exchange && payQuote.ok ? payQuote.total : newTotal
   // Lo que pagó por lo que devuelve (con su promo y su cupón de entonces).
   const retRows = original
     ? original.items
@@ -207,12 +232,25 @@ export default function SellPage() {
     setCouponText('')
     setInvoice('B')
     setPay('efectivo')
+    setCard(null)
+    setInstallments(1)
     setError(null)
     exitExchange()
     search.current?.focus()
   }
 
+  // Candado inmediato: el botón se deshabilita recién al redibujar, y un doble toque llega antes.
+  const charging = useRef(false)
   const charge = async () => {
+    if (charging.current) return
+    charging.current = true
+    try {
+      await chargeNow()
+    } finally {
+      charging.current = false
+    }
+  }
+  const chargeNow = async () => {
     setError(null)
     if (change !== null && change < 0) {
       setError(`Faltan ${formatPrice(-change)}: el cliente pagó menos que el total.`)
@@ -221,8 +259,10 @@ export default function SellPage() {
     if (original) {
       if (!returningUnits) return setError('Elige qué devuelve el cliente.')
       setBusy(true)
+      requestId.current ??= opId()
       try {
         const res = await returnsApi.exchange({
+          requestId: requestId.current,
           saleId: original.id,
           returns: Object.entries(returns)
             .filter(([, r]) => r.qty > 0)
@@ -247,15 +287,20 @@ export default function SellPage() {
       setError('Para factura A hacen falta la razón social y un CUIT de 11 dígitos.')
       return
     }
+    if (!payQuote.ok) return setError(payQuote.error)
     setBusy(true)
+    requestId.current ??= opId()
     try {
       const digits = doc.replace(/\D/g, '')
       const sale = await checkout({
+        requestId: requestId.current,
         channel: 'mostrador',
         items: rows.map((r) => ({ productId: r.productId, qty: r.qty })),
         couponCode: coupon?.code,
         customer: { name: name.trim() || 'Consumidor final', email: '', docType: invoice === 'A' ? 'CUIT' : digits ? 'DNI' : '', doc: digits },
         paymentMethod: pay,
+        card,
+        installments,
         invoiceType: invoice,
         test: false,
       })
@@ -270,7 +315,7 @@ export default function SellPage() {
 
   const print = (s: Sale) => settings && !printInvoice(s, settings) && toast({ tone: 'error', text: 'El navegador bloqueó la ventana de impresión. Permite ventanas emergentes.' })
   const showTotals = rows.length > 0 || exchange
-  const actionLabel = exchange ? (net > 0 ? `Cobrar diferencia ${formatPrice(net)}` : net < 0 ? `Devolver ${formatPrice(-net)}` : 'Confirmar cambio') : `Cobrar ${formatPrice(newTotal)}`
+  const actionLabel = exchange ? (net > 0 ? `Cobrar diferencia ${formatPrice(net)}` : net < 0 ? `Devolver ${formatPrice(-net)}` : 'Confirmar cambio') : `Cobrar ${formatPrice(chargeTotal)}`
 
   return (
     <div className="flex flex-col gap-5">
@@ -332,11 +377,40 @@ export default function SellPage() {
             </form>
 
             {!q.trim() ? (
-              <p className="rounded-2xl bg-sunken px-4 py-8 text-center text-sm font-semibold text-ink-soft">
-                {exchange
-                  ? 'Si solo devuelve, déjalo vacío: se le devuelve el dinero. Si cambia, escanea lo que se lleva.'
-                  : 'Con lector de códigos, solo escanea: el producto se suma al ticket. Si no, escribe parte del nombre.'}
-              </p>
+              <>
+                <p className="rounded-2xl bg-sunken px-4 py-4 text-center text-sm font-semibold text-ink-soft">
+                  {exchange
+                    ? 'Si solo devuelve, déjalo vacío: se le devuelve el dinero. Si cambia, escanea lo que se lleva.'
+                    : 'Con lector de códigos, solo escanea: el producto se suma al ticket. Si no, escribe parte del nombre o toca uno de abajo.'}
+                </p>
+                {quick.length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    <h2 className="text-sm font-black text-ink-soft">{topSellers ? 'Los más vendidos del mes' : 'Con stock'}</h2>
+                    <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {quick.map((p) => {
+                        const inTicket = lines.find((l) => l.productId === p.id)?.qty ?? 0
+                        const out = p.stock - inTicket <= 0
+                        return (
+                          <li key={p.id}>
+                            <button
+                              onClick={() => add(p.id)}
+                              disabled={out}
+                              className="relative flex h-full w-full flex-col gap-2 rounded-2xl border-2 border-line p-2.5 text-left transition-colors hover:border-turquesa hover:bg-turquesa-wash/40 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <ProductThumb category={categories.find((c) => c.id === p.categoryId)} imageUrl={p.photos[0]} />
+                              <span className="line-clamp-2 text-xs font-extrabold leading-snug">{p.name}</span>
+                              <span className="num mt-auto text-sm font-black">{formatPrice(priceFor(p, discounts).final)}</span>
+                              {inTicket > 0 && (
+                                <span className="num absolute right-1.5 top-1.5 grid h-6 min-w-6 place-items-center rounded-full bg-turquesa px-1.5 text-xs font-black text-on-fill">{inTicket}</span>
+                              )}
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </div>
+                )}
+              </>
             ) : results.length === 0 ? (
               <p className="rounded-2xl bg-sunken px-4 py-8 text-center text-sm font-semibold text-ink-soft">Ningún producto coincide con «{q}».</p>
             ) : (
@@ -396,7 +470,7 @@ export default function SellPage() {
                 </p>
                 <p className="text-sm font-bold text-turquesa-ink">
                   {done.net > 0
-                    ? `Cobrado ${formatPrice(done.net)} en ${paymentLabel(done.docs[done.docs.length - 1].paymentMethod).toLowerCase()}`
+                    ? `Cobrado ${formatPrice(done.net)} con ${paymentDetail(settings?.cards, done.docs[done.docs.length - 1], paymentLabel(done.docs[done.docs.length - 1].paymentMethod).toLowerCase(), formatPrice)}`
                     : done.net < 0
                       ? `Se devolvieron ${formatPrice(-done.net)} en ${paymentLabel(done.docs[0].paymentMethod).toLowerCase()}`
                       : 'Sin diferencia de dinero'}
@@ -519,9 +593,15 @@ export default function SellPage() {
                     )}
                   </>
                 )}
+                {!exchange && payQuote.ok && payQuote.surcharge > 0 && (
+                  <div className="flex justify-between font-semibold text-ink-soft">
+                    <dt>Recargo {payQuote.installments} cuotas (+{payQuote.percent}%)</dt>
+                    <dd className="num">+{formatPrice(payQuote.surcharge)}</dd>
+                  </div>
+                )}
                 <div className="mt-1 flex items-baseline justify-between border-t-2 border-line pt-2">
                   <dt className="font-black">{exchange ? (net > 0 ? 'Paga la diferencia' : net < 0 ? 'Se le devuelve' : 'Sin diferencia') : 'Total'}</dt>
-                  <dd className="num text-3xl font-black">{formatPrice(Math.abs(exchange ? net : newTotal))}</dd>
+                  <dd className="num text-3xl font-black">{formatPrice(Math.abs(exchange ? net : chargeTotal))}</dd>
                 </div>
               </dl>
 
@@ -534,24 +614,24 @@ export default function SellPage() {
                         key={m.id}
                         role="radio"
                         aria-checked={pay === m.id}
-                        onClick={() => setPay(m.id)}
+                        onClick={() => (setPay(m.id), setCard(null), setInstallments(1))}
                         className={clsx('h-9 rounded-xl border-2 px-2.5 text-sm font-extrabold transition-colors', pay === m.id ? 'border-ink bg-ink text-ground' : 'border-line text-ink-soft hover:text-ink')}
                       >
                         {m.label}
                       </button>
                     ))}
                   </div>
-                  {pay === 'efectivo' && net > 0 && (
-                    <label className="flex items-center gap-3">
-                      <span className="shrink-0 text-sm font-bold">Paga con</span>
-                      <Input inputMode="decimal" value={cash} onChange={(e) => setCash(e.target.value)} placeholder="$ (opcional)" className="num h-10" />
-                      {change !== null && (
-                        <span className={clsx('num shrink-0 text-sm font-black', change < 0 ? 'text-peligro' : 'text-turquesa-ink')}>
-                          {change < 0 ? `Faltan ${formatPrice(-change)}` : `Vuelto ${formatPrice(change)}`}
-                        </span>
-                      )}
-                    </label>
+                  {!exchange && settings && (
+                    <CardPicker
+                      cards={settings.cards ?? []}
+                      method={pay}
+                      card={card}
+                      installments={installments}
+                      base={newTotal}
+                      onChange={(v) => (setCard(v.card), setInstallments(v.installments))}
+                    />
                   )}
+                  {pay === 'efectivo' && net > 0 && <CashChange total={net} value={cash} onChange={setCash} />}
                 </div>
               )}
 

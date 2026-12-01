@@ -1,4 +1,4 @@
-import { LuWallet, LuBadgePercent, LuShoppingBag, LuCalendarHeart, LuScanBarcode, LuChartColumn, LuBoxes, LuHistory, LuReceiptText, LuShapes, LuTruck, LuUsers, LuZap } from 'react-icons/lu'
+import { LuHouse, LuWallet, LuBadgePercent, LuShoppingBag, LuCalendarHeart, LuScanBarcode, LuChartColumn, LuBoxes, LuHistory, LuReceiptText, LuShapes, LuTruck, LuUsers, LuZap } from 'react-icons/lu'
 import type { IconType } from 'react-icons'
 import type { Permission } from '@/lib/permissions'
 import type { BoardColor } from '@/types'
@@ -7,6 +7,7 @@ export type NavItem = { to: string; label: string; /** Nombre corto para la barr
 
 /** El menú es un tablero: cada sección es una casilla de su color, unidas por un camino. */
 export const NAV: NavItem[] = [
+  { to: '/inicio', label: 'Inicio', icon: LuHouse, perm: 'inventario.ver', color: 'sol', group: 'Tienda' },
   { to: '/', label: 'Inventario', icon: LuBoxes, perm: 'inventario.ver', color: 'turquesa', group: 'Tienda' },
   { to: '/vender', label: 'Vender', icon: LuScanBarcode, perm: 'ventas.crear', color: 'hoja', group: 'Tienda' },
   { to: '/pedidos', label: 'Pedidos online', short: 'Pedidos', icon: LuShoppingBag, perm: 'pedidos.gestionar', color: 'cielo', group: 'Tienda' },

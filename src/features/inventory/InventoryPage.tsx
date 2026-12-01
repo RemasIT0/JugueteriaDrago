@@ -23,7 +23,7 @@ const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 
 export default function InventoryPage() {
   // Cambiar precios en masa es decisión del dueño (mismo permiso que editar precios).
-  const canPrices = useCan('categorias.editar')
+  const canPrices = useCan('precios.editar')
   const [raising, setRaising] = useState(false)
   const { status, error, products, categories, seasons, discounts } = useInventory()
   const [query, setQuery] = useState('')

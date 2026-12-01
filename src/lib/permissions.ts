@@ -13,6 +13,8 @@ const MATRIX = {
   'stock.ajustar': ['dueno'],
   'productos.eliminar': ['dueno'],
   'productos.importar': ['dueno'],
+  // Regla del negocio: los precios los cambia solo el dueño (el precio inicial de un juguete nuevo lo pone quien lo carga).
+  'precios.editar': ['dueno'],
   'proveedores.ver': ['dueno', 'vendedor'],
   'categorias.ver': ['dueno', 'vendedor'],
   // Crear categorías hace falta al cargar mercadería; editarlas cambia plantillas y márgenes.

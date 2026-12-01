@@ -15,11 +15,14 @@ import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
 import { Drawer } from '@/components/ui/Drawer'
 import { Input } from '@/components/ui/Field'
+import { CardPicker, CashChange } from '@/components/ui/PayExtras'
+import { paymentDetail, quote } from '@/lib/cards'
 import { Shimmer } from '@/components/ui/Skeleton'
 import { toast } from '@/components/ui/Toaster'
 import { formatDate, formatPrice, formatTime } from '@/lib/format'
 import { invoiceLabel, isExpired, reservationLabel } from '@/services/commerce'
 import { paymentLabel, printInvoice } from '@/features/billing/invoiceHtml'
+import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
 import { useOrders } from '@/stores/orders'
 import type { PaymentMethod, Sale } from '@/types'
@@ -98,6 +101,7 @@ export default function OrdersPage() {
         <p className="mt-1 max-w-2xl text-sm font-semibold text-ink-soft">
           Reservas hechas en la tienda online. El stock queda separado; recién cuando el cliente retira y paga se emite el comprobante y cuenta como venta.
         </p>
+        <ReservationDays />
       </header>
 
       <AnimatePresence initial={false}>
@@ -204,7 +208,10 @@ export default function OrdersPage() {
                       {o.customer.name}
                       {o.test && <span className="ml-2 rounded-full bg-sol-wash px-2 py-0.5 text-2xs font-black text-sol-ink">Prueba</span>}
                     </span>
-                    <span className="num text-right font-black">{formatPrice(o.total)}</span>
+                    <span className="num text-right font-black">
+                      {formatPrice(o.total)}
+                      {(o.installments ?? 1) > 1 && <span className="block text-xs font-extrabold text-cielo-ink">{o.installments} cuotas</span>}
+                    </span>
                     <span className="truncate text-xs font-semibold text-ink-soft sm:text-sm">{summary(o)}</span>
                     <span className="text-right text-xs font-extrabold">
                       {o.status === 'reservada' ? (
@@ -235,6 +242,9 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
   const { complete, cancel } = useOrders()
   const [mode, setMode] = useState<'cobrar' | 'cancelar' | null>(null)
   const [pay, setPay] = useState<PaymentMethod>('efectivo')
+  const [card, setCard] = useState<string | null>(null)
+  const [installments, setInstallments] = useState(1)
+  const [cash, setCash] = useState('')
   const [reason, setReason] = useState<string>(CANCEL_REASONS[0])
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -242,6 +252,9 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
   useEffect(() => {
     setMode(null)
     setPay(order?.paymentMethod ?? 'efectivo')
+    setCard(order?.card ?? null)
+    setInstallments(order?.installments ?? 1)
+    setCash('')
     setReason(CANCEL_REASONS[0])
     setNote('')
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -253,7 +266,8 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
     if (!order) return
     setBusy(true)
     try {
-      const sale = await complete(order.id, pay)
+      if (!pickQuote?.ok) throw new Error(pickQuote?.error ?? 'Revisa el medio de pago')
+      const sale = await complete(order.id, pay, card, installments)
       toast({ tone: 'ok', text: `Entregado. Se emitió ${invoiceLabel(sale)}.` })
       setMode(null)
     } catch (e) {
@@ -280,6 +294,8 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
   }
 
   const title = order?.reservationCode ? reservationLabel(order.reservationCode) : 'Pedido'
+  // Al retirar puede cambiar el medio de pago: el recargo se recalcula sobre el total sin recargo.
+  const pickQuote = order ? quote(settings?.cards ?? [], pay, card, installments, Math.round((order.total - (order.surcharge ?? 0)) * 100) / 100) : null
 
   return (
     <Drawer open={!!order} onClose={onClose} title={title}>
@@ -322,7 +338,7 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
             </p>
             <p className="mt-1 font-semibold text-ink-soft">
               Pidió {order.invoiceType === 'A' ? 'factura A' : order.invoiceType === 'B' ? 'factura B' : 'comprobante X'} · {order.status === 'reservada' ? 'pagará con' : 'pagó con'}{' '}
-              {paymentLabel(order.paymentMethod).toLowerCase()}
+              {paymentDetail(settings?.cards, order, paymentLabel(order.paymentMethod).toLowerCase(), formatPrice)}
             </p>
           </div>
 
@@ -372,16 +388,27 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
                           type="button"
                           role="radio"
                           aria-checked={pay === m.id}
-                          onClick={() => setPay(m.id)}
+                          onClick={() => (setPay(m.id), setCard(null), setInstallments(1))}
                           className={clsx('h-10 rounded-xl border-2 px-3 text-sm font-extrabold transition-colors', pay === m.id ? 'border-ink bg-ink text-ground' : 'border-line text-ink-soft hover:text-ink')}
                         >
                           {m.label}
                         </button>
                       ))}
                     </div>
+                    {settings && (
+                      <CardPicker
+                        cards={settings.cards ?? []}
+                        method={pay}
+                        card={card}
+                        installments={installments}
+                        base={Math.round((order.total - (order.surcharge ?? 0)) * 100) / 100}
+                        onChange={(v) => (setCard(v.card), setInstallments(v.installments))}
+                      />
+                    )}
+                    {pay === 'efectivo' && pickQuote?.ok && <CashChange total={pickQuote.total} value={cash} onChange={setCash} />}
                     <div className="flex flex-wrap gap-2">
-                      <Button type="submit" variant="primary" disabled={busy}>
-                        {busy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" aria-hidden />} Cobrar {formatPrice(order.total)} y entregar
+                      <Button type="submit" variant="primary" disabled={busy || !pickQuote?.ok}>
+                        {busy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" aria-hidden />} Cobrar {formatPrice(pickQuote?.ok ? pickQuote.total : order.total)} y entregar
                       </Button>
                       <Button variant="ghost" onClick={() => setMode(null)}>
                         Volver
@@ -444,5 +471,51 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
         </div>
       )}
     </Drawer>
+  )
+}
+
+/** La duración de las reservas la define la dueña: no hay un plazo fijo en el sistema. */
+function ReservationDays() {
+  const canEdit = useCan('ajustes.gestionar')
+  const days = useInventory((s) => s.settings?.reservationDays ?? 3)
+  const save = useInventory((s) => s.updateSettings)
+  const [value, setValue] = useState(String(days))
+  const [busy, setBusy] = useState(false)
+  useEffect(() => setValue(String(days)), [days])
+  const n = Number(value)
+  const valid = Number.isInteger(n) && n >= 1 && n <= 60
+
+  if (!canEdit)
+    return <p className="mt-2 text-sm font-bold text-ink-soft">Cada reserva se guarda {days} día{days === 1 ? '' : 's'}.</p>
+  return (
+    <form
+      className="mt-3 flex flex-wrap items-center gap-2 text-sm font-bold text-ink-soft"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        if (!valid || n === days) return
+        setBusy(true)
+        try {
+          await save({ reservationDays: n })
+          // Si la base todavía no tiene la actualización 0008, ignora el campo: no se dice «guardado» si no se guardó.
+          if (useInventory.getState().settings?.reservationDays !== n) throw new Error('La base de datos todavía no tiene esta opción: falta aplicar la actualización 0008 en Supabase.')
+          toast({ tone: 'ok', text: `Las reservas nuevas se guardan ${n} día${n === 1 ? '' : 's'}.` })
+        } catch (err) {
+          toast({ tone: 'error', text: err instanceof Error ? err.message : 'No se pudo guardar.' })
+        } finally {
+          setBusy(false)
+        }
+      }}
+    >
+      <label htmlFor="res-days">Cada reserva se guarda</label>
+      <Input id="res-days" type="number" inputMode="numeric" min={1} max={60} value={value} onChange={(e) => setValue(e.target.value)} className="!h-9 !w-20 text-center" aria-invalid={!valid} />
+      <span>días.</span>
+      {n !== days && (
+        <Button type="submit" size="sm" disabled={!valid || busy}>
+          Guardar
+        </Button>
+      )}
+      {!valid && <span className="text-peligro">Entre 1 y 60.</span>}
+      <span className="w-full text-xs font-semibold">Aplica a las reservas nuevas; las que ya existen mantienen su vencimiento.</span>
+    </form>
   )
 }

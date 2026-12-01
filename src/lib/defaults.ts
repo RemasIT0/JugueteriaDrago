@@ -1,3 +1,4 @@
+import { DEFAULT_CARDS } from './cards'
 import type { Season, SeasonRule, Settings } from '@/types'
 
 /** Fechas clave de una juguetería en Argentina. Editables desde Temporadas. */
@@ -13,6 +14,8 @@ export const defaultSettings = (): Settings => ({
   defaultMargin: 60,
   ivaRate: 21,
   business: { name: 'DragoToY', cuit: '', address: '', ivaCondition: 'Responsable Inscripto' },
+  reservationDays: 3,
+  cards: structuredClone(DEFAULT_CARDS),
 })
 
 /** Fecha de la temporada en un año dado. */

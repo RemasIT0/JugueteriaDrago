@@ -5,6 +5,7 @@
  * precio que manda la pantalla.
  */
 import { findCoupon, ivaContained, priceFor, round2 } from '@/lib/pricing'
+import { quote } from '@/lib/cards'
 import { formatPrice, uid } from '@/lib/format'
 import type { BoardColor, CashClosing, CashMethodTotal, CashStatus, Category, Discount, InvoiceType, PaymentMethod, Product, Sale, SaleItem, Season, Settings, Supplier } from '@/types'
 import { audit } from './audit'
@@ -190,10 +191,12 @@ export interface CheckoutInput {
   /** Factura A si el cliente da CUIT; B a consumidor final. */
   invoiceType: InvoiceType
   test: boolean
+  /** Identificador del cobro: si llega dos veces (doble clic, reintento), se devuelve la venta ya hecha. */
+  requestId?: string
+  /** Tarjeta (débito o crédito) y cuotas: el recargo lo calcula el sistema con la lista de Tarjetas y cuotas. */
+  card?: string | null
+  installments?: number
 }
-
-/** Días que se guarda una reserva de la tienda (igual que en la base en la nube). */
-export const RESERVATION_DAYS = 3
 const PAYMENT_IDS: PaymentMethod[] = ['efectivo', 'debito', 'credito', 'transferencia', 'mercadopago']
 
 /** Sin costos para quien no puede verlos (cliente de la tienda, vendedor). */
@@ -201,6 +204,17 @@ function safeSale(s: Sale): Sale {
   const copy = structuredClone(s)
   if (!can(currentUser()?.role, 'costos.ver')) copy.items = copy.items.map((i) => ({ ...i, unitCost: null }))
   return copy
+}
+
+/** Cobros en curso por identificador: el mismo cobro disparado dos veces espera al primero en vez de repetirse. */
+const inFlight = new Map<string, Promise<unknown>>()
+function once<T>(key: string | undefined, run: () => Promise<T>): Promise<T> {
+  if (!key) return run()
+  const running = inFlight.get(key) as Promise<T> | undefined
+  if (running) return running
+  const p = run().finally(() => inFlight.delete(key))
+  inFlight.set(key, p)
+  return p
 }
 
 export const salesApi = {
@@ -214,77 +228,10 @@ export const salesApi = {
    * Cobra una venta: valida stock, recalcula precios y descuentos, descuenta stock,
    * deja movimientos "venta" y numera el comprobante. Todo o nada.
    */
-  async checkout(input: CheckoutInput): Promise<Sale> {
+  checkout(input: CheckoutInput): Promise<Sale> {
     if (cloud) return rpc('checkout', { p: input })
-    if (input.channel === 'mostrador') requirePermission('ventas.crear')
-    if (!PAYMENT_IDS.includes(input.paymentMethod)) throw new ApiError(400, 'Medio de pago inválido')
-    if (!input.items.length) throw new ApiError(400, 'El carrito está vacío')
-    if (!input.customer.name.trim()) throw new ApiError(400, 'Escribe el nombre de quien compra')
-    if (input.invoiceType === 'A' && !/^\d{11}$/.test(input.customer.doc.replace(/\D/g, ''))) throw new ApiError(400, 'Para factura A hace falta un CUIT de 11 dígitos')
-    const db = await loadDb()
-    const settings = db.settings[0]
-    const now = Date.now()
-
-    const items: SaleItem[] = []
-    for (const line of input.items) {
-      const p = db.products.find((x) => x.id === line.productId)
-      if (!p) throw new ApiError(404, 'Un producto del carrito ya no existe')
-      if (!Number.isInteger(line.qty) || line.qty <= 0) throw new ApiError(400, 'Cantidad inválida')
-      if (line.qty > p.stock) throw new ApiError(409, `Solo quedan ${p.stock} de «${p.name}»`)
-      const price = priceFor(p, db.discounts, now)
-      items.push({ productId: p.id, sku: p.sku, name: p.name, qty: line.qty, unitPrice: p.price, discountPercent: price.percent, unitFinal: price.final, unitCost: p.cost })
-    }
-    const subtotal = round2(items.reduce((a, i) => a + i.unitPrice * i.qty, 0))
-    const afterPromos = round2(items.reduce((a, i) => a + i.unitFinal * i.qty, 0))
-    const coupon = input.couponCode?.trim() ? findCoupon(input.couponCode, db.discounts, now) : null
-    if (input.couponCode?.trim() && !coupon) throw new ApiError(400, 'El cupón no existe o ya venció')
-    const couponPercent = coupon?.percent ?? 0
-    const total = round2(afterPromos * (1 - couponPercent / 100))
-
-    // La tienda reserva (sin número de comprobante); el mostrador cobra y numera.
-    const reserve = input.channel === 'tienda'
-    const number = reserve ? 0 : nextInvoiceNumber(db.sales, input.invoiceType)
-    const reservedAt = new Date().toISOString()
-    const sale: Sale = {
-      id: uid('vta'),
-      number,
-      ...(reserve && {
-        reservationCode: Math.max(0, ...db.sales.map((s) => s.reservationCode ?? 0)) + 1,
-        reservedAt,
-        expiresAt: new Date(Date.parse(reservedAt) + RESERVATION_DAYS * 86_400_000).toISOString(),
-      }),
-      invoiceType: input.invoiceType,
-      at: new Date().toISOString(),
-      channel: input.channel,
-      customer: { ...input.customer, name: input.customer.name.trim(), email: input.customer.email.trim() },
-      items,
-      subtotal,
-      couponCode: coupon?.code ?? null,
-      couponPercent,
-      discountTotal: round2(subtotal - total),
-      total,
-      iva: ivaContained(total, settings.ivaRate),
-      paymentMethod: input.paymentMethod,
-      status: reserve ? 'reservada' : 'completada',
-      test: input.test,
-      userId: currentUser()?.id ?? null,
-    }
-
-    for (const i of items) {
-      const p = db.products.find((x) => x.id === i.productId)!
-      p.stock -= i.qty
-      p.updatedAt = sale.at
-      db.movements.unshift({ id: uid('mov'), productId: p.id, date: sale.at, delta: -i.qty, reason: 'venta', userId: sale.userId ?? undefined, note: `${invoiceLabel(sale)}${sale.test ? ' (prueba)' : ''}` })
-    }
-    db.sales.unshift(sale)
-    await Promise.all([save('products'), save('movements'), save('sales')])
-    await audit(
-      reserve ? (sale.test ? 'Reserva de prueba' : 'Reserva online') : sale.test ? 'Venta de prueba' : 'Venta',
-      `${invoiceLabel(sale)} · ${sale.channel} · ${formatPrice(sale.total)}${reserve ? ` · ${sale.customer.name}` : ''}`,
-    )
-    return safeSale(sale)
+    return once(input.requestId, () => localCheckout(input))
   },
-
   /** Anula una venta: devuelve el stock y la conserva marcada como anulada (nunca se borra). */
   async void(id: string, reason: string): Promise<Sale> {
     if (cloud) return rpc('sale_void', { p_id: id, p_reason: reason })
@@ -311,6 +258,87 @@ export const salesApi = {
     await audit('Venta anulada', `${invoiceLabel(sale)} · ${formatPrice(sale.total)} · Motivo: ${sale.voidReason}`)
     return structuredClone(sale)
   },
+}
+
+
+/** Cobro en la base local (modo sin servidor). Todo o nada. */
+async function localCheckout(input: CheckoutInput): Promise<Sale> {
+  if (input.channel === 'mostrador') requirePermission('ventas.crear')
+  const prev = input.requestId ? (await loadDb()).sales.find((s) => s.requestId === input.requestId) : null
+  if (prev) return safeSale(prev)
+  if (!PAYMENT_IDS.includes(input.paymentMethod)) throw new ApiError(400, 'Medio de pago inválido')
+  if (!input.items.length) throw new ApiError(400, 'El carrito está vacío')
+  if (!input.customer.name.trim()) throw new ApiError(400, 'Escribe el nombre de quien compra')
+  if (input.invoiceType === 'A' && !/^\d{11}$/.test(input.customer.doc.replace(/\D/g, ''))) throw new ApiError(400, 'Para factura A hace falta un CUIT de 11 dígitos')
+  const db = await loadDb()
+  const settings = db.settings[0]
+  const now = Date.now()
+
+  const items: SaleItem[] = []
+  for (const line of input.items) {
+    const p = db.products.find((x) => x.id === line.productId)
+    if (!p) throw new ApiError(404, 'Un producto del carrito ya no existe')
+    if (!Number.isInteger(line.qty) || line.qty <= 0) throw new ApiError(400, 'Cantidad inválida')
+    if (line.qty > p.stock) throw new ApiError(409, `Solo quedan ${p.stock} de «${p.name}»`)
+    const price = priceFor(p, db.discounts, now)
+    items.push({ productId: p.id, sku: p.sku, name: p.name, qty: line.qty, unitPrice: p.price, discountPercent: price.percent, unitFinal: price.final, unitCost: p.cost })
+  }
+  const subtotal = round2(items.reduce((a, i) => a + i.unitPrice * i.qty, 0))
+  const afterPromos = round2(items.reduce((a, i) => a + i.unitFinal * i.qty, 0))
+  const coupon = input.couponCode?.trim() ? findCoupon(input.couponCode, db.discounts, now) : null
+  if (input.couponCode?.trim() && !coupon) throw new ApiError(400, 'El cupón no existe o ya venció')
+  const couponPercent = coupon?.percent ?? 0
+  const base = round2(afterPromos * (1 - couponPercent / 100))
+  const q = quote(settings.cards ?? [], input.paymentMethod, input.card || null, input.installments, base)
+  if (!q.ok) throw new ApiError(400, q.error)
+  const total = q.total
+
+  // La tienda reserva (sin número de comprobante); el mostrador cobra y numera.
+  const reserve = input.channel === 'tienda'
+  const number = reserve ? 0 : nextInvoiceNumber(db.sales, input.invoiceType)
+  const reservedAt = new Date().toISOString()
+  const sale: Sale = {
+    id: uid('vta'),
+    number,
+    ...(reserve && {
+      reservationCode: Math.max(0, ...db.sales.map((s) => s.reservationCode ?? 0)) + 1,
+      reservedAt,
+      expiresAt: new Date(Date.parse(reservedAt) + (settings.reservationDays ?? 3) * 86_400_000).toISOString(),
+    }),
+    invoiceType: input.invoiceType,
+    at: new Date().toISOString(),
+    channel: input.channel,
+    customer: { ...input.customer, name: input.customer.name.trim(), email: input.customer.email.trim() },
+    items,
+    subtotal,
+    couponCode: coupon?.code ?? null,
+    couponPercent,
+    discountTotal: round2(subtotal - base),
+    total,
+    card: input.card || null,
+    installments: q.installments,
+    surcharge: q.surcharge,
+    iva: ivaContained(total, settings.ivaRate),
+    paymentMethod: input.paymentMethod,
+    status: reserve ? 'reservada' : 'completada',
+    test: input.test,
+    userId: currentUser()?.id ?? null,
+    requestId: input.requestId ?? null,
+  }
+
+  for (const i of items) {
+    const p = db.products.find((x) => x.id === i.productId)!
+    p.stock -= i.qty
+    p.updatedAt = sale.at
+    db.movements.unshift({ id: uid('mov'), productId: p.id, date: sale.at, delta: -i.qty, reason: 'venta', userId: sale.userId ?? undefined, note: `${invoiceLabel(sale)}${sale.test ? ' (prueba)' : ''}` })
+  }
+  db.sales.unshift(sale)
+  await Promise.all([save('products'), save('movements'), save('sales')])
+  await audit(
+    reserve ? (sale.test ? 'Reserva de prueba' : 'Reserva online') : sale.test ? 'Venta de prueba' : 'Venta',
+    `${invoiceLabel(sale)} · ${sale.channel} · ${formatPrice(sale.total)}${reserve ? ` · ${sale.customer.name}` : ''}`,
+  )
+  return safeSale(sale)
 }
 
 const nextInvoiceNumber = (sales: Sale[], type: InvoiceType, credit = false) =>
@@ -341,14 +369,22 @@ export const ordersApi = {
   },
 
   /** Retiró y pagó: recién ahora es venta, recibe número de comprobante y cuenta en reportes con fecha de hoy. */
-  async complete(id: string, paymentMethod: PaymentMethod): Promise<Sale> {
-    if (cloud) return rpc('reservation_complete', { p_id: id, p_payment: paymentMethod })
+  async complete(id: string, paymentMethod: PaymentMethod, card: string | null = null, installments = 1): Promise<Sale> {
+    if (cloud) return rpc('reservation_complete', { p_id: id, p_payment: paymentMethod, p_card: card, p_installments: installments })
     requirePermission('pedidos.gestionar')
     if (!PAYMENT_IDS.includes(paymentMethod)) throw new ApiError(400, 'Medio de pago inválido')
     const db = await loadDb()
     const sale = db.sales.find((s) => s.id === id)
     if (!sale) throw new ApiError(404, 'La reserva ya no existe')
     if (sale.status !== 'reservada') throw new ApiError(409, 'Esta reserva ya se resolvió')
+    // El medio de pago puede cambiar al retirar: el recargo se recalcula sobre el total sin recargo.
+    const q = quote(db.settings[0].cards ?? [], paymentMethod, card, installments, round2(sale.total - (sale.surcharge ?? 0)))
+    if (!q.ok) throw new ApiError(400, q.error)
+    sale.card = card
+    sale.installments = q.installments
+    sale.surcharge = q.surcharge
+    sale.total = q.total
+    sale.iva = ivaContained(q.total, db.settings[0].ivaRate)
     sale.number = nextInvoiceNumber(db.sales, sale.invoiceType)
     sale.status = 'completada'
     sale.at = new Date().toISOString()
@@ -421,6 +457,8 @@ export interface ExchangeInput {
   items: { productId: string; qty: number }[]
   paymentMethod: PaymentMethod
   reason?: string
+  /** Identificador de la operación: repetida, devuelve lo ya registrado. */
+  requestId?: string
 }
 
 /** Unidades ya devueltas de cada producto de una venta. */
@@ -454,74 +492,89 @@ export const returnsApi = {
    * Devolución (nota de crédito con importes negativos) y, si se lleva algo, la venta nueva:
    * mismo medio de pago, así el neto es lo que paga o recibe. Todo o nada.
    */
-  async exchange(input: ExchangeInput): Promise<{ credit: Sale; sale: Sale | null }> {
+  exchange(input: ExchangeInput): Promise<{ credit: Sale; sale: Sale | null }> {
     if (cloud) return rpc('exchange', { p: input })
-    requirePermission('ventas.devolver')
-    if (!PAYMENT_IDS.includes(input.paymentMethod)) throw new ApiError(400, 'Medio de pago inválido')
-    if (!input.returns.length) throw new ApiError(400, 'Elige qué devuelve el cliente')
-    const db = await loadDb()
-    const o = db.sales.find((x) => x.id === input.saleId)
-    if (!o) throw new ApiError(404, 'La venta original ya no existe')
-    if (o.status !== 'completada' || o.creditFor) throw new ApiError(409, 'Solo se puede devolver de una venta cobrada')
-    const returned = returnedOf(db.sales, o.id)
-    const items: SaleItem[] = []
-    for (const line of input.returns) {
-      if (!Number.isInteger(line.qty) || line.qty <= 0) throw new ApiError(400, 'Cantidad inválida')
-      const it = o.items.find((i) => i.productId === line.productId)
-      if (!it) throw new ApiError(400, 'Ese producto no está en la venta original')
-      const left = it.qty - (returned[it.productId] ?? 0)
-      if (line.qty > left) throw new ApiError(409, `De «${it.name}» se pueden devolver ${left}`)
-      items.push({ ...it, qty: -line.qty, restock: line.restock, unitCost: line.restock ? it.unitCost : 0 })
-    }
-    // Antes de tocar nada, que la venta nueva sea posible (stock): si no, no se hace la devolución.
-    for (const l of input.items) {
-      const p = db.products.find((x) => x.id === l.productId)
-      if (!p) throw new ApiError(404, 'Un producto del cambio ya no existe')
-      if (l.qty > p.stock) throw new ApiError(409, `Solo quedan ${p.stock} de «${p.name}»`)
-    }
-    const sub = round2(-items.reduce((a, i) => a + i.unitPrice * i.qty, 0))
-    const tot = round2(round2(-items.reduce((a, i) => a + i.unitFinal * i.qty, 0)) * (1 - o.couponPercent / 100))
-    const credit: Sale = {
-      id: uid('nc'),
-      number: nextInvoiceNumber(db.sales, o.invoiceType, true),
-      invoiceType: o.invoiceType,
-      at: new Date().toISOString(),
-      channel: 'mostrador',
-      customer: o.customer,
-      items,
-      subtotal: -sub,
-      couponCode: o.couponCode,
-      couponPercent: o.couponPercent,
-      discountTotal: -round2(sub - tot),
-      total: -tot,
-      iva: -ivaContained(tot, db.settings[0].ivaRate),
-      paymentMethod: input.paymentMethod,
-      status: 'completada',
-      test: o.test,
-      userId: currentUser()?.id ?? null,
-      creditFor: o.id,
-      creditForLabel: invoiceLabel(o),
-      voidReason: input.reason?.trim() || undefined,
-    }
-    for (const i of items) {
-      if (!i.restock) continue
-      const p = db.products.find((x) => x.id === i.productId)
-      if (!p) continue
-      p.stock -= i.qty
-      p.updatedAt = credit.at
-      db.movements.unshift({ id: uid('mov'), productId: p.id, date: credit.at, delta: -i.qty, reason: 'venta', userId: credit.userId ?? undefined, note: `Devolución ${invoiceLabel(credit)}` })
-    }
-    db.sales.unshift(credit)
-    await Promise.all([save('products'), save('movements'), save('sales')])
-    const sale = input.items.length
-      ? await salesApi.checkout({ channel: 'mostrador', items: input.items, customer: o.customer, paymentMethod: input.paymentMethod, invoiceType: o.invoiceType, test: o.test })
-      : null
-    await audit(
-      sale ? 'Cambio' : 'Devolución',
-      `${invoiceLabel(credit)} sobre ${invoiceLabel(o)} · ${formatPrice(tot)}${sale ? ` · se lleva ${invoiceLabel(sale)} por ${formatPrice(sale.total)}` : ''}${credit.voidReason ? ` · Motivo: ${credit.voidReason}` : ''}`,
-    )
-    return { credit: safeSale(credit), sale }
+    return once(input.requestId, () => localExchange(input))
   },
+
+}
+
+/** Cambio o devolución en la base local. */
+async function localExchange(input: ExchangeInput): Promise<{ credit: Sale; sale: Sale | null }> {
+  requirePermission('ventas.devolver')
+  if (input.requestId) {
+    const all = (await loadDb()).sales
+    const done = all.find((s) => s.requestId === input.requestId)
+    if (done) {
+      const sold = all.find((s) => s.requestId === `${input.requestId}:venta`)
+      return { credit: safeSale(done), sale: sold ? safeSale(sold) : null }
+    }
+  }
+  if (!PAYMENT_IDS.includes(input.paymentMethod)) throw new ApiError(400, 'Medio de pago inválido')
+  if (!input.returns.length) throw new ApiError(400, 'Elige qué devuelve el cliente')
+  const db = await loadDb()
+  const o = db.sales.find((x) => x.id === input.saleId)
+  if (!o) throw new ApiError(404, 'La venta original ya no existe')
+  if (o.status !== 'completada' || o.creditFor) throw new ApiError(409, 'Solo se puede devolver de una venta cobrada')
+  const returned = returnedOf(db.sales, o.id)
+  const items: SaleItem[] = []
+  for (const line of input.returns) {
+    if (!Number.isInteger(line.qty) || line.qty <= 0) throw new ApiError(400, 'Cantidad inválida')
+    const it = o.items.find((i) => i.productId === line.productId)
+    if (!it) throw new ApiError(400, 'Ese producto no está en la venta original')
+    const left = it.qty - (returned[it.productId] ?? 0)
+    if (line.qty > left) throw new ApiError(409, `De «${it.name}» se pueden devolver ${left}`)
+    items.push({ ...it, qty: -line.qty, restock: line.restock, unitCost: line.restock ? it.unitCost : 0 })
+  }
+  // Antes de tocar nada, que la venta nueva sea posible (stock): si no, no se hace la devolución.
+  for (const l of input.items) {
+    const p = db.products.find((x) => x.id === l.productId)
+    if (!p) throw new ApiError(404, 'Un producto del cambio ya no existe')
+    if (l.qty > p.stock) throw new ApiError(409, `Solo quedan ${p.stock} de «${p.name}»`)
+  }
+  const sub = round2(-items.reduce((a, i) => a + i.unitPrice * i.qty, 0))
+  const tot = round2(round2(-items.reduce((a, i) => a + i.unitFinal * i.qty, 0)) * (1 - o.couponPercent / 100))
+  const credit: Sale = {
+    id: uid('nc'),
+    number: nextInvoiceNumber(db.sales, o.invoiceType, true),
+    invoiceType: o.invoiceType,
+    at: new Date().toISOString(),
+    channel: 'mostrador',
+    customer: o.customer,
+    items,
+    subtotal: -sub,
+    couponCode: o.couponCode,
+    couponPercent: o.couponPercent,
+    discountTotal: -round2(sub - tot),
+    total: -tot,
+    iva: -ivaContained(tot, db.settings[0].ivaRate),
+    paymentMethod: input.paymentMethod,
+    status: 'completada',
+    test: o.test,
+    userId: currentUser()?.id ?? null,
+    creditFor: o.id,
+    creditForLabel: invoiceLabel(o),
+    voidReason: input.reason?.trim() || undefined,
+    requestId: input.requestId ?? null,
+  }
+  for (const i of items) {
+    if (!i.restock) continue
+    const p = db.products.find((x) => x.id === i.productId)
+    if (!p) continue
+    p.stock -= i.qty
+    p.updatedAt = credit.at
+    db.movements.unshift({ id: uid('mov'), productId: p.id, date: credit.at, delta: -i.qty, reason: 'venta', userId: credit.userId ?? undefined, note: `Devolución ${invoiceLabel(credit)}` })
+  }
+  db.sales.unshift(credit)
+  await Promise.all([save('products'), save('movements'), save('sales')])
+  const sale = input.items.length
+    ? await salesApi.checkout({ channel: 'mostrador', items: input.items, customer: o.customer, paymentMethod: input.paymentMethod, invoiceType: o.invoiceType, test: o.test, requestId: input.requestId && `${input.requestId}:venta` })
+    : null
+  await audit(
+    sale ? 'Cambio' : 'Devolución',
+    `${invoiceLabel(credit)} sobre ${invoiceLabel(o)} · ${formatPrice(tot)}${sale ? ` · se lleva ${invoiceLabel(sale)} por ${formatPrice(sale.total)}` : ''}${credit.voidReason ? ` · Motivo: ${credit.voidReason}` : ''}`,
+  )
+  return { credit: safeSale(credit), sale }
 }
 
 // ── Cierre de caja ─────────────────────────────────────────────────────────────

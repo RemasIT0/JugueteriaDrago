@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { LuBell as Bell, LuBellRing as BellRing, LuCalendarClock as CalendarClock, LuCheckCheck as CheckCheck, LuPackageX as PackageX, LuShoppingBag as ShoppingBag, LuX as X } from 'react-icons/lu'
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import clsx from 'clsx'
 import { Drawer } from '@/components/ui/Drawer'
 import { useInventory } from '@/stores/inventory'
@@ -17,6 +17,8 @@ export function AlertsBell({ variant }: { variant: 'rail' | 'header' }) {
   // Mientras se recorre la guía de uso, el aviso emergente espera para no taparla.
   const guideOpen = useGuide((s) => s.open)
   const navigate = useNavigate()
+  // En Inicio los avisos ya están en la lista «Para revisar hoy»: el emergente sería repetido.
+  const onHome = useLocation().pathname === '/inicio'
 
   // Aviso emergente: aparece si hay avisos sin ver; al cerrarlo quedan vistos.
   useEffect(() => {
@@ -59,7 +61,7 @@ export function AlertsBell({ variant }: { variant: 'rail' | 'header' }) {
       </button>
 
       <AnimatePresence>
-        {popup && !guideOpen && (
+        {popup && !guideOpen && !onHome && (
           <motion.div
             role="alertdialog"
             aria-label="Avisos para revisar"

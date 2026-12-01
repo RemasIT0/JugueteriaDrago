@@ -8,6 +8,7 @@ import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
 import { Field, Input, Select } from '@/components/ui/Field'
 import { Shimmer } from '@/components/ui/Skeleton'
+import { ask, askText } from '@/lib/ask'
 import { toast } from '@/components/ui/Toaster'
 import { PasswordInput } from '@/features/auth/PasswordInput'
 import { formatDate, formatTime } from '@/lib/format'
@@ -137,7 +138,10 @@ export default function UsersPage() {
                       <Button
                         size="sm"
                         variant="danger"
-                        onClick={() => confirm(`¿Desactivar a ${u.name}? No podrá ingresar hasta que lo reactives.`) && void run(() => setUserActive(u.id, false), `${u.name} desactivado`)}
+                        onClick={async () =>
+                          (await ask({ title: `¿Desactivar a ${u.name}?`, message: 'No podrá ingresar hasta que lo reactives. Sus ventas y su actividad se conservan.', confirmLabel: 'Desactivar', tone: 'danger' })) &&
+                          void run(() => setUserActive(u.id, false), `${u.name} desactivado`)
+                        }
                       >
                         <UserRoundX className="size-4" aria-hidden /> Desactivar
                       </Button>
@@ -298,12 +302,18 @@ function BackupCard() {
 
   const restore = async (file?: File) => {
     if (!file) return
-    const typed = prompt(
-      cloud
-        ? 'Se van a subir a la nube los productos, ventas y actividad de la copia. Solo se puede hacer una vez, con la nube vacía.\nPara confirmar escribe: RESTAURAR'
-        : 'Restaurar REEMPLAZA todos los datos actuales por los de la copia.\nPara confirmar escribe: RESTAURAR',
-    )
-    if (typed?.trim().toUpperCase() !== 'RESTAURAR') return toast({ tone: 'error', text: 'Restauración cancelada.' })
+    const typed = await askText({
+      title: cloud ? '¿Subir la copia a la nube?' : '¿Restaurar la copia de seguridad?',
+      message: cloud
+        ? `Se van a subir a la nube los productos, ventas y actividad de «${file.name}». Solo se puede hacer una vez, con la nube vacía.`
+        : `Se van a REEMPLAZAR todos los datos actuales por los de «${file.name}». Lo que no esté en la copia se pierde.`,
+      label: 'Para confirmar, escribe RESTAURAR',
+      placeholder: 'RESTAURAR',
+      mustType: 'RESTAURAR',
+      confirmLabel: cloud ? 'Subir copia' : 'Restaurar',
+      tone: 'danger',
+    })
+    if (typed === null) return toast({ tone: 'error', text: 'Restauración cancelada.' })
     setBusy(true)
     try {
       await importBackup(file)

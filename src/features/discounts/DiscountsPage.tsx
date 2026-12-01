@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
 import { Field, Input, Select } from '@/components/ui/Field'
+import { ask } from '@/lib/ask'
 import { toast } from '@/components/ui/Toaster'
 import { formatDate, formatPrice } from '@/lib/format'
 import { bestDiscount } from '@/lib/pricing'
@@ -123,7 +124,10 @@ export default function DiscountsPage() {
                     size="sm"
                     variant="danger"
                     className="ml-auto"
-                    onClick={() => confirm(`¿Eliminar el descuento «${d.name}»?`) && void run(() => removeDiscount(d.id), 'Descuento eliminado')}
+                    onClick={async () =>
+                      (await ask({ title: `¿Eliminar el descuento «${d.name}»?`, message: 'Los juguetes vuelven a su precio de lista. Si solo quieres frenarlo un tiempo, usa «Pausar».', confirmLabel: 'Eliminar', tone: 'danger' })) &&
+                      void run(() => removeDiscount(d.id), 'Descuento eliminado')
+                    }
                   >
                     <Trash2 className="size-4" aria-hidden /> Eliminar
                   </Button>
