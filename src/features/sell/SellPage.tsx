@@ -31,7 +31,8 @@ import { CameraScanner, cameraScanSupported } from '@/features/quick-add/compone
 import { useScannerDetection } from '@/features/quick-add/hooks/useScannerDetection'
 import { normalize } from '@/features/quick-add/parseList'
 import { unitsSold } from '@/lib/forecast'
-import { useCan } from '@/stores/auth'
+import { useAuth, useCan } from '@/stores/auth'
+import { clearTicket, loadTicket, saveTicket } from './ticketStore'
 import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
 import type { InvoiceType, PaymentMethod, Sale } from '@/types'
@@ -63,17 +64,20 @@ export default function SellPage() {
   const canReturn = useCan('ventas.devolver')
   const [params, setParams] = useSearchParams()
 
+  // El ticket que quedó armado antes de recargar (o de un corte) se recupera al entrar.
+  const userId = useAuth((s) => s.user?.id ?? 'anon')
+  const [saved] = useState(() => loadTicket(userId))
   const [q, setQ] = useState('')
-  const [lines, setLines] = useState<Line[]>([])
-  const [pay, setPay] = useState<PaymentMethod>('efectivo')
-  const [card, setCard] = useState<string | null>(null)
-  const [installments, setInstallments] = useState(1)
+  const [lines, setLines] = useState<Line[]>(() => saved?.lines ?? [])
+  const [pay, setPay] = useState<PaymentMethod>(() => saved?.pay ?? 'efectivo')
+  const [card, setCard] = useState<string | null>(() => saved?.card ?? null)
+  const [installments, setInstallments] = useState(() => saved?.installments ?? 1)
   const [cash, setCash] = useState('')
-  const [invoice, setInvoice] = useState<InvoiceType>('B')
-  const [name, setName] = useState('')
-  const [doc, setDoc] = useState('')
-  const [couponText, setCouponText] = useState('')
-  const [coupon, setCoupon] = useState<{ code: string; percent: number } | null>(null)
+  const [invoice, setInvoice] = useState<InvoiceType>(() => saved?.invoice ?? 'B')
+  const [name, setName] = useState(() => saved?.name ?? '')
+  const [doc, setDoc] = useState(() => saved?.doc ?? '')
+  const [couponText, setCouponText] = useState(() => saved?.coupon?.code ?? '')
+  const [coupon, setCoupon] = useState<{ code: string; percent: number } | null>(() => saved?.coupon ?? null)
   const [couponBusy, setCouponBusy] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -82,7 +86,7 @@ export default function SellPage() {
   const search = useRef<HTMLInputElement>(null)
   // Identificador del cobro en curso: si se toca «Cobrar» dos veces o se reintenta tras un corte,
   // la base reconoce el mismo cobro y no registra otra venta. Cambia apenas cambia el ticket.
-  const requestId = useRef<string | null>(null)
+  const requestId = useRef<string | null>(saved?.requestId ?? null)
 
   // Cambio o devolución
   const [finding, setFinding] = useState(false)
@@ -91,9 +95,35 @@ export default function SellPage() {
   const [reason, setReason] = useState('')
 
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
+  // El primer render es el ticket recuperado: conserva su identificador (por si ya se había cobrado).
+  const firstRender = useRef(true)
   useEffect(() => {
+    if (firstRender.current) return void (firstRender.current = false)
     requestId.current = null
   }, [lines, pay, card, installments, invoice, coupon, name, doc, returns, original])
+
+  // Se guarda cada cambio del ticket; un ticket vacío (o un cambio/devolución) no se guarda.
+  useEffect(() => {
+    if (original) return
+    if (!lines.length) return clearTicket(userId)
+    saveTicket(userId, { lines, pay, card, installments, invoice, name, doc, coupon, requestId: requestId.current })
+  }, [userId, lines, pay, card, installments, invoice, name, doc, coupon, original])
+
+  // Al recuperar: lo que ya no existe se quita y la cantidad no pasa del stock actual.
+  const ready = useInventory((s) => s.status === 'ready')
+  const restoring = useRef(!!saved)
+  useEffect(() => {
+    if (!ready || !restoring.current) return
+    restoring.current = false
+    const kept = lines.filter((l) => byId.has(l.productId)).map((l) => ({ ...l, qty: Math.min(l.qty, byId.get(l.productId)!.stock) })).filter((l) => l.qty > 0)
+    const changed = kept.length !== lines.length || kept.some((l, i) => l.qty !== lines[i].qty)
+    if (changed) setLines(kept)
+    const units = kept.reduce((a, l) => a + l.qty, 0)
+    if (units)
+      toast({ tone: 'ok', text: `Recuperamos el ticket que estaba armado (${units} ${units === 1 ? 'juguete' : 'juguetes'})${changed ? '. Se ajustó lo que ya no tiene stock.' : '.'}` })
+    else if (lines.length) toast({ tone: 'error', text: 'El ticket que estaba armado ya no tiene stock disponible.' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready])
 
   // Desde Facturación: /vender?devolver=<id de la venta>
   useEffect(() => {
@@ -290,6 +320,7 @@ export default function SellPage() {
     if (!payQuote.ok) return setError(payQuote.error)
     setBusy(true)
     requestId.current ??= opId()
+    saveTicket(userId, { lines, pay, card, installments, invoice, name, doc, coupon, requestId: requestId.current })
     try {
       const digits = doc.replace(/\D/g, '')
       const sale = await checkout({
