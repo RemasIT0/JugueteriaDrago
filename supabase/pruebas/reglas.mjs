@@ -166,16 +166,20 @@ await as(SELLER)
 const v9a = await call(`select register_save('{"name":"Caja vendedor"}'::jsonb)`)
 check('9a. El vendedor no crea cajas', !v9a.ok && /permiso/.test(v9a.error), v9a.error ?? 'la creó')
 await as(OWNER)
-const c1 = (await one(`select register_save($1::jsonb) r`, [JSON.stringify({ name: 'Caja 1', userIds: [SELLER] })])).r.id
+const c1 = (await one(`select register_save($1::jsonb) r`, [JSON.stringify({ name: 'Caja 1', userIds: [SELLER], openingFund: 5000 })])).r.id
 const c2 = (await one(`select register_save('{"name":"Caja 2"}'::jsonb) r`)).r.id
 const dup = await call(`select register_save('{"name":"caja 1"}'::jsonb)`)
 check('9b. Dos cajas creadas; no se repite el nombre', !!c1 && !!c2 && !dup.ok, dup.error ?? 'repitió el nombre')
 const noReg = await sell({}, 'caja-0')
 check('9c. Con cajas creadas, el mostrador exige elegir caja', !noReg.ok && /Elige en qué caja/.test(noReg.error), noReg.error ?? 'vendió sin caja')
 await as(SELLER)
-const op1 = await call(`select register_open($1, 5000) r`, [c1])
+// El vendedor intenta abrir con otro monto: la base usa el fondo fijado por el dueño.
+const op1 = await call(`select register_open($1, 99999) r`, [c1])
 await as(OWNER)
 const op1b = await call(`select register_open($1, 0) r`, [c1])
+check('9o. El vendedor abre con el fondo que fijó el dueño ($5.000), no con el que escribe', op1.ok && Number(op1.rows[0].r.openingCash) === 5000, op1.error ?? `fondo ${op1.rows[0].r.openingCash}`)
+const fundOpen = await call(`select register_save($1::jsonb) r`, [JSON.stringify({ id: c1, name: 'Caja 1', userIds: [SELLER], openingFund: 1 })])
+check('9p. Con la caja abierta no se cambia el fondo inicial', !fundOpen.ok && /abierta/.test(fundOpen.error), fundOpen.error ?? 'lo cambió')
 check('9d. El vendedor abre Caja 1; nadie más puede abrirla a la vez', op1.ok && !op1b.ok && /ya está abierta por Juan/.test(op1b.error), op1.error ?? op1b.error)
 await as(SELLER)
 const op2 = await call(`select register_open($1, 0) r`, [c2])
@@ -211,6 +215,28 @@ const hist = (await one(`select register_history() r`)).r
 check('9m. Reasignación: el dueño abre una nueva sesión y queda el historial del responsable anterior', reopen.ok && hist.some((h) => h.responsibleName === 'Juan' && Number(h.difference) === -2000), reopen.error ?? JSON.stringify(hist.map((h) => h.responsibleName)))
 const legacy = await call(`select cash_close(0, 0, 0, '')`)
 check('9n. El cierre clásico queda bloqueado cuando hay cajas', !legacy.ok && /trabaja con cajas/.test(legacy.error), legacy.error ?? 'cerró')
+
+// 10. Proveedores: reclamos por mercadería dañada y lo comprado
+await as(OWNER)
+await db.exec(`insert into suppliers (id, name) values ('sup_sur', 'Distribuidora Sur');
+  insert into products (id, sku, name, category_id, supplier_id, price, cost, stock) values ('p3', '7790003', 'Auto a control', 'cat_munecas', 'sup_sur', 20000, 12000, 0);
+  insert into movements (product_id, delta, reason, note) values ('p3', 6, 'alta', 'Carga de productos');
+  update products set stock = 6 where id = 'p3';`)
+await as(SELLER)
+const rc1 = await call(`select supplier_claim_create($1::jsonb) r`, [JSON.stringify({ supplierId: 'sup_sur', productId: 'p3', qty: 2, request: 'cambio', note: 'Caja rota', discountStock: true })])
+const st3 = (await one(`select stock from products where id = 'p3'`)).stock
+const adj = await one(`select count(*)::int n from movements where product_id = 'p3' and reason = 'ajuste' and note like 'Llegó dañado%'`)
+check('10a. El vendedor registra 2 dañados y se descuentan del stock con ajuste', rc1.ok && st3 === 4 && adj.n === 1, rc1.error ?? `stock ${st3}, ajustes ${adj.n}`)
+const rc2 = await call(`select supplier_claim_create($1::jsonb) r`, [JSON.stringify({ supplierId: 'sup_sur', productId: 'p3', qty: 50, request: 'reembolso', discountStock: true })])
+check('10b. No se descuenta más de lo que hay en stock', !rc2.ok && /Solo hay 4/.test(rc2.error), rc2.error ?? 'quedó negativo')
+const rs1 = await call(`select supplier_claim_resolve($1, 'resuelto', 'Llegó el cambio') r`, [rc1.rows?.[0]?.r.id])
+check('10c. El vendedor no puede cerrar el reclamo', !rs1.ok && /permiso/.test(rs1.error), rs1.error ?? 'lo cerró')
+await as(OWNER)
+const rs2 = await call(`select supplier_claim_resolve($1, 'resuelto', 'Llegó el cambio') r`, [rc1.rows?.[0]?.r.id])
+const rs3 = await call(`select supplier_claim_resolve($1, 'rechazado', '') r`, [rc1.rows?.[0]?.r.id])
+check('10d. El dueño lo cierra una sola vez', rs2.ok && rs2.rows[0].r.status === 'resuelto' && !rs3.ok, rs2.error ?? rs3.error ?? 'lo cerró dos veces')
+const pur = (await one(`select supplier_purchases('sup_sur') r`)).r
+check('10e. Lo comprado al proveedor: recibidos 6, dañados 2, en stock 4', pur.length === 1 && Number(pur[0].received) === 6 && Number(pur[0].damaged) === 2 && pur[0].stock === 4, JSON.stringify(pur))
 
 console.log(`\n${results.filter(Boolean).length}/${results.length} pruebas pasan`)
 process.exit(results.every(Boolean) ? 0 : 1)

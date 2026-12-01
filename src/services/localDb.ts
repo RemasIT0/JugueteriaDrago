@@ -9,7 +9,7 @@
 import { createStore, get, set } from 'idb-keyval'
 import { defaultSeasons, defaultSettings } from '@/lib/defaults'
 import { cloud, rpc, sb } from './supabase'
-import type { AuditEntry, Category, Discount, PriceChange, Product, Sale, Season, Settings, StockMovement, Supplier, User, CashClosing, CashMovement } from '@/types'
+import type { AuditEntry, Category, Discount, PriceChange, Product, Sale, Season, Settings, StockMovement, Supplier, User, CashClosing, CashMovement, SupplierClaim } from '@/types'
 
 export interface Tables {
   products: Product[]
@@ -28,9 +28,11 @@ export interface Tables {
   /** Historial de precios. */
   priceChanges: (PriceChange & { productId: string })[]
   /** Varias cajas: cajas físicas, sesiones (aperturas) y movimientos de efectivo. */
-  registers: { id: string; name: string; active: boolean; userIds: string[]; createdAt: string }[]
+  registers: { id: string; name: string; active: boolean; userIds: string[]; openingFund?: number; createdAt: string }[]
   registerSessions: LocalSession[]
   cashMovements: (CashMovement & { id: string; sessionId: string; userId: string | null })[]
+  /** Reclamos a proveedores por mercadería dañada. */
+  supplierClaims: SupplierClaim[]
 }
 
 /** Sesión de caja tal como se guarda (sin los totales, que se calculan). */
@@ -58,7 +60,7 @@ const store = createStore('dragotoy', 'tablas')
 let cache: Tables | null = null
 let loading: Promise<Tables> | null = null
 
-const EMPTY: Tables = { products: [], categories: [], suppliers: [], movements: [], users: [], audit: [], sales: [], discounts: [], seasons: [], settings: [], closings: [], priceChanges: [], registers: [], registerSessions: [], cashMovements: [] }
+const EMPTY: Tables = { products: [], categories: [], suppliers: [], movements: [], users: [], audit: [], sales: [], discounts: [], seasons: [], settings: [], closings: [], priceChanges: [], registers: [], registerSessions: [], cashMovements: [], supplierClaims: [] }
 
 export function loadDb(): Promise<Tables> {
   if (cache) return Promise.resolve(cache)

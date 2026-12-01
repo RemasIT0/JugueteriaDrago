@@ -91,6 +91,7 @@ export const registersApi = {
           id: r.id,
           name: r.name,
           active: r.active,
+          openingFund: r.openingFund ?? 0,
           userIds: [...r.userIds],
           canOperate: canOperate(db, r.id),
           hasHistory: db.registerSessions.some((s) => s.registerId === r.id) || db.sales.some((s) => s.registerId === r.id),
@@ -99,22 +100,26 @@ export const registersApi = {
       })
   },
 
-  async save(input: { id?: string; name: string; active: boolean; userIds: string[] }): Promise<void> {
+  async save(input: { id?: string; name: string; active: boolean; userIds: string[]; openingFund?: number }): Promise<void> {
     if (cloud) return void (await rpc('register_save', { p: input }))
     requirePermission('cajas.gestionar')
     const name = input.name.trim()
     if (name.length < 2 || name.length > 40) throw new ApiError(400, 'El nombre de la caja tiene que tener entre 2 y 40 letras')
+    if (input.openingFund !== undefined && !(input.openingFund >= 0)) throw new ApiError(400, 'El fondo inicial no puede ser negativo')
     const db = await loadDb()
     if (db.registers.some((r) => r.name.toLowerCase() === name.toLowerCase() && r.id !== input.id)) throw new ApiError(409, `Ya hay una caja llamada «${name}»`)
     if (input.userIds.some((u) => !db.users.some((x) => x.id === u))) throw new ApiError(400, 'Un empleado elegido ya no existe')
     if (!input.id) {
-      db.registers.push({ id: uid('cja'), name, active: input.active, userIds: [...input.userIds], createdAt: new Date().toISOString() })
+      db.registers.push({ id: uid('cja'), name, active: input.active, userIds: [...input.userIds], openingFund: round2(input.openingFund ?? 0), createdAt: new Date().toISOString() })
       await audit('Caja creada', name)
     } else {
       const r = db.registers.find((x) => x.id === input.id)
       if (!r) throw new ApiError(404, 'La caja ya no existe')
       if (!input.active && db.registerSessions.some((s) => s.registerId === r.id && !s.closedAt)) throw new ApiError(409, 'Cierra la caja antes de desactivarla')
-      Object.assign(r, { name, active: input.active, userIds: [...input.userIds] })
+      const isOpen = db.registerSessions.some((s) => s.registerId === r.id && !s.closedAt)
+      if (input.openingFund !== undefined && round2(input.openingFund) !== (r.openingFund ?? 0) && isOpen)
+        throw new ApiError(409, 'La caja está abierta: el fondo inicial se cambia cuando esté cerrada')
+      Object.assign(r, { name, active: input.active, userIds: [...input.userIds], openingFund: round2(input.openingFund ?? r.openingFund ?? 0) })
       await audit('Caja editada', name + (input.active ? '' : ' (desactivada)'))
     }
     await save('registers')
@@ -142,6 +147,8 @@ export const registersApi = {
     if (!r) throw new ApiError(404, 'La caja ya no existe')
     if (!r.active) throw new ApiError(409, 'La caja está desactivada')
     if (!canOperate(db, registerId)) throw new ApiError(403, 'No estás habilitado para abrir esta caja.')
+    // El fondo lo fija el dueño: quien no administra cajas abre con ese monto.
+    if (!isManager()) opening = r.openingFund ?? 0
     const o = db.registerSessions.find((s) => s.registerId === registerId && !s.closedAt)
     if (o) throw new ApiError(409, `${r.name} ya está abierta por ${o.responsibleName} desde las ${hhmm(o.openedAt)}`)
     const s: LocalSession = {

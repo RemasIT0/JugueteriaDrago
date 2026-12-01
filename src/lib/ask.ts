@@ -28,6 +28,8 @@ export interface TextReq extends Base {
   /** Si se indica, el botón se habilita solo cuando se escribe exactamente esta palabra. */
   mustType?: string
   maxLength?: number
+  /** Se puede confirmar vacío. */
+  optional?: boolean
 }
 export type Req = (ConfirmReq | TextReq) & { id: string; resolve: (v: unknown) => void }
 

@@ -59,6 +59,40 @@ export interface Supplier {
   email: string
 }
 
+/** Juguetes que llegaron dañados: reclamo al proveedor (reembolso o cambio). */
+export interface SupplierClaim {
+  id: string
+  supplierId: string | null
+  supplierName: string
+  productId: string | null
+  productName: string
+  qty: number
+  /** Costo unitario al registrar (solo para quien ve costos). */
+  unitCost: number | null
+  request: 'reembolso' | 'cambio'
+  note: string
+  stockDiscounted: boolean
+  status: 'pendiente' | 'resuelto' | 'rechazado'
+  resolution: string
+  createdAt: string
+  userName: string
+  resolvedAt: string | null
+  resolvedByName: string | null
+}
+
+/** Lo que se le compró a un proveedor, por producto. */
+export interface SupplierPurchase {
+  productId: string
+  sku: string
+  name: string
+  stock: number
+  cost: number | null
+  received: number
+  sold: number
+  damaged: number
+  lastIn: string | null
+}
+
 export interface StockMovement {
   id: string
   productId: string
@@ -257,6 +291,8 @@ export interface Register {
   id: string
   name: string
   active: boolean
+  /** Fondo con el que abre (lo fija el dueño; no cambia con la caja abierta). */
+  openingFund: number
   userIds: string[]
   /** ¿Puede operarla quien consulta? */
   canOperate: boolean
