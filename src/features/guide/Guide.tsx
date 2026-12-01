@@ -38,15 +38,15 @@ export const SECTION_HELP: Record<string, { body: string; how?: string[] }> = {
     how: ['Busca por nombre o código.', 'Filtra por categoría o por stock bajo.', 'Toca un juguete para editarlo, cambiar su foto o ver sus movimientos.'],
   },
   '/vender': {
-    body: 'La venta en el mostrador, cuando el cliente está en el local. Desde acá también se hacen los cambios y devoluciones, con «Cambio o devolución».',
-    how: ['Escanea el código de barras o busca el juguete.', 'Elige cómo paga y el comprobante: A (con CUIT), B (consumidor final) o X.', 'Toca «Cobrar» e imprime el comprobante si el cliente lo pide.'],
+    body: 'La venta en el mostrador, cuando el cliente está en el local. Desde acá también se hacen los cambios y devoluciones, con «Cambio o devolución», y el cierre de caja, en la pestaña «Cierre de caja».',
+    how: ['Escanea el código de barras o busca el juguete.', 'Elige cómo paga y el comprobante: A (con CUIT), B (consumidor final) o X.', 'Toca «Cobrar» e imprime el comprobante si el cliente lo pide.', 'Al terminar el turno, pasa a la pestaña «Cierre de caja», cuenta el efectivo y cierra.'],
   },
   '/pedidos': {
     body: 'Las reservas que los clientes hacen en la tienda online llegan acá al instante. El número rojo del menú te dice cuántas faltan retirar.',
     how: ['Cuando el cliente viene, busca su código (R-0001), su nombre o su DNI.', 'Toca «Retiró y pagó»: se cobra, se emite el comprobante y la reserva pasa a venta.', 'Si no vino o cambió de idea, toca «No vino / cancelar»: el stock vuelve solo.'],
   },
   '/carga': {
-    body: 'La forma más rápida de cargar mercadería. Cada producto guardado avanza una casilla del lote.',
+    body: 'La forma más rápida de cargar mercadería. Arriba eliges la categoría y el proveedor; la edad, las baterías y el aviso de stock se completan solos.',
     how: ['Escanea con el lector o con la cámara del celular.', 'Si el código ya existe, se suma stock; si es nuevo, completas nombre y precio.', 'También puedes importar desde Excel o pegar una lista. Atajo: Alt + N.'],
   },
   '/temporadas': {

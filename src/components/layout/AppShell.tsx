@@ -14,8 +14,6 @@ import { can, ROLE_LABEL } from '@/lib/permissions'
 import { changeOwnPassword, validatePassword } from '@/services/auth'
 import { useAuth } from '@/stores/auth'
 import { useHotkeys } from '@/hooks/useHotkeys'
-import { FlipNumber } from '@/features/quick-add/components/LoteTrack'
-import { useLoteSpaces } from '@/features/quick-add/useLoteSpaces'
 import { BOARD } from '@/lib/colors'
 import { STORE } from '@/lib/config'
 import { useTheme } from '@/stores/theme'
@@ -25,7 +23,7 @@ import { AnimatedBackdrop } from './AnimatedBackdrop'
 import { usePendingOrders } from '@/stores/orders'
 import { guideSeen, useGuide } from '@/stores/guide'
 import { Guide } from '@/features/guide/Guide'
-import { NAV, type NavItem } from './nav'
+import { NAV, NAV_PARENT, type NavItem } from './nav'
 import { hasStore, storeHref } from '@/lib/print'
 
 /** Número de pedidos online por retirar, junto a «Pedidos». */
@@ -50,42 +48,6 @@ function Logo() {
   )
 }
 
-/** Mini pista del lote en la barra lateral: siempre a la vista, desde cualquier sección. */
-function LoteMini() {
-  const { done, goal, spaces, filled, colors, reached } = useLoteSpaces()
-  // 10 casillas; cada una representa una décima parte del tablero completo.
-  const per = spaces / 10
-  const token = Math.min(9, Math.floor(filled / per))
-  return (
-    <NavLink to="/carga" className="group mx-1 flex flex-col gap-2.5 rounded-2xl bg-rail-hover/70 p-3.5 transition-colors hover:bg-rail-hover">
-      <span className="flex items-baseline justify-between text-xs font-extrabold text-rail-ink">
-        Lote en curso
-        <span className="text-sm font-black text-white">
-          <FlipNumber value={done} />
-          <span className="num">/{goal}</span>
-        </span>
-      </span>
-      <span className="flex gap-[3px]" aria-hidden>
-        {Array.from({ length: 10 }, (_, i) => {
-          const end = Math.round((i + 1) * per)
-          const color = filled >= end ? colors[end - 1] : undefined
-          return (
-            <span key={i} className={clsx('relative grid h-3.5 flex-1 place-items-center rounded-[4px]', color ? BOARD[color].fill : i === 9 ? 'bg-sol/40' : 'bg-rail')}>
-              {i === token && !reached && (
-                <motion.span
-                  layoutId="rail-token"
-                  className="size-2.5 rounded-full bg-white shadow-[0_2px_0_rgb(0_0_0/0.3)]"
-                  transition={{ type: 'spring', stiffness: 460, damping: 20 }}
-                />
-              )}
-            </span>
-          )
-        })}
-      </span>
-    </NavLink>
-  )
-}
-
 export function AppShell() {
   const location = useLocation()
   const outlet = useOutlet()
@@ -101,7 +63,9 @@ export function AppShell() {
     const t = setTimeout(startGuide, 700)
     return () => clearTimeout(t)
   }, [user, startGuide])
-  const items = NAV.filter((n) => can(user?.role, n.perm))
+  const allowedNav = NAV.filter((n) => can(user?.role, n.perm))
+  // El vendedor trabaja en el mostrador: Vender va primero (también en la barra del celular).
+  const items = user?.role === 'vendedor' ? [...allowedNav.filter((n) => n.to === '/vender'), ...allowedNav.filter((n) => n.to !== '/vender')] : allowedNav
   // En el celular caben 4 secciones; el resto va en «Más».
   const mobileMain = items.filter((n) => !n.admin).slice(0, 4)
 
@@ -145,7 +109,6 @@ export function AppShell() {
           </button>
         </nav>
         <div className="mt-auto flex flex-col gap-3 pt-6">
-          {can(user?.role, 'productos.crear') && <LoteMini />}
           <button
             data-tour="account"
             onClick={() => setAccount(true)}
@@ -206,10 +169,12 @@ export function AppShell() {
               to={to}
               end={to === '/'}
               className={({ isActive }) =>
-                clsx('flex h-16 flex-col items-center justify-center gap-1 text-[0.6875rem] font-extrabold', isActive ? 'text-ink' : 'text-ink-soft')
+                clsx('flex h-16 flex-col items-center justify-center gap-1 text-[0.6875rem] font-extrabold', isActive || NAV_PARENT[location.pathname] === to ? 'text-ink' : 'text-ink-soft')
               }
             >
-              {({ isActive }) => (
+              {({ isActive: own }) => {
+                const isActive = own || NAV_PARENT[location.pathname] === to
+                return (
                 <>
                   <span className={clsx('relative grid h-8 w-12 place-items-center rounded-full transition-colors', isActive && 'bg-sol text-on-fill')}>
                     <Icon className="size-5" strokeWidth={2.4} aria-hidden />
@@ -217,7 +182,8 @@ export function AppShell() {
                   </span>
                   <span className="max-w-full truncate px-1">{short ?? label}</span>
                 </>
-              )}
+                )
+              }}
             </NavLink>
           ))}
           <button
@@ -251,9 +217,12 @@ export function AppShell() {
 /** Casilla del menú: cuadro de color con el ícono, unida a la siguiente por un camino punteado. La ficha salta a la activa. */
 function BoardLink({ item, pathConnect }: { item: NavItem; pathConnect: boolean }) {
   const { to, label, icon: Icon, color } = item
+  const { pathname } = useLocation()
   return (
     <NavLink to={to} end={to === '/'} data-tour={`nav:${to}`} className="group relative flex items-center gap-3 rounded-2xl py-1.5 pl-2 pr-2 font-extrabold">
-      {({ isActive }) => (
+      {({ isActive: own }) => {
+        const isActive = own || NAV_PARENT[pathname] === to
+        return (
         <>
           {pathConnect && <span className="absolute left-[1.55rem] top-[2.6rem] h-[1.2rem] border-l-[3px] border-dotted border-rail-ink/30" aria-hidden />}
           {isActive && <motion.span layoutId="nav-row" className="absolute inset-0 rounded-2xl bg-rail-hover" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
@@ -278,7 +247,8 @@ function BoardLink({ item, pathConnect }: { item: NavItem; pathConnect: boolean 
           {to === '/carga' && !isActive && <Kbd className="relative ml-auto text-rail-ink">Alt N</Kbd>}
           {to === '/pedidos' && <OrdersBadge className="relative ml-auto" />}
         </>
-      )}
+        )
+      }}
     </NavLink>
   )
 }

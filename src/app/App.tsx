@@ -147,7 +147,8 @@ function Panel() {
     // Con la sesión abierta: abrir el sistema arranca en Inicio; recargar la página (F5) no.
     const reloaded = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload'
     if (!justLoggedIn && reloaded) return
-    if (window.location.pathname === '/' && !window.location.search) void router.navigate('/inicio', { replace: true })
+    // El vendedor arranca en Vender (su pantalla de trabajo); el dueño, en Inicio.
+    if (window.location.pathname === '/' && !window.location.search) void router.navigate(useAuth.getState().user?.role === 'vendedor' ? '/vender' : '/inicio', { replace: true })
   }, [phase])
 
   // Si en otra pestaña (la tienda) hubo una venta, se refrescan stock y ventas sin recargar.

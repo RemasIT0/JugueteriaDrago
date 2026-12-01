@@ -1,9 +1,12 @@
-import { LuHouse, LuWallet, LuBadgePercent, LuShoppingBag, LuCalendarHeart, LuScanBarcode, LuChartColumn, LuBoxes, LuHistory, LuReceiptText, LuShapes, LuTruck, LuUsers, LuZap } from 'react-icons/lu'
+import { LuHouse, LuBadgePercent, LuShoppingBag, LuCalendarHeart, LuScanBarcode, LuChartColumn, LuBoxes, LuHistory, LuReceiptText, LuShapes, LuTruck, LuUsers, LuZap } from 'react-icons/lu'
 import type { IconType } from 'react-icons'
 import type { Permission } from '@/lib/permissions'
 import type { BoardColor } from '@/types'
 
 export type NavItem = { to: string; label: string; /** Nombre corto para la barra inferior del celular. */ short?: string; icon: IconType; perm: Permission; color: BoardColor; group: string; admin?: boolean }
+
+/** Pantallas que viven dentro de otra sección del menú (se marca esa sección). Cierre de caja es una pestaña de Vender. */
+export const NAV_PARENT: Record<string, string> = { '/caja': '/vender' }
 
 /** El menú es un tablero: cada sección es una casilla de su color, unidas por un camino. */
 export const NAV: NavItem[] = [
@@ -13,7 +16,6 @@ export const NAV: NavItem[] = [
   { to: '/pedidos', label: 'Pedidos online', short: 'Pedidos', icon: LuShoppingBag, perm: 'pedidos.gestionar', color: 'cielo', group: 'Tienda' },
   { to: '/carga', label: 'Cargar productos', short: 'Cargar', icon: LuZap, perm: 'productos.crear', color: 'sol', group: 'Tienda' },
   { to: '/temporadas', label: 'Temporadas', icon: LuCalendarHeart, perm: 'temporadas.ver', color: 'coral', group: 'Tienda' },
-  { to: '/caja', label: 'Cierre de caja', short: 'Caja', icon: LuWallet, perm: 'caja.cerrar', color: 'sol', group: 'Negocio' },
   { to: '/reportes', label: 'Reportes', icon: LuChartColumn, perm: 'reportes.ver', color: 'cielo', group: 'Negocio' },
   { to: '/facturacion', label: 'Facturación', icon: LuReceiptText, perm: 'facturacion.ver', color: 'hoja', group: 'Negocio' },
   { to: '/descuentos', label: 'Descuentos', icon: LuBadgePercent, perm: 'descuentos.gestionar', color: 'coral', group: 'Negocio' },

@@ -19,6 +19,7 @@ import { ask } from '@/lib/ask'
 import { CASH_NOTE_THRESHOLD, cashNoteProblem, diffText, diffTone, money } from '@/lib/cash'
 import { usesRegisters, useRegisters } from '@/stores/registers'
 import { RegistersAdmin, RegistersView } from './RegistersView'
+import { SellTabs } from '@/features/sell/SellTabs'
 
 /** Cierre de caja: cuánto entró por cada medio desde el último cierre, y el arqueo del efectivo. */
 export default function CashPage() {
@@ -32,10 +33,11 @@ export default function CashPage() {
   if (status === 'idle' || status === 'loading') return <Shimmer className="h-72 rounded-3xl" />
   const onAdmin = canManage ? () => setAdminOpen(true) : undefined
   return (
-    <>
+    <div className="flex flex-col gap-5">
+      <SellTabs />
       {usesRegisters(registers) ? <RegistersView onAdmin={onAdmin} /> : <ClassicCash onAdmin={onAdmin} />}
       {canManage && <RegistersAdmin open={adminOpen} onClose={() => setAdminOpen(false)} onChanged={load} />}
-    </>
+    </div>
   )
 }
 

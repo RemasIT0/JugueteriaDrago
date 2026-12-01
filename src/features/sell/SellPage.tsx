@@ -40,6 +40,7 @@ import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
 import type { InvoiceType, PaymentMethod, Sale } from '@/types'
 import { RegisterPicker, useDeviceRegister } from '@/features/cash/RegisterPicker'
+import { SellTabs } from './SellTabs'
 
 const PAYMENTS: { id: PaymentMethod; label: string }[] = [
   { id: 'efectivo', label: 'Efectivo' },
@@ -412,6 +413,7 @@ export default function SellPage() {
 
   return (
     <div className="flex flex-col gap-5">
+      <SellTabs />
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Vender</h1>
