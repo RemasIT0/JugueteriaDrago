@@ -147,6 +147,7 @@ export function mapRows(
         note = 'precio de venta recomendado'
       }
       if (!Number.isFinite(price) || price < 0) problems.push('precio de venta inválido')
+      else if (price === 0) problems.push('precio de venta en $0')
       if (!Number.isInteger(stock) || stock < 0) problems.push('cantidad inválida')
       if (seasonIds.some((id) => !id)) problems.push('temporada desconocida')
       seen.add(sku)
