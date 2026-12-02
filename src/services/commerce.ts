@@ -118,6 +118,7 @@ export const discountsApi = {
     if (cloud) return rpc('discount_create', { p: input })
     requirePermission('descuentos.gestionar')
     validateDiscount(input)
+    if (input.endsAt && Date.parse(input.endsAt) < Date.now()) throw new ApiError(400, 'La fecha de fin ya pasó: la promoción nacería vencida')
     const db = await loadDb()
     if (input.kind === 'cupon' && db.discounts.some((d) => d.kind === 'cupon' && d.code?.toUpperCase() === input.code!.toUpperCase()))
       throw new ApiError(409, `Ya existe el cupón ${input.code}`)
@@ -237,8 +238,9 @@ export const salesApi = {
     return once(input.requestId, () => localCheckout(input))
   },
   /** Anula una venta: devuelve el stock y la conserva marcada como anulada (nunca se borra). */
-  async void(id: string, reason: string): Promise<Sale> {
-    if (cloud) return rpc('sale_void', { p_id: id, p_reason: reason })
+  async void(id: string, reason: string, registerId: string | null = null): Promise<Sale> {
+    // Con varias cajas la devolución sale de la caja abierta de quien anula; sin caja elegida, la base decide (sin cajas: como antes).
+    if (cloud) return rpc('sale_void', { p_id: id, p_reason: reason, ...(registerId ? { p_register: registerId } : {}) })
     requirePermission('ventas.anular')
     if (!reason.trim()) throw new ApiError(400, 'Indica el motivo de la anulación')
     const db = await loadDb()
@@ -248,9 +250,12 @@ export const salesApi = {
     if (sale.status !== 'completada') throw new ApiError(409, 'Las reservas se cancelan desde Pedidos')
     if (sale.creditFor) throw new ApiError(409, 'Una nota de crédito no se anula')
     if (db.sales.some((x) => x.creditFor === sale.id)) throw new ApiError(409, 'Esta venta ya tuvo devoluciones: devuelve el resto desde Vender → Cambio o devolución')
+    // Misma regla que la base: con cajas, la devolución sale de una caja abierta y autorizada (las de prueba no mueven plata).
+    const voidSess = sale.test ? null : localSaleSession(db, registerId)
     sale.status = 'anulada'
     sale.voidedAt = new Date().toISOString()
     sale.voidReason = reason.trim()
+    sale.voidSessionId = voidSess?.id ?? null
     for (const i of sale.items) {
       const p = db.products.find((x) => x.id === i.productId)
       if (!p) continue
@@ -259,7 +264,8 @@ export const salesApi = {
       db.movements.unshift({ id: uid('mov'), productId: p.id, date: sale.voidedAt, delta: i.qty, reason: 'venta', userId: currentUser()?.id, note: `Anulación ${invoiceLabel(sale)}` })
     }
     await Promise.all([save('products'), save('movements'), save('sales')])
-    await audit('Venta anulada', `${invoiceLabel(sale)} · ${formatPrice(sale.total)} · Motivo: ${sale.voidReason}`)
+    const fromOther = voidSess && voidSess.id !== sale.sessionId ? ` · devuelto desde ${db.registers.find((r) => r.id === voidSess.registerId)?.name ?? 'otra caja'} (sesión de ${voidSess.responsibleName})` : ''
+    await audit('Venta anulada', `${invoiceLabel(sale)} · ${formatPrice(sale.total)} · Motivo: ${sale.voidReason}${fromOther}`)
     return structuredClone(sale)
   },
 }
@@ -462,8 +468,11 @@ export async function publicCatalog(): Promise<{
 // ── Cambios y devoluciones ─────────────────────────────────────────────────────
 export interface ExchangeInput {
   saleId: string
-  /** Lo que trae el cliente. restock=false si vino dañado (no vuelve al stock; su costo es pérdida). */
-  returns: { productId: string; qty: number; restock: boolean }[]
+  /**
+   * Lo que trae el cliente. condition: «apto» vuelve al stock; «danado» o «defectuoso» no (su costo es pérdida
+   * o se reclama al proveedor con claim=true). restock se mantiene por compatibilidad (= condition === 'apto').
+   */
+  returns: { productId: string; qty: number; restock: boolean; condition?: ReturnCondition; claim?: boolean; supplierId?: string | null; damageNote?: string }[]
   /** Lo que se lleva a cambio (vacío = devolución de dinero). */
   items: { productId: string; qty: number }[]
   paymentMethod: PaymentMethod
@@ -472,7 +481,13 @@ export interface ExchangeInput {
   requestId?: string
   /** Caja donde se atiende (con varias cajas). */
   registerId?: string | null
+  /** Venta de más de 180 días: el dueño la autoriza como excepción (queda registrado). */
+  outOfWindow?: boolean
 }
+
+export type ReturnCondition = 'apto' | 'danado' | 'defectuoso'
+/** Plazo habitual para cambios y devoluciones. */
+export const RETURN_DAYS = 180
 
 /** Unidades ya devueltas de cada producto de una venta. */
 function returnedOf(sales: Sale[], saleId: string) {
@@ -491,14 +506,15 @@ export const returnsApi = {
     // Un número de ticket puede ser de un solo dígito; un nombre necesita al menos 2 letras.
     if (!digits && t.length < 2) return []
     const num = digits ? Number(digits.slice(-8)) : NaN
-    const from = Date.now() - 180 * 86_400_000
+    const limit = Date.now() - RETURN_DAYS * 86_400_000
+    const from = can(currentUser()?.role, 'devoluciones.excepcion') ? Date.now() - 3 * 365 * 86_400_000 : limit
     const db = await loadDb()
     return db.sales
       .filter((x) => x.status === 'completada' && !x.creditFor && Date.parse(x.at) > from)
       .filter((x) => (digits && (x.number === num || x.customer.doc === digits || x.reservationCode === Number(digits))) || x.customer.name.toLowerCase().includes(t))
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
       .slice(0, 10)
-      .map((x) => ({ ...safeSale(x), returned: returnedOf(db.sales, x.id) }))
+      .map((x) => ({ ...safeSale(x), returned: returnedOf(db.sales, x.id), outOfWindow: Date.parse(x.at) < limit }))
   },
 
   /**
@@ -529,6 +545,11 @@ async function localExchange(input: ExchangeInput): Promise<{ credit: Sale; sale
   const o = db.sales.find((x) => x.id === input.saleId)
   if (!o) throw new ApiError(404, 'La venta original ya no existe')
   if (o.status !== 'completada' || o.creditFor) throw new ApiError(409, 'Solo se puede devolver de una venta cobrada')
+  // Misma regla que la base: motivo obligatorio y, fuera de plazo, solo el dueño la autoriza.
+  if (!input.reason?.trim()) throw new ApiError(400, 'Escribe el motivo de la devolución')
+  const outOfWindow = Date.parse(o.at) < Date.now() - RETURN_DAYS * 86_400_000
+  if (outOfWindow && !(input.outOfWindow && can(currentUser()?.role, 'devoluciones.excepcion')))
+    throw new ApiError(403, `La venta tiene más de ${RETURN_DAYS} días: solo el dueño puede autorizar esta devolución.`)
   const returned = returnedOf(db.sales, o.id)
   const exSess = localSaleSession(db, input.registerId)
   const items: SaleItem[] = []
@@ -538,8 +559,20 @@ async function localExchange(input: ExchangeInput): Promise<{ credit: Sale; sale
     if (!it) throw new ApiError(400, 'Ese producto no está en la venta original')
     const left = it.qty - (returned[it.productId] ?? 0)
     if (line.qty > left) throw new ApiError(409, `De «${it.name}» se pueden devolver ${left}`)
-    items.push({ ...it, qty: -line.qty, restock: line.restock, unitCost: line.restock ? it.unitCost : 0 })
+    const condition: ReturnCondition = line.condition ?? (line.restock ? 'apto' : 'danado')
+    const damageNote = condition === 'apto' ? undefined : line.damageNote?.trim().slice(0, 300) || undefined
+    items.push({ ...it, qty: -line.qty, restock: condition === 'apto', condition, damageNote, unitCost: condition === 'apto' ? it.unitCost : 0 })
   }
+  // Reclamos al proveedor por lo devuelto dañado o defectuoso: se validan antes de guardar nada.
+  const claims = input.returns
+    .filter((l) => l.claim && (l.condition === 'danado' || l.condition === 'defectuoso'))
+    .map((l) => {
+      const p = db.products.find((x) => x.id === l.productId)
+      const sp = db.suppliers.find((x) => x.id === (l.supplierId || p?.supplierId))
+      if (!sp) throw new ApiError(400, `Elige a qué proveedor se le reclama «${p?.name ?? 'el producto'}»`)
+      if ((l.damageNote ?? '').trim().length < 3) throw new ApiError(400, `Marca qué daño tiene «${p?.name ?? 'el producto'}» para reclamarlo`)
+      return { l, p, sp }
+    })
   // Antes de tocar nada, que la venta nueva sea posible (stock): si no, no se hace la devolución.
   for (const l of input.items) {
     const p = db.products.find((x) => x.id === l.productId)
@@ -582,13 +615,20 @@ async function localExchange(input: ExchangeInput): Promise<{ credit: Sale; sale
     db.movements.unshift({ id: uid('mov'), productId: p.id, date: credit.at, delta: -i.qty, reason: 'venta', userId: credit.userId ?? undefined, note: `Devolución ${invoiceLabel(credit)}` })
   }
   db.sales.unshift(credit)
-  await Promise.all([save('products'), save('movements'), save('sales')])
+  for (const { l, p, sp } of claims)
+    db.supplierClaims.unshift({
+      id: uid('rcl'), supplierId: sp.id, supplierName: sp.name, productId: l.productId, productName: p?.name ?? l.productId, qty: l.qty, unitCost: p?.cost ?? null,
+      request: 'cambio', note: `${l.damageNote!.trim()} · devuelto por un cliente (${invoiceLabel(credit)}): ${input.reason!.trim()}`.slice(0, 300), stockDiscounted: false,
+      status: 'pendiente', resolution: '', createdAt: credit.at, userName: currentUser()?.name ?? 'Usuario', resolvedAt: null, resolvedByName: null,
+      receptionId: null, creditSaleId: credit.id,
+    })
+  await Promise.all([save('products'), save('movements'), save('sales'), ...(claims.length ? [save('supplierClaims')] : [])])
   const sale = input.items.length
     ? await salesApi.checkout({ channel: 'mostrador', items: input.items, customer: o.customer, paymentMethod: input.paymentMethod, invoiceType: o.invoiceType, test: o.test, requestId: input.requestId && `${input.requestId}:venta`, registerId: input.registerId })
     : null
   await audit(
     sale ? 'Cambio' : 'Devolución',
-    `${invoiceLabel(credit)} sobre ${invoiceLabel(o)} · ${formatPrice(tot)}${sale ? ` · se lleva ${invoiceLabel(sale)} por ${formatPrice(sale.total)}` : ''}${credit.voidReason ? ` · Motivo: ${credit.voidReason}` : ''}`,
+    `${invoiceLabel(credit)} sobre ${invoiceLabel(o)} · ${formatPrice(tot)}${sale ? ` · se lleva ${invoiceLabel(sale)} por ${formatPrice(sale.total)}` : ''}${credit.voidReason ? ` · Motivo: ${credit.voidReason}` : ''}${outOfWindow ? ` · fuera de plazo (autorizada por ${currentUser()?.name ?? 'el dueño'})` : ''}${claims.length ? ` · ${claims.length} reclamo(s) al proveedor` : ''}`,
   )
   return { credit: safeSale(credit), sale }
 }
@@ -640,7 +680,7 @@ export const cashApi = {
     if (!(counted >= 0)) throw new ApiError(400, 'Escribe cuánto efectivo contaste')
     if (!(kept >= 0) || kept > counted) throw new ApiError(400, 'Lo que queda en caja tiene que estar entre 0 y lo contado')
     const db = await loadDb()
-    if (db.registers.some((r) => r.active)) throw new ApiError(409, 'La tienda trabaja con cajas: cierra cada caja desde Cierre de caja (actualiza la página).')
+    if (db.registers.some((r) => r.active)) throw new ApiError(409, 'La tienda trabaja con cajas: cierra cada caja desde Mostrador → Caja (actualiza la página).')
     const st = localCashStatus(db)
     const expected = round2(opening + st.cashNet)
     const noteProblem = cashNoteProblem(round2(counted - expected), note)

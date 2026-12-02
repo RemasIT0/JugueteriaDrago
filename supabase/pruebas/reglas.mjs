@@ -73,7 +73,7 @@ const v1 = await call(`select product_update('p1', '{"price": 1}'::jsonb)`)
 check('2. Vendedor NO puede cambiar el precio', !v1.ok && /permiso/i.test(v1.error), v1.error ?? 'lo cambió')
 await as(REPO)
 const v2 = await call(`select product_update('p1', '{"name": "Muñeca Bailarina 30 cm", "price": 10000}'::jsonb)`)
-check('2b. El repositor sí edita el nombre (con el mismo precio)', v2.ok, v2.error ?? 'ok')
+check('2b. El repositor NO edita un juguete existente (solo da de alta)', !v2.ok && /permiso/i.test(v2.error), v2.error ?? 'lo editó')
 await as(SELLER)
 const v3 = await call(`select products_set_prices('[{"id":"p1","price":1}]'::jsonb, 'x')`)
 check('2c. Vendedor NO puede hacer un aumento masivo', !v3.ok && /permiso/i.test(v3.error), v3.error ?? 'lo hizo')
@@ -81,7 +81,7 @@ await as(REPO)
 const v4 = await call(`select product_update('p1', '{"cost": 1}'::jsonb)`)
 const cost = await one(`select cost from products where id = 'p1'`)
 await as(SELLER)
-check('2d. El repositor no toca el costo', v4.ok && Number(cost.cost) === 6000, `costo=${cost.cost}`)
+check('2d. El repositor no toca el costo', !v4.ok && Number(cost.cost) === 6000, `costo=${cost.cost}`)
 
 // 3. Dueño cambia precio → historial; el vendedor lo ve sin costos
 await as(OWNER)
@@ -243,7 +243,7 @@ const rs2 = await call(`select supplier_claim_resolve($1, 'resuelto', 'Llegó el
 const rs3 = await call(`select supplier_claim_resolve($1, 'rechazado', '') r`, [rc1.rows?.[0]?.r.id])
 check('10d. El dueño lo cierra una sola vez', rs2.ok && rs2.rows[0].r.status === 'resuelto' && !rs3.ok, rs2.error ?? rs3.error ?? 'lo cerró dos veces')
 const pur = (await one(`select supplier_purchases('sup_sur') r`)).r
-check('10e. Lo comprado al proveedor: recibidos 6, dañados 2, en stock 4', pur.length === 1 && Number(pur[0].received) === 6 && Number(pur[0].damaged) === 2 && pur[0].stock === 4, JSON.stringify(pur))
+check('10e. Lo comprado al proveedor: 6 (alta inicial, sin recepciones), dañados 2, en stock 4', pur.length === 1 && Number(pur[0].received) + Number(pur[0].initial) === 6 && Number(pur[0].damaged) === 2 && pur[0].stock === 4, JSON.stringify(pur))
 
 // 11. Rol Repositor: carga mercadería; el vendedor ya no cambia el stock
 await as(SELLER)
@@ -262,6 +262,50 @@ const r11e = await call(`select admin_set_role($1, 'repositor') r`, [SELLER])
 const r11f = await call(`select admin_set_role($1, 'admin') r`, [SELLER])
 check('11d. El dueño puede dar el rol Repositor (y no el de Admin)', r11e.ok && r11e.rows[0].r.role === 'repositor' && !r11f.ok, r11e.error ?? r11f.error ?? 'asignó admin')
 await call(`select admin_set_role($1, 'vendedor')`, [SELLER])
+
+// 12. Mejoras de la etapa (M10, M5/M13, M14, M15) — preparadas, pendientes de ejecutar
+await as(OWNER)
+// M10: una anulación posterior no cambia el cierre y la devolución sale de la caja abierta
+const m10 = (await one(`select register_save('{"name":"Caja M10"}'::jsonb) r`)).r.id
+const m10s1 = (await one(`select register_open($1, 0) r`, [m10])).r.id
+const m10sale = await sell({ registerId: m10 }, 'm10-venta')
+const m10exp = Number((await one(`select registers_list() r`)).r.find((x) => x.id === m10).session.expectedCash)
+await call(`select register_close($1, $2, 0, '') r`, [m10s1, m10exp])
+const m10before = JSON.stringify((await one(`select register_history($1) r`, [m10])).r[0].byMethod)
+const m10s2 = (await one(`select register_open($1, 0) r`, [m10])).r.id
+const m10void = await call(`select sale_void($1, 'Prueba de anulación', $2) r`, [m10sale.rows?.[0]?.r.id, m10])
+const m10after = JSON.stringify((await one(`select register_history($1) r`, [m10])).r.find((x) => x.id === m10s1).byMethod)
+const m10det = (await one(`select session_detail($1) r`, [m10s2])).r
+check('12a. Anular después del cierre no cambia el cierre y sale de la caja abierta', m10void.ok && m10before === m10after && m10det.sales.some((x) => x.voidedHere) && Number(m10det.expectedCash) === -price,
+  m10void.error ?? `cierre igual: ${m10before === m10after}; esperado sesión nueva ${m10det.expectedCash}`)
+await call(`select register_close($1, 0, 0, 'cierre de prueba') r`, [m10s2])
+await call(`select register_save($1::jsonb) r`, [JSON.stringify({ id: m10, name: 'Caja M10', active: false })])
+
+// M5/M13: recepción con dañados y faltantes, sin duplicar ante reintentos
+await as(REPO)
+const st0 = (await one(`select stock from products where id = 'p3'`)).stock
+const recIn = { requestId: 'rec-1', supplierId: 'sup_sur', reference: '0001-123', note: '', request: 'cambio', items: [{ productId: 'p3', ok: 3, damaged: 1, pending: 2, damageNote: 'Caja rota', settlePending: false }] }
+const rec1 = await call(`select reception_create($1::jsonb) r`, [JSON.stringify(recIn)])
+const rec2 = await call(`select reception_create($1::jsonb) r`, [JSON.stringify(recIn)])
+const st1 = (await one(`select stock from products where id = 'p3'`)).stock
+const m10claim = await one(`select count(*)::int n from supplier_claims where reception_id = $1`, [rec1.rows?.[0]?.r.id])
+check('12b. Recepción: 3 al stock, 1 dañado al reclamo, 2 pendientes; el reintento no duplica', rec1.ok && rec2.ok && rec1.rows[0].r.id === rec2.rows[0].r.id && st1 === st0 + 3 && m10claim.n === 1,
+  rec1.error ?? `stock ${st0} → ${st1}, reclamos ${m10claim.n}`)
+const rec3 = await call(`select reception_create($1::jsonb) r`, [JSON.stringify({ ...recIn, requestId: 'rec-2', reference: '', items: [{ productId: 'p3', ok: 2, damaged: 0, pending: 0, damageNote: '', settlePending: true }] })])
+const m10owed = (await one(`select reception_pending('sup_sur') r`)).r
+check('12c. Lo que llega después completa los faltantes', rec3.ok && m10owed.length === 0, rec3.error ?? JSON.stringify(m10owed))
+const noNote = await call(`select reception_create($1::jsonb) r`, [JSON.stringify({ ...recIn, requestId: 'rec-3', items: [{ productId: 'p3', ok: 0, damaged: 1, pending: 0, damageNote: '', settlePending: false }] })])
+check('12d. Un dañado sin detalle del daño no se guarda', !noNote.ok && /daño/.test(noNote.error), noNote.error ?? 'se guardó')
+
+// M15: motivo obligatorio y plazo de 180 días
+await as(SELLER)
+const exNo = await call(`select exchange($1::jsonb) r`, [JSON.stringify({ saleId: s1.rows[0].r.id, returns: [{ productId: 'p1', qty: 1, restock: true }], items: [], paymentMethod: 'efectivo', reason: '' })])
+check('12e. Devolución sin motivo: se rechaza', !exNo.ok && /motivo/.test(exNo.error), exNo.error ?? 'se hizo')
+
+// M14: una promoción no nace vencida
+await as(OWNER)
+const dOld = await call(`select discount_create($1::jsonb) r`, [JSON.stringify({ name: 'Vieja', kind: 'cupon', code: 'VIEJA', percent: 10, targetId: null, startsAt: null, endsAt: '2020-01-01T00:00:00Z', active: true })])
+check('12f. Promoción con fecha de fin pasada: se rechaza', !dOld.ok && /vencida/.test(dOld.error), dOld.error ?? 'se creó')
 
 console.log(`\n${results.filter(Boolean).length}/${results.length} pruebas pasan`)
 process.exit(results.every(Boolean) ? 0 : 1)

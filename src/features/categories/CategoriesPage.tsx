@@ -12,6 +12,7 @@ import { nextBoardColor, type CategoryInput } from '@/services/commerce'
 import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
 import type { BoardColor, Category } from '@/types'
+import { InventoryTabs } from '@/features/inventory/InventoryTabs'
 import { ProductThumb } from '../inventory/components/ProductThumb'
 
 export default function CategoriesPage() {
@@ -35,6 +36,7 @@ export default function CategoriesPage() {
 
   return (
     <div className="flex flex-col gap-5">
+      <InventoryTabs />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Categorías</h1>

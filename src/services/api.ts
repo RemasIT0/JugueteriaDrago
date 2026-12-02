@@ -166,7 +166,7 @@ export const productsApi = {
       if (!reason?.trim()) throw new ApiError(400, 'Indica el motivo del ajuste de stock')
       if (!Number.isInteger(patch.stock) || patch.stock! < 0) throw new ApiError(400, 'El stock debe ser un número entero no negativo')
     } else {
-      requirePermission('productos.crear')
+      requirePermission('productos.editar')
     }
     const priceChanges = patch.price !== undefined && patch.price !== before.price
     if (priceChanges) {
@@ -277,7 +277,7 @@ export const productsApi = {
     const desc = description.trim()
     const feats = features.map((f) => f.trim()).filter(Boolean)
     if (cloud) return rpc('product_set_details', { p_id: id, p_description: desc, p_features: feats })
-    requirePermission('productos.crear')
+    requirePermission('productos.editar')
     if (desc.length > DETAILS_LIMITS.description) throw new ApiError(400, `La descripción puede tener hasta ${DETAILS_LIMITS.description} letras`)
     if (feats.length > DETAILS_LIMITS.features) throw new ApiError(400, `Pon hasta ${DETAILS_LIMITS.features} características`)
     if (feats.some((f) => f.length > DETAILS_LIMITS.feature)) throw new ApiError(400, `Cada característica puede tener hasta ${DETAILS_LIMITS.feature} letras`)

@@ -19,13 +19,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Field'
+import { Field, Input } from '@/components/ui/Field'
 import { CardPicker, CashChange } from '@/components/ui/PayExtras'
 import { paymentDetail, quote } from '@/lib/cards'
 import { toast } from '@/components/ui/Toaster'
 import { formatDate, formatPrice, opId, uid } from '@/lib/format'
 import { priceFor, round2 } from '@/lib/pricing'
-import { discountsApi, invoiceLabel, returnsApi } from '@/services/commerce'
+import { discountsApi, invoiceLabel, returnsApi, RETURN_DAYS, type CheckoutInput, type ReturnCondition } from '@/services/commerce'
 import { paymentLabel, printInvoice } from '@/features/billing/invoiceHtml'
 import { ProductThumb } from '@/features/inventory/components/ProductThumb'
 import { CameraScanner, cameraScanSupported } from '@/features/quick-add/components/CameraScanner'
@@ -41,6 +41,9 @@ import { useSales } from '@/stores/sales'
 import type { InvoiceType, PaymentMethod, Sale } from '@/types'
 import { RegisterPicker, useDeviceRegister } from '@/features/cash/RegisterPicker'
 import { SellTabs } from './SellTabs'
+import { cloud } from '@/services/supabase'
+import { isNetworkError, useOfflineSales } from '@/services/offlineSales'
+import { DamagePicker, damageOk, damageText, emptyDamage, type DamageValue } from '@/features/suppliers/DamagePicker'
 
 const PAYMENTS: { id: PaymentMethod; label: string }[] = [
   { id: 'efectivo', label: 'Efectivo' },
@@ -52,8 +55,10 @@ const PAYMENTS: { id: PaymentMethod; label: string }[] = [
 
 type Line = { productId: string; qty: number }
 /** Lo que el cliente trae de vuelta, por producto de la venta original. */
-type ReturnLine = { qty: number; restock: boolean }
-type Done = { docs: Sale[]; change: number | null; net: number }
+/** Una línea devuelta: cuántas, en qué estado (solo «apto» vuelve al stock) y si se reclama al proveedor. */
+type ReturnLine = { qty: number; restock: boolean; condition: ReturnCondition; claim: boolean; supplierId: string; damage?: DamageValue }
+/** offline: la venta quedó guardada en este equipo y se envía sola cuando vuelve internet (sin comprobante todavía). */
+type Done = { docs: Sale[]; change: number | null; net: number; offline?: boolean }
 
 /**
  * Venta en el mostrador: se escanea o busca, se arma el ticket y se cobra con comprobante.
@@ -85,6 +90,9 @@ export default function SellPage() {
   const [couponText, setCouponText] = useState(() => saved?.coupon?.code ?? '')
   const [coupon, setCoupon] = useState<{ code: string; percent: number } | null>(() => saved?.coupon ?? null)
   const [couponBusy, setCouponBusy] = useState(false)
+  // Cupón, cliente y comprobante: plegados salvo que ya tengan algo o la factura los exija.
+  const [more, setMore] = useState(false)
+  const moreOpen = more || invoice === 'A' || !!coupon || !!name.trim() || !!doc.trim()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<Done | null>(null)
@@ -244,7 +252,14 @@ export default function SellPage() {
     setLines((ls) => (qty <= 0 ? ls.filter((l) => l.productId !== id) : ls.map((l) => (l.productId === id ? { ...l, qty: Math.min(qty, max) } : l))))
   }
   const setReturn = (productId: string, patch: Partial<ReturnLine>) =>
-    setReturns((r) => ({ ...r, [productId]: { qty: r[productId]?.qty ?? 0, restock: r[productId]?.restock ?? true, ...patch } }))
+    setReturns((r) => {
+      const prev: ReturnLine = r[productId] ?? { qty: 0, restock: true, condition: 'apto', claim: false, supplierId: '' }
+      const next: ReturnLine = { ...prev, ...patch }
+      next.condition ??= next.restock ? 'apto' : 'danado'
+      next.restock = next.condition === 'apto'
+      if (next.condition === 'apto') next.claim = false
+      return { ...r, [productId]: next }
+    })
 
   /** Código exacto (lector, cámara o tecleado) → al ticket. */
   const addByCode = (code: string) => {
@@ -279,6 +294,7 @@ export default function SellPage() {
     setCoupon(null)
     setCouponText('')
     setInvoice('B')
+    setMore(false)
     setPay('efectivo')
     setCard(null)
     setInstallments(1)
@@ -349,6 +365,10 @@ export default function SellPage() {
     }
     if (original) {
       if (!returningUnits) return setError('Elige qué devuelve el cliente.')
+      if (!reason.trim()) return setError('Escribe el motivo de la devolución (talle, falla, no le gustó…).')
+      // Para reclamar al proveedor hace falta decir qué daño tiene.
+      if (Object.values(returns).some((r) => r.qty > 0 && r.claim && !damageOk(r.damage ?? emptyDamage())))
+        return setError('Marca qué daño tiene lo que se reclama al proveedor (roto, faltan piezas…).')
       setBusy(true)
       requestId.current ??= opId()
       try {
@@ -357,11 +377,20 @@ export default function SellPage() {
           saleId: original.id,
           returns: Object.entries(returns)
             .filter(([, r]) => r.qty > 0)
-            .map(([productId, r]) => ({ productId, qty: r.qty, restock: r.restock })),
+            .map(([productId, r]) => ({
+              productId,
+              qty: r.qty,
+              restock: r.condition === 'apto',
+              condition: r.condition,
+              claim: r.claim,
+              supplierId: r.supplierId || null,
+              damageNote: r.condition === 'apto' ? '' : damageText(r.damage ?? emptyDamage()),
+            })),
           items: rows.map((r) => ({ productId: r.productId, qty: r.qty })),
           paymentMethod: pay,
           reason,
           registerId: deviceRegister.register?.id ?? null,
+          outOfWindow: !!original.outOfWindow,
         })
         void useInventory.getState().refreshProducts()
         if (useSales.getState().status === 'ready') void useSales.getState().load(true)
@@ -383,24 +412,41 @@ export default function SellPage() {
     setBusy(true)
     requestId.current ??= opId()
     saveTicket(userId, { lines, pay, card, installments, invoice, name, doc, coupon, requestId: requestId.current })
+    const digits = doc.replace(/\D/g, '')
+    const input: CheckoutInput = {
+      requestId: requestId.current,
+      channel: 'mostrador',
+      items: rows.map((r) => ({ productId: r.productId, qty: r.qty })),
+      couponCode: coupon?.code,
+      customer: { name: name.trim() || 'Consumidor final', email: '', docType: invoice === 'A' ? 'CUIT' : digits ? 'DNI' : '', doc: digits },
+      paymentMethod: pay,
+      card,
+      installments,
+      invoiceType: invoice,
+      test: false,
+      registerId: deviceRegister.register?.id ?? null,
+    }
     try {
-      const digits = doc.replace(/\D/g, '')
-      const sale = await checkout({
-        requestId: requestId.current,
-        channel: 'mostrador',
-        items: rows.map((r) => ({ productId: r.productId, qty: r.qty })),
-        couponCode: coupon?.code,
-        customer: { name: name.trim() || 'Consumidor final', email: '', docType: invoice === 'A' ? 'CUIT' : digits ? 'DNI' : '', doc: digits },
-        paymentMethod: pay,
-        card,
-        installments,
-        invoiceType: invoice,
-        test: false,
-        registerId: deviceRegister.register?.id ?? null,
-      })
+      const sale = await checkout(input)
       setDone({ docs: [sale], change, net: sale.total })
       reset()
     } catch (e) {
+      // Sin internet (versión en la nube): la venta se guarda en este equipo y se envía sola al volver la conexión.
+      if (cloud && isNetworkError(e)) {
+        useOfflineSales.getState().add({
+          requestId: input.requestId!, // siempre está: se asigna antes de cobrar
+          userId,
+          at: new Date().toISOString(),
+          input,
+          total: chargeTotal,
+          summary: rows.map((r) => `${r.qty}× ${r.p.name}`).join(', '),
+        })
+        // El stock de la pantalla baja ya, para no vender dos veces la última unidad desde este equipo.
+        useInventory.setState((st) => ({ products: st.products.map((p) => { const l = rows.find((x) => x.productId === p.id); return l ? { ...p, stock: Math.max(0, p.stock - l.qty) } : p }) }))
+        setDone({ docs: [], change, net: chargeTotal, offline: true })
+        reset()
+        return
+      }
       setError(e instanceof Error ? e.message : 'No se pudo cobrar. Intenta de nuevo.')
     } finally {
       setBusy(false)
@@ -550,7 +596,19 @@ export default function SellPage() {
         {/* Ticket */}
         <section aria-label="Ticket" className="flex flex-col gap-4 rounded-3xl bg-surface p-4 shadow-card sm:p-5 lg:sticky lg:top-6">
           <AnimatePresence initial={false}>
-            {done && (
+            {done?.offline && (
+              <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0 }} className="flex flex-col gap-2 rounded-2xl bg-sol-wash p-4" role="status">
+                <p className="font-black text-sol-ink">Venta guardada sin conexión · {formatPrice(done.net)}</p>
+                <p className="text-sm font-bold text-sol-ink">
+                  No hay internet: la venta quedó en este equipo y se registra sola cuando vuelva la conexión (ahí se emite el comprobante). Puedes seguir vendiendo.
+                  {done.change !== null && done.change > 0 && ` Vuelto: ${formatPrice(done.change)}.`}
+                </p>
+                <Button size="sm" variant="ghost" className="w-fit" onClick={() => setDone(null)}>
+                  Cerrar
+                </Button>
+              </motion.div>
+            )}
+            {done && !done.offline && (
               <motion.div
                 initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -675,23 +733,6 @@ export default function SellPage() {
 
           {showTotals && (
             <>
-              {!exchange &&
-                (coupon ? (
-                  <p className="flex items-center gap-2 rounded-xl bg-coral-wash px-3 py-2 text-sm font-bold text-coral-ink">
-                    <Ticket className="size-4" aria-hidden /> Cupón {coupon.code} −{coupon.percent}%
-                    <button onClick={() => setCoupon(null)} aria-label="Quitar cupón" className="ml-auto grid size-6 place-items-center rounded-full hover:bg-coral/20">
-                      <X className="size-4" aria-hidden />
-                    </button>
-                  </p>
-                ) : (
-                  <form className="flex gap-2" onSubmit={(e) => (e.preventDefault(), void applyCoupon())}>
-                    <Input value={couponText} onChange={(e) => setCouponText(e.target.value.toUpperCase())} placeholder="Cupón (opcional)" aria-label="Cupón" className="h-10" />
-                    <Button type="submit" size="sm" variant="secondary" className="h-10" disabled={couponBusy || !couponText.trim()}>
-                      {couponBusy ? <Loader2 className="size-4 animate-spin" /> : 'Aplicar'}
-                    </Button>
-                  </form>
-                ))}
-
               <dl className="flex flex-col gap-1 text-sm">
                 {exchange ? (
                   <>
@@ -761,40 +802,75 @@ export default function SellPage() {
               )}
 
               {exchange ? (
-                <Input value={reason} maxLength={120} onChange={(e) => setReason(e.target.value)} placeholder="Motivo (opcional): talle, falla, no le gustó…" aria-label="Motivo" className="h-10" />
+                <Field label="Motivo de la devolución" htmlFor="ex-reason">
+                  <Input id="ex-reason" value={reason} maxLength={120} onChange={(e) => setReason(e.target.value)} placeholder="Ej.: talle, falla de fábrica, no le gustó" className="h-10" />
+                </Field>
               ) : (
                 <div className="flex flex-col gap-2">
-                  <span className="text-xs font-extrabold text-ink-soft">Comprobante</span>
-                  <div role="radiogroup" aria-label="Comprobante" className="grid grid-cols-3 gap-1.5">
-                    {(
-                      [
-                        ['B', 'Factura B'],
-                        ['A', 'Factura A'],
-                        ['X', 'Comprob. X'],
-                      ] as [InvoiceType, string][]
-                    ).map(([t, label]) => (
-                      <button
-                        key={t}
-                        role="radio"
-                        aria-checked={invoice === t}
-                        onClick={() => setInvoice(t)}
-                        className={clsx('h-9 rounded-xl border-2 text-sm font-extrabold transition-colors', invoice === t ? 'border-ink bg-ink text-ground' : 'border-line text-ink-soft hover:text-ink')}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={invoice === 'A' ? 'Razón social' : 'Cliente (opcional)'} aria-label="Cliente" className="h-10" />
-                    <Input
-                      inputMode="numeric"
-                      value={doc}
-                      onChange={(e) => setDoc(e.target.value)}
-                      placeholder={invoice === 'A' ? 'CUIT (11 dígitos)' : 'DNI (opcional)'}
-                      aria-label={invoice === 'A' ? 'CUIT' : 'DNI'}
-                      className="num h-10"
-                    />
-                  </div>
+                  {/* Lo que no hace falta en una venta común queda plegado en una línea con su resumen. */}
+                  <button
+                    type="button"
+                    onClick={() => setMore((v) => !v)}
+                    aria-expanded={moreOpen}
+                    disabled={invoice === 'A'}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-sunken/70 px-3 py-2 text-left text-sm font-extrabold text-ink-soft transition-colors hover:text-ink disabled:cursor-default"
+                  >
+                    <span className="min-w-0 truncate">
+                      {invoice === 'X' ? 'Comprob. X' : `Factura ${invoice}`} · {name.trim() || 'Consumidor final'}
+                      {coupon ? ` · cupón ${coupon.code}` : ''}
+                    </span>
+                    {invoice !== 'A' && <span className="shrink-0 text-turquesa-ink">{moreOpen ? 'Ocultar' : 'Cupón, cliente o factura'}</span>}
+                  </button>
+                  {moreOpen && (
+                    <>
+                      {coupon ? (
+                        <p className="flex items-center gap-2 rounded-xl bg-coral-wash px-3 py-2 text-sm font-bold text-coral-ink">
+                          <Ticket className="size-4" aria-hidden /> Cupón {coupon.code} −{coupon.percent}%
+                          <button onClick={() => setCoupon(null)} aria-label="Quitar cupón" className="ml-auto grid size-6 place-items-center rounded-full hover:bg-coral/20">
+                            <X className="size-4" aria-hidden />
+                          </button>
+                        </p>
+                      ) : (
+                        <form className="flex gap-2" onSubmit={(e) => (e.preventDefault(), void applyCoupon())}>
+                          <Input value={couponText} onChange={(e) => setCouponText(e.target.value.toUpperCase())} placeholder="Cupón" aria-label="Cupón" className="h-10" />
+                          <Button type="submit" size="sm" variant="secondary" className="h-10" disabled={couponBusy || !couponText.trim()}>
+                            {couponBusy ? <Loader2 className="size-4 animate-spin" /> : 'Aplicar'}
+                          </Button>
+                        </form>
+                      )}
+                      <div role="radiogroup" aria-label="Comprobante" className="grid grid-cols-3 gap-1.5">
+                        {(
+                          [
+                            ['B', 'Factura B'],
+                            ['A', 'Factura A'],
+                            ['X', 'Comprob. X'],
+                          ] as [InvoiceType, string][]
+                        ).map(([t, label]) => (
+                          <button
+                            key={t}
+                            role="radio"
+                            aria-checked={invoice === t}
+                            onClick={() => setInvoice(t)}
+                            className={clsx('h-9 rounded-xl border-2 text-sm font-extrabold transition-colors', invoice === t ? 'border-ink bg-ink text-ground' : 'border-line text-ink-soft hover:text-ink')}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      {invoice === 'A' && <p className="text-xs font-extrabold text-ink-soft">Factura A: hacen falta la razón social y el CUIT del cliente.</p>}
+                      <div className="grid grid-cols-2 gap-2">
+                        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={invoice === 'A' ? 'Razón social' : 'Cliente (opcional)'} aria-label="Cliente" className="h-10" />
+                        <Input
+                          inputMode="numeric"
+                          value={doc}
+                          onChange={(e) => setDoc(e.target.value)}
+                          placeholder={invoice === 'A' ? 'CUIT (11 dígitos)' : 'DNI (opcional)'}
+                          aria-label={invoice === 'A' ? 'CUIT' : 'DNI'}
+                          className="num h-10"
+                        />
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -950,6 +1026,8 @@ function ReturnPicker({
   setReturn: (productId: string, patch: Partial<ReturnLine>) => void
   onCancel: () => void
 }) {
+  const products = useInventory((st) => st.products)
+  const suppliers = useInventory((st) => st.suppliers)
   return (
     <motion.section initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-3 rounded-3xl border-2 border-coral/50 bg-surface p-4 shadow-card sm:p-5" aria-label="Lo que devuelve">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -964,6 +1042,11 @@ function ReturnPicker({
           Otra venta
         </Button>
       </div>
+      {sale.outOfWindow && (
+        <p className="rounded-2xl bg-sol-wash px-4 py-3 text-sm font-bold text-sol-ink">
+          Esta venta tiene más de {RETURN_DAYS} días. Como dueño puedes autorizar la devolución como excepción: queda registrada en Actividad con tu nombre.
+        </p>
+      )}
       {rows.length === 0 ? (
         <p className="rounded-2xl bg-sunken px-4 py-6 text-center text-sm font-semibold text-ink-soft">De esta venta ya se devolvió todo.</p>
       ) : (
@@ -985,16 +1068,17 @@ function ReturnPicker({
                     <span role="radiogroup" aria-label={`Estado de ${i.name}`} className="flex gap-1 rounded-xl bg-sunken p-1">
                       {(
                         [
-                          [true, 'Vuelve al stock'],
-                          [false, 'Dañado'],
+                          ['apto', 'Apto para vender'],
+                          ['danado', 'Dañado'],
+                          ['defectuoso', 'Defectuoso'],
                         ] as const
                       ).map(([v, label]) => (
                         <button
-                          key={label}
+                          key={v}
                           role="radio"
-                          aria-checked={(r?.restock ?? true) === v}
-                          onClick={() => setReturn(i.productId, { restock: v })}
-                          className={clsx('h-8 rounded-lg px-2.5 text-xs font-extrabold', (r?.restock ?? true) === v ? 'bg-surface text-ink shadow-card' : 'text-ink-soft hover:text-ink')}
+                          aria-checked={(r?.condition ?? 'apto') === v}
+                          onClick={() => setReturn(i.productId, { condition: v, claim: v === 'defectuoso' })}
+                          className={clsx('h-8 rounded-lg px-2.5 text-xs font-extrabold', (r?.condition ?? 'apto') === v ? 'bg-surface text-ink shadow-card' : 'text-ink-soft hover:text-ink')}
                         >
                           {label}
                         </button>
@@ -1002,12 +1086,40 @@ function ReturnPicker({
                     </span>
                   )}
                 </span>
+                {qty > 0 && r && r.condition !== 'apto' && (
+                  <DamagePicker id={`ret-dmg-${i.productId}`} value={r.damage ?? emptyDamage()} onChange={(damage) => setReturn(i.productId, { damage })} compact />
+                )}
+                {qty > 0 && r && r.condition !== 'apto' && (
+                  <span className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                    <label className="flex items-center gap-1.5">
+                      <input type="checkbox" checked={r.claim} onChange={(e) => setReturn(i.productId, { claim: e.target.checked })} className="size-4" />
+                      Reclamar al proveedor
+                    </label>
+                    {r.claim && (
+                      <select
+                        value={r.supplierId || products.find((p) => p.id === i.productId)?.supplierId || ''}
+                        onChange={(e) => setReturn(i.productId, { supplierId: e.target.value })}
+                        aria-label={`Proveedor al que se reclama ${i.name}`}
+                        className="h-8 rounded-lg border-2 border-line bg-surface px-2 font-bold"
+                      >
+                        <option value="">Elegir proveedor…</option>
+                        {suppliers.map((sp) => (
+                          <option key={sp.id} value={sp.id}>
+                            {sp.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </span>
+                )}
               </li>
             )
           })}
         </ul>
       )}
-      <p className="text-xs font-semibold text-ink-soft">Se devuelve lo que pagó (con su promoción y cupón de entonces). Lo dañado no vuelve al stock y su costo queda como pérdida.</p>
+      <p className="text-xs font-semibold text-ink-soft">
+        Se devuelve lo que pagó (con su promoción y cupón de entonces). Solo lo apto vuelve al stock; lo dañado o defectuoso no, y si es falla de fábrica se reclama al proveedor (queda en Proveedores).
+      </p>
     </motion.section>
   )
 }

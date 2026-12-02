@@ -13,6 +13,7 @@ import { ask } from '@/lib/ask'
 import { CASH_NOTE_THRESHOLD, cashNoteProblem, diffText, diffTone, money } from '@/lib/cash'
 import { paymentLabel } from '@/features/billing/invoiceHtml'
 import { registersApi } from '@/services/registers'
+import { useOfflineSales } from '@/services/offlineSales'
 import { listUsers } from '@/services/auth'
 import { onExternalChange } from '@/services/localDb'
 import { useAuth, useCan } from '@/stores/auth'
@@ -144,6 +145,19 @@ function RegisterCard({ r, here, onChoose, onDetail, onChanged }: { r: Register;
           </div>
         </>
       ) : r.active && r.canOperate ? (
+        <>
+        {r.lastClosed && (
+          <p className="text-sm font-semibold text-ink-soft">
+            Último turno: {r.lastClosed.responsibleName} · cerró {r.lastClosed.closedByName && r.lastClosed.closedByName !== r.lastClosed.responsibleName ? `${r.lastClosed.closedByName} ` : ''}
+            el {formatDate(r.lastClosed.closedAt)} a las {formatTime(r.lastClosed.closedAt)}
+            {r.lastClosed.keptCash != null && (
+              <>
+                {' '}· dejó <span className="num font-extrabold text-ink">{formatPrice(r.lastClosed.keptCash)}</span>
+                {Math.abs(r.lastClosed.keptCash - (r.openingFund ?? 0)) >= 0.005 && <span className="text-sol-ink"> (distinto del fondo fijo {formatPrice(r.openingFund ?? 0)}: avísale al dueño)</span>}
+              </>
+            )}
+          </p>
+        )}
         <form onSubmit={(e) => (e.preventDefault(), void open())} className="flex items-end gap-2">
           <Field label="Fondo inicial" htmlFor={`fund-${r.id}`} className="flex-1" hint={canManage ? undefined : 'Lo fija el dueño'}>
             <Input
@@ -160,6 +174,7 @@ function RegisterCard({ r, here, onChoose, onDetail, onChanged }: { r: Register;
             {busy ? <Loader2 className="size-4 animate-spin" /> : <Unlock className="size-4" aria-hidden />} Abrir
           </Button>
         </form>
+        </>
       ) : (
         <p className="text-sm font-semibold text-ink-soft">{r.active ? 'No estás habilitado para esta caja.' : 'No se usa. Actívala en Administrar cajas.'}</p>
       )}
@@ -234,6 +249,9 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
 
   const close = async () => {
     if (!sessionId || !register?.session || !validClose || closing.current) return
+    // Ventas guardadas sin conexión en este equipo para esta caja: primero tienen que llegar a la base.
+    const waiting = useOfflineSales.getState().queue.filter((x) => x.input.registerId === register.id).length
+    if (waiting) return void toast({ tone: 'error', text: `Hay ${waiting} venta${waiting === 1 ? '' : 's'} sin conexión de esta caja todavía sin enviar: espera a que vuelva internet antes de cerrar.` })
     // Quien ve el esperado (el dueño) recibe el aviso de la nota antes; quien cuenta a ciegas, lo recibe de la base.
     const exp = detail?.expectedCash
     if (exp != null) {
@@ -362,13 +380,13 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
                   {detail.sales.map((s) => (
                     <li key={s.id} className="flex justify-between gap-3 py-2">
                       <span className="min-w-0">
-                        <span className="font-extrabold">{s.label}</span>
+                        <span className="font-extrabold">{s.voidedHere ? `Anulación de ${s.label}` : s.label}</span>
                         <span className="block text-xs font-semibold text-ink-soft">
-                          {formatTime(s.at)} · {paymentLabel(s.paymentMethod)} · {s.userName}
-                          {s.status !== 'completada' && ` · ${s.status}`}
+                          {formatTime(s.voidedHere && s.voidedAt ? s.voidedAt : s.at)} · {paymentLabel(s.paymentMethod)} · {s.userName}
+                          {s.voidedHere ? ' · cobrada en otro turno: la devolución sale de esta caja' : s.status !== 'completada' && ` · ${s.status}`}
                         </span>
                       </span>
-                      <span className={clsx('num font-black', s.total < 0 && 'text-peligro')}>{formatPrice(s.total)}</span>
+                      <span className={clsx('num font-black', (s.total < 0 || s.voidedHere) && 'text-peligro')}>{formatPrice(s.voidedHere ? -s.total : s.total)}</span>
                     </li>
                   ))}
                 </ul>

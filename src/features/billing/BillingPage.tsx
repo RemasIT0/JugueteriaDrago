@@ -17,6 +17,7 @@ import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
 import type { Sale } from '@/types'
 import { paymentLabel, printInvoice } from './invoiceHtml'
+import { RegisterPicker, useDeviceRegister } from '@/features/cash/RegisterPicker'
 
 type Filter = 'todas' | 'A' | 'B' | 'X' | 'notas' | 'anuladas' | 'prueba'
 
@@ -180,6 +181,8 @@ function SaleDrawer({ sale, onClose }: { sale: Sale | null; onClose: () => void 
   const sales = useSales((s) => s.sales)
   const credits = sale ? sales.filter((x) => x.creditFor === sale.id) : []
   const [voiding, setVoiding] = useState(false)
+  // Con varias cajas, la plata de una anulación sale de la caja abierta de este equipo.
+  const device = useDeviceRegister()
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -192,7 +195,7 @@ function SaleDrawer({ sale, onClose }: { sale: Sale | null; onClose: () => void 
     if (!sale || !reason.trim()) return
     setBusy(true)
     try {
-      await voidSale(sale.id, reason)
+      await voidSale(sale.id, reason, device.register?.id ?? null)
       toast({ tone: 'ok', text: `${invoiceLabel(sale)} anulada. El stock volvió al inventario.` })
       setVoiding(false)
     } catch (e) {
@@ -289,6 +292,7 @@ function SaleDrawer({ sale, onClose }: { sale: Sale | null; onClose: () => void 
                     onSubmit={(e) => (e.preventDefault(), void doVoid())}
                     className="flex flex-col gap-3"
                   >
+                    {!sale.test && <RegisterPicker />}
                     <Field label="Motivo de la anulación" htmlFor="void-reason">
                       <Input id="void-reason" autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ej.: el cliente devolvió el producto" />
                     </Field>
@@ -326,7 +330,7 @@ function Row({ k, v }: { k: string; v: string }) {
   )
 }
 
-function BusinessDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function BusinessDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { settings, updateSettings } = useInventory()
   const [b, setB] = useState(settings?.business ?? { name: '', cuit: '', address: '', ivaCondition: 'Responsable Inscripto' })
   const [busy, setBusy] = useState(false)

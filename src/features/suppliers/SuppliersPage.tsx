@@ -49,7 +49,7 @@ export default function SuppliersPage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Proveedores</h1>
-          <p className="mt-1 text-sm font-semibold text-ink-soft">Qué le compramos a cada uno y qué juguetes llegaron dañados, para pedir el reembolso o el cambio.</p>
+          <p className="mt-1 text-sm font-semibold text-ink-soft">Qué le compramos a cada uno (por sus entregas), lo que falta recibir y lo que llegó dañado, para pedir el reembolso o el cambio.</p>
         </div>
         {canManage && editing !== 'new' && (
           <Button variant="accent" size="lg" onClick={() => setEditing('new')}>
@@ -107,7 +107,7 @@ export default function SuppliersPage() {
                     ))}
                   </dl>
                   <Button variant="secondary" onClick={() => setDetail(s.id)}>
-                    Compras y dañados
+                    Compras y reclamos
                     {pendingOf(s.id) > 0 && (
                       <span className="num ml-1 flex items-center gap-1 rounded-full bg-sol-wash px-2 py-0.5 text-xs font-black text-sol-ink">
                         <PackageX className="size-3.5" aria-hidden /> {pendingOf(s.id)} pendiente{pendingOf(s.id) === 1 ? '' : 's'}

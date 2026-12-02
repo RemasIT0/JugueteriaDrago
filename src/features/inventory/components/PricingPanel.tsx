@@ -17,7 +17,7 @@ export function PricingPanel({ product }: { product: ProductRow }) {
   const { categories, settings, seasons, discounts, update } = useInventory()
   const canCost = useCan('costos.ver')
   const canEdit = useCan('precios.editar')
-  const canTag = useCan('productos.crear')
+  const canTag = useCan('productos.editar')
   const [editing, setEditing] = useState(false)
   const [price, setPrice] = useState(String(product.price))
   const [cost, setCost] = useState(product.cost === null ? '' : String(product.cost))

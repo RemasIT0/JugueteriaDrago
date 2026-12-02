@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { LuArrowLeft as ArrowLeft, LuArrowRight as ArrowRight, LuBell as Bell, LuExternalLink as ExternalLink, LuSparkles as Sparkles, LuX as X } from 'react-icons/lu'
+import { LuArrowLeft as ArrowLeft, LuArrowRight as ArrowRight, LuBell as Bell, LuSparkles as Sparkles, LuX as X } from 'react-icons/lu'
 import { SiDragonframe } from 'react-icons/si'
 import type { IconType } from 'react-icons'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -7,7 +7,6 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
 import { navFor } from '@/components/layout/nav'
-import { hasStore } from '@/lib/print'
 import { BOARD } from '@/lib/colors'
 import { ROLE_LABEL } from '@/lib/permissions'
 import { useAuth } from '@/stores/auth'
@@ -38,23 +37,23 @@ export const SECTION_HELP: Record<string, { body: string; how?: string[] }> = {
     how: ['Busca por nombre o código.', 'Filtra por categoría o por stock bajo.', 'Toca un juguete para editarlo, cambiar su foto o ver sus movimientos.'],
   },
   '/vender': {
-    body: 'La venta en el mostrador, cuando el cliente está en el local. Desde acá también se hacen los cambios y devoluciones, con «Cambio o devolución», los pedidos online que vienen a retirar, en la pestaña «Pedidos», y el cierre de caja, en la pestaña «Cierre de caja».',
-    how: ['Escanea el código de barras o busca el juguete.', 'Elige cómo paga y el comprobante: A (con CUIT), B (consumidor final) o X.', 'Toca «Cobrar» e imprime el comprobante si el cliente lo pide.', 'Al terminar el turno, pasa a la pestaña «Cierre de caja», cuenta el efectivo y cierra.'],
+    body: 'El mostrador: vender, entregar los pedidos online (pestaña «Pedidos») y la caja (pestaña «Caja»). Los cambios y devoluciones se hacen desde «Cambio o devolución».',
+    how: ['Escanea el código de barras o busca el juguete.', 'Elige cómo paga y el comprobante: A (con CUIT), B (consumidor final) o X.', 'Toca «Cobrar» e imprime el comprobante si el cliente lo pide.', 'Al terminar el turno, pasa a la pestaña «Caja», cuenta el efectivo y cierra.'],
   },
   '/pedidos': {
     body: 'Las reservas que los clientes hacen en la tienda online llegan acá al instante. El número rojo del menú te dice cuántas faltan retirar.',
     how: ['Cuando el cliente viene, busca su código (R-0001), su nombre o su DNI.', 'Toca «Retiró y pagó»: se cobra, se emite el comprobante y la reserva pasa a venta.', 'Si no vino o cambió de idea, toca «No vino / cancelar»: el stock vuelve solo.'],
   },
   '/carga': {
-    body: 'Donde se carga la mercadería que llega. En «Reponer stock» escaneas el juguete y sumas las unidades; si alguno llegó dañado, lo marcas y queda el reclamo al proveedor. En «Producto nuevo» das de alta lo que todavía no está.',
+    body: 'Donde se recibe la mercadería. En «Recibir mercadería» eliges el proveedor y el remito, escaneas lo que llegó y anotas lo dañado o lo que faltó; al confirmar, lo bueno entra al stock y lo dañado queda como reclamo. En «Producto nuevo» das de alta lo que todavía no está.',
     how: ['Escanea con el lector o con la cámara del celular.', 'Si el código ya existe, se suma stock; si es nuevo, completas nombre y precio.', 'También puedes importar desde Excel o pegar una lista. Atajo: Alt + N.'],
   },
   '/temporadas': {
     body: 'Las fechas fuertes del año (Navidad, Reyes, Día de las Infancias). El sistema te avisa con tiempo para que repongas lo que más se vende.',
   },
   '/caja': {
-    body: 'El cierre de tu turno: cuentas el efectivo y el sistema te muestra cuánto debería haber, separado por medio de pago.',
-    how: ['Cuenta los billetes de la caja.', 'Escribe lo que contaste.', 'Si hay diferencia, se ve antes de cerrar.'],
+    body: 'Tu caja: abrirla con el fondo, anotar ingresos y egresos de efectivo y cerrarla contando lo que hay. Al cerrar ves si sobra o falta.',
+    how: ['Abre la caja (el fondo lo fija el dueño).', 'Anota cada ingreso o egreso con su motivo.', 'Al terminar, cuenta billetes y monedas, escribe lo que contaste y confirma.'],
   },
   '/reportes': {
     body: 'Ventas, ganancias, descuentos y productos más vendidos por período, para decidir qué comprar y qué promocionar.',
@@ -63,7 +62,10 @@ export const SECTION_HELP: Record<string, { body: string; how?: string[] }> = {
     body: 'Todos los comprobantes emitidos: puedes buscarlos y reimprimirlos. Acá también cargas el nombre, CUIT y domicilio que salen en la factura.',
   },
   '/descuentos': {
-    body: 'Promociones por producto o categoría, y cupones que el cliente escribe en la tienda online.',
+    body: 'Promociones por producto, categoría o temporada, y cupones. Cada una muestra si está vigente y cuánto queda el precio final.',
+  },
+  '/configuracion': {
+    body: 'Todo lo que se configura una vez: datos del emisor de comprobantes, tarjetas y cuotas, cajas, días de reserva y copias de seguridad.',
   },
   '/categorias': {
     body: 'Los tipos de juguete (peluches, juegos de mesa…). Se usan en los filtros, en los reportes y en la tienda.',
@@ -79,15 +81,27 @@ export const SECTION_HELP: Record<string, { body: string; how?: string[] }> = {
   },
 }
 
+/**
+ * Recorrido corto por rol: solo las pantallas de su trabajo diario (lo demás queda en Ayuda).
+ * Dueño y Admin ven lo central; el detalle de cada sección está en «Ayuda».
+ */
+const TOUR: Record<string, string[]> = {
+  vendedor: ['/vender', '/'],
+  repositor: ['/carga', '/', '/proveedores'],
+  dueno: ['/inicio', '/vender', '/', '/carga', '/reportes', '/configuracion'],
+  admin: ['/inicio', '/vender', '/', '/carga', '/reportes', '/configuracion'],
+}
+
 function useSteps(): Step[] {
   const user = useAuth((s) => s.user)
   return useMemo(() => {
-    const items = navFor(user?.role)
+    const menu = navFor(user?.role)
+    const items = (TOUR[user?.role ?? ''] ?? []).map((to) => menu.find((n) => n.to === to)).filter((n): n is NonNullable<typeof n> => !!n)
     const steps: Step[] = [
       {
-        title: `¡Hola${user ? `, ${user.name.split(' ')[0]}` : ''}! Te mostramos DragoToY`,
-        body: `Un recorrido corto por cada sección${user ? ` que puedes usar como ${ROLE_LABEL[user.role].toLowerCase()}` : ''}. Te llevamos a cada pantalla para que la veas mientras te contamos para qué sirve.`,
-        how: ['Usa «Siguiente» o la flecha → del teclado.', 'Puedes salir cuando quieras con la X o la tecla Esc.', 'La guía queda en el menú, en «Guía de uso».'],
+        title: `¡Hola${user ? `, ${user.name.split(' ')[0]}` : ''}! Esto es lo que vas a usar`,
+        body: `Un recorrido de ${items.length + 2} pasos por tu trabajo${user ? ` como ${ROLE_LABEL[user.role].toLowerCase()}` : ''}. Te llevamos a cada pantalla mientras te contamos para qué sirve.`,
+        how: ['Usa «Siguiente» o la flecha → del teclado.', 'Puedes salir cuando quieras con la X o la tecla Esc.'],
         icon: Sparkles,
         color: 'sol',
       },
@@ -103,27 +117,14 @@ function useSteps(): Step[] {
       {
         target: 'alerts',
         title: 'Avisos',
-        body: 'La campana junta lo que necesita tu atención: stock bajo, temporadas que se acercan y pedidos vencidos. Un número indica cuántos avisos nuevos hay.',
+        body: 'La campana junta lo que necesita tu atención: stock bajo, temporadas que se acercan y pedidos vencidos.',
         icon: Bell,
         color: 'coral',
-      },
-      ...(hasStore ? [{
-        target: 'store-link',
-        title: 'La tienda online',
-        body: 'Abre en otra pestaña la tienda que ven tus clientes. Ahí eligen juguetes, reservan sin pagar y retiran en el local con su código.',
-        icon: ExternalLink,
-        color: 'cielo' as BoardColor,
-      }] : []),
-      {
-        target: 'account',
-        title: 'Tu cuenta',
-        body: 'Desde acá cambias tu contraseña, pasas a modo oscuro y sales del sistema. En el celular también están las secciones que no entran en la barra de abajo.',
-        color: 'lila',
       },
       {
         target: 'guide-button',
         title: '¡Listo para empezar!',
-        body: 'Si alguna vez te olvidas de algo, vuelve a abrir esta guía desde «Guía de uso».',
+        body: 'Si te olvidas de algo, en «Ayuda» está este recorrido, la presentación del sistema y cómo se usa cada sección.',
         icon: Sparkles,
         color: 'hoja',
       },

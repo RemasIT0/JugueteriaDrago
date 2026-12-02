@@ -9,7 +9,7 @@
 import { createStore, get, set } from 'idb-keyval'
 import { defaultSeasons, defaultSettings } from '@/lib/defaults'
 import { cloud, rpc, sb } from './supabase'
-import type { AuditEntry, Category, Discount, PriceChange, Product, Sale, Season, Settings, StockMovement, Supplier, User, CashClosing, CashMovement, SupplierClaim } from '@/types'
+import type { AuditEntry, Category, Discount, PriceChange, Product, Sale, Season, Settings, StockMovement, Supplier, User, CashClosing, CashMovement, CashMethodTotal, SupplierClaim, Reception } from '@/types'
 
 export interface Tables {
   products: Product[]
@@ -33,6 +33,8 @@ export interface Tables {
   cashMovements: (CashMovement & { id: string; sessionId: string; userId: string | null })[]
   /** Reclamos a proveedores por mercadería dañada. */
   supplierClaims: SupplierClaim[]
+  /** Recepciones de mercadería (con sus renglones). */
+  receptions: (Reception & { requestId?: string | null })[]
 }
 
 /** Sesión de caja tal como se guarda (sin los totales, que se calculan). */
@@ -46,6 +48,8 @@ export interface LocalSession {
   closedAt: string | null
   closedById: string | null
   closedByName: string | null
+  /** Desglose guardado al cerrar: el historial no cambia con anulaciones posteriores. */
+  byMethod?: CashMethodTotal[] | null
   expectedCash: number | null
   countedCash: number | null
   difference: number | null
@@ -60,7 +64,7 @@ const store = createStore('dragotoy', 'tablas')
 let cache: Tables | null = null
 let loading: Promise<Tables> | null = null
 
-const EMPTY: Tables = { products: [], categories: [], suppliers: [], movements: [], users: [], audit: [], sales: [], discounts: [], seasons: [], settings: [], closings: [], priceChanges: [], registers: [], registerSessions: [], cashMovements: [], supplierClaims: [] }
+const EMPTY: Tables = { products: [], categories: [], suppliers: [], movements: [], users: [], audit: [], sales: [], discounts: [], seasons: [], settings: [], closings: [], priceChanges: [], registers: [], registerSessions: [], cashMovements: [], supplierClaims: [], receptions: [] }
 
 export function loadDb(): Promise<Tables> {
   if (cache) return Promise.resolve(cache)

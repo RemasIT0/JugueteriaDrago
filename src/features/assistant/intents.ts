@@ -319,9 +319,9 @@ export const INTENTS: Intent[] = [
     perm: 'caja.cerrar',
     roles: ['vendedor'],
     answer: () => ({
-      text: 'Al terminar tu turno, en la pestaña «Cierre de caja» de Vender:',
+      text: 'Al terminar tu turno, en la pestaña «Caja» de Mostrador:',
       steps: ['Cuenta los billetes y monedas del cajón.', 'Escribe lo que contaste y cuánto queda de fondo.', 'Si la diferencia es grande, explica el motivo en la nota y confirma el cierre.'],
-      link: { to: '/caja', label: 'Ir a Cierre de caja' },
+      link: { to: '/caja', label: 'Ir a Caja' },
     }),
   },
   // ── Repositor: la mercadería ───────────────────────────────────────────────────
@@ -332,8 +332,8 @@ export const INTENTS: Intent[] = [
     perm: 'productos.reponer',
     roles: ['repositor'],
     answer: () => ({
-      text: 'En Cargar stock, pestaña «Reponer stock»:',
-      steps: ['Escanea el código o escribe el nombre del juguete.', 'Escribe cuántas unidades llegaron (o usa +6, +12) y toca Enter.', 'Si el código no existe, toca «Cargar como producto nuevo» y completa nombre, categoría y precio.'],
+      text: 'En Cargar stock, pestaña «Recibir mercadería»:',
+      steps: ['Elige el proveedor y, si hay, el número de remito.', 'Escanea cada juguete (escanear de nuevo suma una unidad) y ajusta cuántos llegaron bien, dañados o faltaron.', 'Confirma la recepción. Si un código no existe, toca «Cargar como producto nuevo».'],
       link: { to: '/carga', label: 'Ir a Cargar stock' },
     }),
   },
@@ -345,7 +345,7 @@ export const INTENTS: Intent[] = [
     roles: ['repositor'],
     answer: () => ({
       text: 'Se anota al reponer, así queda el reclamo al proveedor:',
-      steps: ['En «Reponer stock», elige el juguete y escribe cuántos llegaron en total.', 'Marca «¿Llegó alguno dañado?», pon cuántos y qué daño tienen.', 'Elige el proveedor y si pedimos cambio o reembolso. Se suman solo los buenos; los dañados quedan en Proveedores.'],
+      steps: ['En «Recibir mercadería», elige el proveedor y escanea el juguete.', 'En su renglón anota cuántos llegaron bien, cuántos dañados (con el daño) y cuántos faltaron.', 'Confirma la recepción: lo bueno entra al stock y lo dañado queda como reclamo en Proveedores.'],
       link: { to: '/carga', label: 'Ir a Cargar stock' },
     }),
   },

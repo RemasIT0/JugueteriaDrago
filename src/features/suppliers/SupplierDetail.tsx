@@ -1,4 +1,4 @@
-import { LuLoaderCircle as Loader2, LuPackageX as PackageX } from 'react-icons/lu'
+import { LuClipboardList as ClipboardList, LuLoaderCircle as Loader2, LuPackageX as PackageX } from 'react-icons/lu'
 import { useCallback, useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
@@ -9,9 +9,12 @@ import { toast } from '@/components/ui/Toaster'
 import { askText } from '@/lib/ask'
 import { formatDate, formatPrice } from '@/lib/format'
 import { supplierClaimsApi } from '@/services/suppliers'
+import { receptionLabel, receptionsApi } from '@/services/receptions'
+import { openPrintable } from '@/lib/print'
 import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
-import type { Supplier, SupplierClaim, SupplierPurchase } from '@/types'
+import { DamagePicker, damageOk, damageText, emptyDamage } from './DamagePicker'
+import type { PendingReception, Reception, Supplier, SupplierClaim, SupplierPurchase } from '@/types'
 
 const STATUS: Record<SupplierClaim['status'], { label: string; tone: string }> = {
   pendiente: { label: 'Pendiente', tone: 'bg-sol-wash text-sol-ink' },
@@ -25,15 +28,20 @@ export function SupplierDetail({ supplier, onClose, onChanged }: { supplier: Sup
   const canReport = useCan('productos.reponer')
   const [rows, setRows] = useState<SupplierPurchase[] | null>(null)
   const [claims, setClaims] = useState<SupplierClaim[] | null>(null)
+  const [receptions, setReceptions] = useState<Reception[] | null>(null)
+  const [owed, setOwed] = useState<PendingReception[]>([])
   const [form, setForm] = useState(false)
+  const settings = useInventory((s) => s.settings)
   const id = supplier?.id ?? null
 
   const reload = useCallback(async () => {
     if (!id) return
     try {
-      const [p, c] = await Promise.all([supplierClaimsApi.purchases(id), supplierClaimsApi.list(id)])
+      const [p, c, rc, pe] = await Promise.all([supplierClaimsApi.purchases(id), supplierClaimsApi.list(id), receptionsApi.list(id), receptionsApi.pending(id)])
       setRows(p)
       setClaims(c)
+      setReceptions(rc)
+      setOwed(pe)
     } catch (e) {
       toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudo cargar el proveedor.' })
     }
@@ -42,6 +50,8 @@ export function SupplierDetail({ supplier, onClose, onChanged }: { supplier: Sup
   useEffect(() => {
     setRows(null)
     setClaims(null)
+    setReceptions(null)
+    setOwed([])
     setForm(false)
     void reload()
   }, [reload])
@@ -65,6 +75,43 @@ export function SupplierDetail({ supplier, onClose, onChanged }: { supplier: Sup
     } catch (e) {
       toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudo actualizar el reclamo.' })
     }
+  }
+
+  /** Faltante que ya no va a llegar: queda registrado como perdido (solo el dueño). */
+  const cancelOwed = async (o: PendingReception) => {
+    const note = await askText({
+      title: `¿Dar por perdidos ${o.qty}× ${o.productName}?`,
+      message: `Faltante de ${receptionLabel(o.receptionNumber)}. Deja de figurar como pendiente de recepción.`,
+      label: 'Por qué ya no llega',
+      placeholder: 'Ej.: el proveedor no lo tiene más',
+      confirmLabel: 'Dar por perdido',
+      maxLength: 200,
+    })
+    if (!note) return
+    try {
+      await receptionsApi.cancelPending(o.itemId, note)
+      toast({ tone: 'ok', text: 'Faltante dado por perdido' })
+      await reload()
+    } catch (e) {
+      toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudo actualizar el faltante.' })
+    }
+  }
+
+  /** Lista de compra: lo que está en o bajo su mínimo, descontando lo que ya está pedido y no llegó. */
+  const toBuy = (rows ?? [])
+    .map((p) => ({ p, qty: Math.max(0, Math.max(p.minStock * 2, p.minStock + 1) - p.stock - p.pending) }))
+    .filter(({ p, qty }) => p.minStock > 0 && p.stock <= p.minStock && qty > 0)
+  const printList = () => {
+    if (!supplier) return
+    const esc = (t: string) => t.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!)
+    const body = toBuy.map(({ p, qty }) => `<tr><td>${esc(p.sku)}</td><td>${esc(p.name)}</td><td class="r">${p.stock}</td><td class="r">${p.minStock}</td><td class="r">${p.pending || ''}</td><td class="r b">${qty}</td></tr>`).join('')
+    const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Lista de compra · ${esc(supplier.name)}</title>
+<style>body{font-family:system-ui,sans-serif;color:#24303A;margin:28px;font-size:13px}h1{font-size:18px;margin:0}small{color:#5A666F}
+table{width:100%;border-collapse:collapse;margin-top:14px}th,td{padding:6px;border-bottom:1px solid #E9E3D6;text-align:left}.r{text-align:right}.b{font-weight:900}</style></head><body>
+<h1>${esc(settings?.business.name || 'DragoToY')} · Lista de compra</h1><small>${esc(supplier.name)} · ${new Date().toLocaleDateString('es-AR')} · sugerido: llegar al doble del mínimo, sin contar lo que ya está pedido y no llegó</small>
+<table><thead><tr><th>Código</th><th>Producto</th><th class="r">Hay</th><th class="r">Mínimo</th><th class="r">Pedido sin llegar</th><th class="r">Pedir</th></tr></thead><tbody>${body}</tbody></table>
+<script>window.onload=()=>setTimeout(()=>window.print(),200)</script></body></html>`
+    if (!openPrintable(html, 'width=720,height=820')) toast({ tone: 'error', text: 'El navegador bloqueó la ventana de impresión. Permite ventanas emergentes.' })
   }
 
   const pending = claims?.filter((c) => c.status === 'pendiente') ?? []
@@ -147,24 +194,61 @@ export function SupplierDetail({ supplier, onClose, onChanged }: { supplier: Sup
           )}
         </section>
 
+        {owed.length > 0 && (
+          <section className="flex flex-col gap-2" aria-labelledby="sd-owed">
+            <h3 id="sd-owed" className="font-black">
+              Pendiente de recepción
+            </h3>
+            <ul className="divide-y divide-line text-sm">
+              {owed.map((o) => (
+                <li key={o.itemId} className="flex items-center justify-between gap-3 py-2">
+                  <span className="min-w-0">
+                    <span className="font-extrabold">
+                      {o.qty}× {o.productName}
+                    </span>
+                    <span className="block text-xs font-semibold text-ink-soft">
+                      Faltó en {receptionLabel(o.receptionNumber)} del {formatDate(o.at)}
+                      {o.reference && ` · remito ${o.reference}`}
+                    </span>
+                  </span>
+                  {canResolve && (
+                    <Button size="sm" variant="ghost" onClick={() => void cancelOwed(o)}>
+                      Ya no llega
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs font-semibold text-ink-soft">Cuando lleguen, recíbelos en Cargar stock y marca «lo que llega ahora los completa».</p>
+          </section>
+        )}
+
         <section className="flex flex-col gap-2" aria-labelledby="sd-buy">
-          <h3 id="sd-buy" className="font-black">
-            Lo que le compramos
-          </h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 id="sd-buy" className="font-black">
+              Compras por producto
+            </h3>
+            {toBuy.length > 0 && (
+              <Button size="sm" variant="secondary" onClick={printList}>
+                <ClipboardList className="size-4" aria-hidden /> Lista de compra ({toBuy.length})
+              </Button>
+            )}
+          </div>
           {!rows ? (
             <Shimmer className="h-32 rounded-2xl" />
           ) : rows.length === 0 ? (
-            <p className="text-sm font-semibold text-ink-soft">Todavía no hay productos de este proveedor. Elígelo arriba en Cargar productos y quedan asociados.</p>
+            <p className="text-sm font-semibold text-ink-soft">Todavía no hay productos ni recepciones de este proveedor. Al recibir una entrega en Cargar stock quedan registrados acá.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs font-extrabold text-ink-soft">
                     <th className="pb-2">Producto</th>
-                    <th className="pb-2 text-right">Recibidos</th>
-                    <th className="pb-2 text-right">Vendidos</th>
-                    <th className="pb-2 text-right">En stock</th>
+                    <th className="pb-2 text-right" title="Unidades que llegaron bien en sus entregas (más el alta inicial)">Recibidos</th>
+                    <th className="pb-2 text-right">Faltan</th>
                     <th className="pb-2 text-right">Dañados</th>
+                    <th className="pb-2 text-right">Vendidos</th>
+                    <th className="pb-2 text-right">Stock</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
@@ -173,19 +257,53 @@ export function SupplierDetail({ supplier, onClose, onChanged }: { supplier: Sup
                       <td className="py-2">
                         <span className="font-extrabold">{p.name}</span>
                         <span className="block text-xs font-semibold text-ink-soft">
-                          {p.lastIn ? `Última entrada ${formatDate(p.lastIn)}` : 'Sin entradas'}
+                          {p.lastIn ? `Última entrega ${formatDate(p.lastIn)}` : 'Sin entregas registradas'}
+                          {p.initial > 0 && ` · alta con ${p.initial}`}
                           {p.cost !== null && ` · costo ${formatPrice(p.cost)}`}
                         </span>
                       </td>
-                      <td className="num py-2 text-right font-bold">{p.received}</td>
-                      <td className="num py-2 text-right">{p.sold}</td>
-                      <td className="num py-2 text-right">{p.stock}</td>
+                      <td className="num py-2 text-right font-bold">{p.received + p.initial}</td>
+                      <td className={clsx('num py-2 text-right', p.pending > 0 ? 'font-black text-sol-ink' : 'text-ink-soft')}>{p.pending || '—'}</td>
                       <td className={clsx('num py-2 text-right font-black', p.damaged > 0 ? 'text-peligro' : 'text-ink-soft')}>{p.damaged || '—'}</td>
+                      <td className="num py-2 text-right">{p.sold}</td>
+                      <td className={clsx('num py-2 text-right', p.minStock > 0 && p.stock <= p.minStock && 'font-black text-peligro')}>{p.stock}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+          )}
+        </section>
+
+        <section className="flex flex-col gap-2" aria-labelledby="sd-rec">
+          <h3 id="sd-rec" className="font-black">
+            Recepciones
+          </h3>
+          {!receptions ? (
+            <Shimmer className="h-16 rounded-2xl" />
+          ) : receptions.length === 0 ? (
+            <p className="text-sm font-semibold text-ink-soft">Todavía no se recibió ninguna entrega de este proveedor.</p>
+          ) : (
+            <ul className="divide-y divide-line text-sm">
+              {receptions.map((r) => (
+                <li key={r.id} className="py-2">
+                  <p className="flex justify-between gap-3 font-extrabold">
+                    <span>
+                      {receptionLabel(r.number)}
+                      {r.reference && ` · remito ${r.reference}`}
+                    </span>
+                    <span className="num text-xs font-bold text-ink-soft">{formatDate(r.at)}</span>
+                  </p>
+                  <p className="text-xs font-semibold text-ink-soft">
+                    {r.items.map((i) => `${i.productName}: ${i.ok} bien${i.damaged ? `, ${i.damaged} dañados` : ''}${i.pending ? `, faltaron ${i.pending}` : ''}`).join(' · ')}
+                  </p>
+                  <p className="text-xs font-semibold text-ink-soft">
+                    Recibió {r.userName}
+                    {r.note && ` · ${r.note}`}
+                  </p>
+                </li>
+              ))}
+            </ul>
           )}
         </section>
       </div>
@@ -197,7 +315,7 @@ function ClaimForm({ supplier, products, onCancel, onSaved }: { supplier: Suppli
   const [productId, setProductId] = useState(products[0]?.productId ?? '')
   const [qty, setQty] = useState('1')
   const [request, setRequest] = useState<SupplierClaim['request']>('cambio')
-  const [note, setNote] = useState('')
+  const [damage, setDamage] = useState(emptyDamage)
   const [discount, setDiscount] = useState(true)
   const [busy, setBusy] = useState(false)
   const product = products.find((p) => p.productId === productId)
@@ -206,10 +324,10 @@ function ClaimForm({ supplier, products, onCancel, onSaved }: { supplier: Suppli
   const stockOk = !discount || !product || n <= product.stock
 
   const submit = async () => {
-    if (!qtyOk || !stockOk || !productId) return
+    if (!qtyOk || !stockOk || !productId || !damageOk(damage)) return
     setBusy(true)
     try {
-      await supplierClaimsApi.create({ supplierId: supplier.id, productId, qty: n, request, note, discountStock: discount })
+      await supplierClaimsApi.create({ supplierId: supplier.id, productId, qty: n, request, note: damageText(damage), discountStock: discount })
       if (discount) void useInventory.getState().refreshProducts()
       toast({ tone: 'ok', text: `Registrados ${n} dañados de ${product?.name}` })
       await onSaved()
@@ -253,8 +371,8 @@ function ClaimForm({ supplier, products, onCancel, onSaved }: { supplier: Suppli
           </div>
         </div>
       </div>
-      <Field label="Qué tiene (opcional)" htmlFor="cl-note">
-        <Input id="cl-note" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej.: caja aplastada, le falta una pieza" />
+      <Field label="Qué daño tiene" htmlFor="cl-note">
+        <DamagePicker id="cl-note" value={damage} onChange={setDamage} />
       </Field>
       <label className="flex items-start gap-2 text-sm font-semibold">
         <input type="checkbox" checked={discount} onChange={(e) => setDiscount(e.target.checked)} className="mt-0.5 size-4" />
@@ -267,7 +385,7 @@ function ClaimForm({ supplier, products, onCancel, onSaved }: { supplier: Suppli
         <Button type="button" variant="secondary" onClick={onCancel}>
           Cancelar
         </Button>
-        <Button type="submit" variant="primary" className="flex-1" disabled={busy || !qtyOk || !stockOk}>
+        <Button type="submit" variant="primary" className="flex-1" disabled={busy || !qtyOk || !stockOk || !damageOk(damage)}>
           {busy && <Loader2 className="size-4 animate-spin" />} Registrar dañados
         </Button>
       </div>

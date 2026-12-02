@@ -22,8 +22,9 @@ import { cloud } from '@/services/supabase'
 import type { BoardColor } from '@/types'
 
 /** La presentación se muestra cada vez que se abre el sistema; desde el ingreso se puede volver a ella. */
+/** La presentación no se abre sola: el ingreso va primero. Se abre desde el ingreso o desde Ayuda. */
 export const useWelcome = create<{ open: boolean; show: () => void; close: () => void }>((set) => ({
-  open: true,
+  open: false,
   show: () => (set({ open: true }), window.scrollTo(0, 0)),
   close: () => (set({ open: false }), window.scrollTo(0, 0)),
 }))
@@ -115,7 +116,7 @@ const TOUR: Stop[] = [
   {
     to: '/caja',
     color: 'lila',
-    label: 'Cierre de caja',
+    label: 'Caja',
     lead: 'Al terminar el turno cuentas el efectivo y el sistema te dice cuánto debería haber.',
     shot: 'caja',
     spots: [
@@ -158,7 +159,7 @@ const FAQ = [
 ]
 
 /** Presentación del sistema: qué es y cómo se usa, antes de ingresar. */
-export default function WelcomePage({ setup }: { setup: boolean }) {
+export default function WelcomePage({ setup, inApp = false }: { setup: boolean; inApp?: boolean }) {
   const close = useWelcome((s) => s.close)
   const [stop, setStop] = useState(0)
 
@@ -171,7 +172,7 @@ export default function WelcomePage({ setup }: { setup: boolean }) {
       )}
     >
       {setup ? <Settings className="size-5" strokeWidth={2.5} aria-hidden /> : <LogIn className="size-5" strokeWidth={2.5} aria-hidden />}
-      {setup ? 'Configurar la tienda' : 'Ingresar al sistema'}
+      {inApp ? 'Volver al sistema' : setup ? 'Configurar la tienda' : 'Ingresar al sistema'}
     </button>
   )
 

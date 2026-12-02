@@ -10,6 +10,7 @@ import { toast } from '@/components/ui/Toaster'
 import { BOARD, BOARD_COLORS } from '@/lib/colors'
 import { describeRule, MONTHS, ORDINAL, WEEKDAYS } from '@/lib/defaults'
 import { planSeasons } from '@/lib/forecast'
+import { receptionsApi } from '@/services/receptions'
 import { uid } from '@/lib/format'
 import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
@@ -31,7 +32,15 @@ export default function SeasonsPage() {
     if (canSales) void loadSales()
   }, [canSales, loadSales])
 
-  const plans = useMemo(() => planSeasons(seasons, products, sales), [seasons, products, sales])
+  // Lo ya pedido que no llegó (faltantes de recepciones) se descuenta de lo que conviene pedir.
+  const [pending, setPending] = useState<Map<string, number>>(new Map())
+  useEffect(() => {
+    receptionsApi
+      .pending()
+      .then((list) => setPending(list.reduce((m, x) => m.set(x.productId, (m.get(x.productId) ?? 0) + x.qty), new Map<string, number>())))
+      .catch(() => setPending(new Map()))
+  }, [])
+  const plans = useMemo(() => planSeasons(seasons, products, sales, new Date(), pending), [seasons, products, sales, pending])
 
   const save = async (s: Season) => {
     try {
@@ -110,7 +119,7 @@ export default function SeasonsPage() {
               </div>
               {tagged === 0 ? (
                 <p className="border-t-2 border-line px-6 py-4 text-sm font-semibold text-ink-soft">
-                  Ningún producto está marcado para esta temporada. Márcalos en Cargar productos (sección Plantilla) o en el cajón del producto.
+                  Ningún producto está marcado para esta temporada. Márcalos al dar de alta el producto (Cargar stock → Producto nuevo) o en el cajón del producto.
                 </p>
               ) : plan.items.length === 0 ? (
                 <p className="flex items-center gap-2 border-t-2 border-line px-6 py-4 text-sm font-bold text-turquesa-ink">
@@ -118,14 +127,21 @@ export default function SeasonsPage() {
                 </p>
               ) : (
                 <div className="overflow-x-auto border-t-2 border-line">
-                  <table className="w-full min-w-[34rem] text-sm">
+                  {!plan.hasLastYear && (
+                    <p className="flex items-start gap-2 bg-sol-wash/60 px-6 py-2.5 text-xs font-bold text-sol-ink">
+                      <CalendarClock className="mt-0.5 size-4 shrink-0" aria-hidden />
+                      No hay ventas registradas de esta fecha el año pasado: la sugerencia se basa solo en el ritmo reciente y en el stock mínimo. Tómala como orientación.
+                    </p>
+                  )}
+                  <table className="w-full min-w-[40rem] text-sm">
                     <thead>
                       <tr className="text-left text-xs font-extrabold text-ink-soft">
                         <th className="px-6 py-2.5">Producto</th>
                         <th className="px-3 py-2.5 text-right">Stock</th>
+                        <th className="px-3 py-2.5 text-right" title="Pedido a un proveedor y todavía sin llegar">En camino</th>
                         <th className="px-3 py-2.5 text-right">Esperado</th>
                         <th className="px-3 py-2.5 text-right">Pedir</th>
-                        <th className="px-6 py-2.5">Según</th>
+                        <th className="px-6 py-2.5">Por qué</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line">
@@ -137,9 +153,13 @@ export default function SeasonsPage() {
                             </Link>
                           </td>
                           <td className="num px-3 py-2.5 text-right">{i.product.stock}</td>
+                          <td className="num px-3 py-2.5 text-right text-ink-soft">{i.pending || '—'}</td>
                           <td className="num px-3 py-2.5 text-right">{i.expected}</td>
                           <td className="num px-3 py-2.5 text-right font-black text-peligro">+{i.suggested}</td>
-                          <td className="px-6 py-2.5 text-xs font-semibold text-ink-soft">{i.basis}</td>
+                          <td className="px-6 py-2.5 text-xs font-semibold text-ink-soft">
+                            <span className="font-extrabold text-ink">Por {i.basis}.</span> Año pasado {i.lastYear} · ritmo actual {i.pace} · doble del mínimo {i.floor}
+                            {i.pending > 0 && ` · ya pedidos ${i.pending}`}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -153,7 +173,7 @@ export default function SeasonsPage() {
       )}
       <p className="flex items-start gap-2 text-xs font-semibold text-ink-soft">
         <CalendarClock className="mt-0.5 size-4 shrink-0" aria-hidden />
-        La cantidad sugerida usa lo vendido el mes previo a esa fecha el año pasado, el ritmo de ventas de los últimos 30 días, o el doble del stock mínimo: lo que sea mayor. Con más ventas registradas, la sugerencia mejora.
+        «Esperado» es el mayor de tres datos: lo vendido el mes previo a esa fecha el año pasado, el ritmo de ventas de los últimos 30 días llevado a los días que faltan, y el doble del stock mínimo. «Pedir» es lo esperado menos el stock y menos lo ya pedido que no llegó (faltantes de las recepciones). Con más ventas registradas, la sugerencia mejora.
       </p>
     </div>
   )

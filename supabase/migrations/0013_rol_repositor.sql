@@ -1,6 +1,6 @@
 -- 0013 · Rol Repositor y el vendedor deja de cambiar el stock
 --
---   repositor  carga la mercadería: repone stock, da de alta productos nuevos, crea categorías al cargar,
+--   repositor  carga la mercadería: repone stock, da de alta productos nuevos (no edita los existentes), crea categorías al cargar,
 --              registra lo que llegó dañado (reclamos de la 0012) y ve proveedores. No vende ni ve dinero.
 --   vendedor   vende, entrega pedidos, hace cambios y cierra su caja; ya NO repone ni da de alta productos.
 --
@@ -28,6 +28,7 @@ language sql immutable as $$
     when 'inventario.ver' then '{dueno,vendedor,repositor}'
     when 'productos.crear' then '{dueno,repositor}'
     when 'productos.reponer' then '{dueno,repositor}'
+    when 'productos.editar' then '{dueno}'
     when 'productos.fotos' then '{dueno,vendedor,repositor}'
     when 'stock.ajustar' then '{dueno}'
     when 'productos.eliminar' then '{dueno}'
@@ -46,6 +47,7 @@ language sql immutable as $$
     when 'ventas.crear' then '{dueno,vendedor}'
     when 'ventas.devolver' then '{dueno,vendedor}'
     when 'ventas.anular' then '{dueno}'
+    when 'devoluciones.excepcion' then '{dueno}'
     when 'pedidos.gestionar' then '{dueno,vendedor}'
     when 'caja.cerrar' then '{dueno,vendedor}'
     when 'caja.historial' then '{dueno}'
@@ -94,4 +96,83 @@ begin
   update profiles set role = p_role where id = p_id returning * into u;
   perform log_audit('Cambio de rol', '«' || u.username || '» → ' || role_label(p_role));
   return profile_json(u);
+end $$;
+
+-- 4) Editar un juguete que ya existe es del dueño (permiso propio): el repositor da de alta pero no edita.
+--    Mismas funciones que antes (0010 y 0003); solo cambia el permiso que exigen.
+create or replace function public.product_update(p_id text, p_patch jsonb, p_reason text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  b products;
+  r products;
+  v_stock int := (p_patch ->> 'stock')::int;
+  v_changes boolean;
+begin
+  select * into b from products where id = p_id for update;
+  if b.id is null then perform api_error(404, 'El producto ya no existe'); end if;
+  v_changes := p_patch ? 'stock' and v_stock is distinct from b.stock;
+  if v_changes then
+    perform req('stock.ajustar');
+    if coalesce(trim(p_reason), '') = '' then perform api_error(400, 'Indica el motivo del ajuste de stock'); end if;
+    if v_stock < 0 then perform api_error(400, 'El stock debe ser un número entero no negativo'); end if;
+  else
+    perform req('productos.editar');
+  end if;
+  -- Regla del negocio: los precios los cambia solo el dueño.
+  if p_patch ? 'price' and (p_patch ->> 'price')::numeric is distinct from b.price then
+    perform req('precios.editar');
+    if (p_patch ->> 'price')::numeric <= 0 then perform api_error(400, 'El precio de venta tiene que ser mayor a $0'); end if;
+  end if;
+  if p_patch ? 'sku' and exists (select 1 from products where sku = trim(p_patch ->> 'sku') and id <> p_id) then
+    perform api_error(409, 'Ya existe un producto con el código ' || trim(p_patch ->> 'sku'));
+  end if;
+  if p_patch ? 'categoryId' and not exists (select 1 from categories where id = p_patch ->> 'categoryId') then perform api_error(400, 'La categoría no existe'); end if;
+
+  update products set
+    sku = case when p_patch ? 'sku' then trim(p_patch ->> 'sku') else sku end,
+    name = case when p_patch ? 'name' then trim(p_patch ->> 'name') else name end,
+    category_id = coalesce(p_patch ->> 'categoryId', category_id),
+    supplier_id = case when p_patch ? 'supplierId' then nullif(p_patch ->> 'supplierId', '') else supplier_id end,
+    price = coalesce((p_patch ->> 'price')::numeric, price),
+    -- El costo solo lo cambia quien puede verlo: así un vendedor no lo borra sin querer.
+    cost = case when p_patch ? 'cost' and can('costos.ver') then nullif(p_patch ->> 'cost', '')::numeric else cost end,
+    seasons = case when p_patch ? 'seasons' then coalesce((select array_agg(x) from jsonb_array_elements_text(p_patch -> 'seasons') x), '{}') else seasons end,
+    stock = case when v_changes then v_stock else stock end,
+    min_stock = coalesce((p_patch ->> 'minStock')::int, min_stock),
+    age_min = coalesce((p_patch ->> 'ageMin')::int, age_min),
+    batteries = coalesce((p_patch ->> 'batteries')::boolean, batteries),
+    brand = coalesce(p_patch ->> 'brand', brand),
+    photos = case when p_patch ? 'photos' then coalesce((select array_agg(x) from jsonb_array_elements_text(p_patch -> 'photos') x), '{}') else photos end,
+    updated_at = now()
+  where id = p_id returning * into r;
+
+  if v_changes then
+    insert into movements (product_id, delta, reason, user_id, note) values (p_id, v_stock - b.stock, 'ajuste', auth.uid()::text, trim(p_reason));
+    perform log_audit('Ajuste de stock', b.name || ': ' || b.stock || ' → ' || v_stock || ' (' || case when v_stock > b.stock then '+' else '' end || (v_stock - b.stock) || '). Motivo: ' || trim(p_reason));
+  end if;
+  if r.price <> b.price then perform log_audit('Cambio de precio', b.name || ': ' || fmt_price(b.price) || ' → ' || fmt_price(r.price)); end if;
+  perform log_price_change(b, r, '');
+  perform touch('products');
+  return product_json(r);
+end $$;
+
+create or replace function public.product_set_details(p_id text, p_description text, p_features jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  r products;
+  v_desc text := trim(coalesce(p_description, ''));
+  v_feats text[];
+begin
+  perform req('productos.editar');
+  if char_length(v_desc) > 1500 then perform api_error(400, 'La descripción puede tener hasta 1500 letras'); end if;
+  select coalesce(array_agg(trim(x)), '{}') into v_feats
+    from jsonb_array_elements_text(coalesce(p_features, '[]')) x where trim(x) <> '';
+  if cardinality(v_feats) > 12 then perform api_error(400, 'Pon hasta 12 características'); end if;
+  if exists (select 1 from unnest(v_feats) f where char_length(f) > 120) then perform api_error(400, 'Cada característica puede tener hasta 120 letras'); end if;
+
+  update products set description = v_desc, features = v_feats, updated_at = now() where id = p_id returning * into r;
+  if r.id is null then perform api_error(404, 'El producto ya no existe'); end if;
+  perform log_audit('Ficha de tienda editada', r.name);
+  perform touch('products');
+  return product_json(r);
 end $$;

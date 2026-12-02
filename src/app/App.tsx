@@ -33,6 +33,8 @@ const SellPage = lazy(() => import('@/features/sell/SellPage'))
 const OrdersPage = lazy(() => import('@/features/orders/OrdersPage'))
 const HomePage = lazy(() => import('@/features/home/HomePage'))
 const CashPage = lazy(() => import('@/features/cash/CashPage'))
+const SettingsPage = lazy(() => import('@/features/admin/SettingsPage'))
+const HelpPage = lazy(() => import('@/features/guide/HelpPage'))
 // La tienda para clientes es un paquete aparte: no carga nada del panel interno.
 const StorePage = lazy(() => import('@/features/store/StorePage'))
 
@@ -71,6 +73,8 @@ const router = createBrowserRouter([
       { path: '/temporadas', element: <Guard p="temporadas.ver"><SeasonsPage /></Guard> },
       { path: '/descuentos', element: <Guard p="descuentos.gestionar"><DiscountsPage /></Guard> },
       { path: '/facturacion', element: <Guard p="facturacion.ver"><BillingPage /></Guard> },
+      { path: '/configuracion', element: <Guard p="ajustes.gestionar"><SettingsPage /></Guard> },
+      { path: '/ayuda', element: <Guard p="inventario.ver"><HelpPage /></Guard> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
@@ -176,12 +180,13 @@ function Panel() {
     if (phase === 'in' && canSales) void loadSales()
   }, [phase, canSales, loadSales])
 
-  // La presentación abre el sistema; al ingresar queda cerrada hasta que se vuelva a abrir el programa.
+  // El sistema abre directo en el ingreso. La presentación se abre a pedido (desde el ingreso o desde Ayuda)
+  // y un error de conexión siempre se muestra primero, para que no quede tapado.
   const welcome = useWelcome((s) => s.open)
   const screen =
     phase === 'checking' ? <Splash />
-    : welcome && phase !== 'in' ? <WelcomePage setup={phase === 'setup'} />
     : phase === 'error' ? <BootError message={bootError ?? ''} retry={() => void boot()} />
+    : welcome ? <WelcomePage setup={phase === 'setup'} inApp={phase === 'in'} />
     : phase === 'setup' ? <SetupPage />
     : phase === 'login' ? <LoginPage />
     : <RouterProvider router={router} />

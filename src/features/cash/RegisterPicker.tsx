@@ -1,44 +1,60 @@
-import { LuStore as StoreIcon } from 'react-icons/lu'
-import { useEffect } from 'react'
+import { LuLoaderCircle as Loader2, LuLockOpen as Unlock, LuStore as StoreIcon } from 'react-icons/lu'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import clsx from 'clsx'
+import { toast } from '@/components/ui/Toaster'
+import { formatPrice } from '@/lib/format'
 import { onExternalChange } from '@/services/localDb'
+import { registersApi } from '@/services/registers'
 import { usesRegisters, useRegisters } from '@/stores/registers'
 import type { Register } from '@/types'
 
-const time = (iso: string) =>
-  new Date(iso).toLocaleTimeString('es-AR', {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+const time = (iso: string) => new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })
+const CASH_TABLES = new Set(['sales', 'registers', 'registerSessions', 'cashMovements'])
 
 /**
  * En qué caja cobra este equipo (solo si la tienda trabaja con cajas). Devuelve la caja elegida
- * para que la pantalla la mande al cobrar; si está cerrada, avisa y lleva a abrirla.
+ * para que la pantalla la mande al cobrar.
  */
-export function useDeviceRegister(): {
-  enabled: boolean
-  register: Register | null
-  open: boolean
-} {
+export function useDeviceRegister(): { enabled: boolean; register: Register | null; open: boolean } {
   const { registers, deviceId, load, status } = useRegisters()
   useEffect(() => {
     if (status === 'idle') void load()
     // Si otra persona abre o cierra una caja, este equipo se entera.
-    return onExternalChange((t) => t === 'sales' && void load())
+    return onExternalChange((t) => CASH_TABLES.has(t) && void load())
   }, [load, status])
   const enabled = usesRegisters(registers)
   const register = registers.find((r) => r.id === deviceId) ?? null
   return { enabled, register, open: !!register?.session }
 }
 
+/**
+ * Caja de este equipo: abierta o cerrada, responsable y desde qué hora. Si está cerrada se abre acá mismo
+ * con el fondo fijado por el dueño, sin salir de la venta (el ticket en curso no se pierde).
+ */
 export function RegisterPicker({ className }: { className?: string }) {
-  const { registers, deviceId, choose } = useRegisters()
+  const { registers, deviceId, choose, load } = useRegisters()
   const { enabled, register, open } = useDeviceRegister()
+  const [busy, setBusy] = useState(false)
   if (!enabled) return null
   const usable = registers.filter((r) => r.active && r.canOperate)
+
+  const openNow = async () => {
+    if (!register) return
+    setBusy(true)
+    try {
+      await registersApi.open(register.id, register.openingFund ?? 0)
+      await load()
+      toast({ tone: 'ok', text: `${register.name} abierta con ${formatPrice(register.openingFund ?? 0)} de fondo` })
+    } catch (e) {
+      toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudo abrir la caja.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
-    <div className={clsx('flex flex-wrap items-center gap-2 rounded-2xl px-3 py-2 text-sm', open ? 'bg-turquesa-wash text-turquesa-ink' : 'bg-peligro-wash text-peligro', className)}>
+    <div className={clsx('flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl px-3 py-2 text-sm', open ? 'bg-turquesa-wash text-turquesa-ink' : 'bg-peligro-wash text-peligro', className)}>
       <StoreIcon className="size-4 shrink-0" aria-hidden />
       <label className="flex items-center gap-1.5 font-extrabold">
         <span className="sr-only">Caja de este equipo</span>
@@ -51,10 +67,26 @@ export function RegisterPicker({ className }: { className?: string }) {
           ))}
         </select>
       </label>
-      <span className="font-bold">{!register ? 'Elige en qué caja cobras' : open ? `Abierta · ${register.session!.responsibleName} desde las ${time(register.session!.openedAt)}` : 'Cerrada'}</span>
-      {register && !open && (
-        <Link to="/caja" className="ml-auto font-black underline underline-offset-2">
-          Abrir caja
+      <span className="font-bold">
+        {!register
+          ? 'Elige en qué caja cobras'
+          : open
+            ? `Abierta · responsable ${register.session!.responsibleName} desde las ${time(register.session!.openedAt)}`
+            : `Cerrada${register.lastClosed?.keptCash != null ? ` · ${register.lastClosed.closedByName ?? register.lastClosed.responsibleName} dejó ${formatPrice(register.lastClosed.keptCash)}` : ''}`}
+      </span>
+      {register && !open && register.canOperate && (
+        <button
+          type="button"
+          onClick={() => void openNow()}
+          disabled={busy}
+          className="ml-auto flex h-8 items-center gap-1.5 rounded-lg bg-peligro px-3 font-black text-on-fill disabled:opacity-60"
+        >
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <Unlock className="size-4" aria-hidden />} Abrir con {formatPrice(register.openingFund ?? 0)}
+        </button>
+      )}
+      {register && (
+        <Link to={open ? `/caja?caja=${register.id}` : '/caja'} className={clsx('font-black underline underline-offset-2', open && 'ml-auto')}>
+          {open ? 'Movimientos y cierre' : 'Ver caja'}
         </Link>
       )}
     </div>

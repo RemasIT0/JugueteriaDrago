@@ -24,6 +24,7 @@ import { guideSeen, useGuide } from '@/stores/guide'
 import { Guide } from '@/features/guide/Guide'
 import { navActive, navFor, type NavItem } from './nav'
 import { OrdersBadge } from '@/features/orders/OrdersBadge'
+import { OfflineBanner } from './OfflineBanner'
 import { hasStore, storeHref } from '@/lib/print'
 
 /** Número de pedidos online por retirar, junto a «Pedidos». */
@@ -77,7 +78,7 @@ export function AppShell() {
         <nav aria-label="Principal" className="relative flex flex-col">
           {items.map((item, i) => (
             <Fragment key={item.to}>
-              {item.group !== items[i - 1]?.group && <p className="mb-1.5 ml-3 mt-4 text-xs font-black text-rail-ink/70 first:mt-0">{item.group}</p>}
+              {item.group && item.group !== items[i - 1]?.group && <p className="mb-1.5 ml-3 mt-4 text-xs font-black text-rail-ink/70 first:mt-0">{item.group}</p>}
               <BoardLink item={item} pathConnect={item.group === items[i + 1]?.group} activeTo={activeTo} badgeTo={badgeTo} />
             </Fragment>
           ))}
@@ -92,13 +93,13 @@ export function AppShell() {
             <LuExternalLink className="size-4" aria-hidden /> Ver tienda online
           </a>
           )}
-          <button
+          <NavLink
             data-tour="guide-button"
-            onClick={startGuide}
+            to="/ayuda"
             className="flex h-11 items-center gap-3 rounded-xl px-3 text-left text-sm font-extrabold text-rail-ink transition-colors hover:bg-rail-hover hover:text-white"
           >
-            <HelpCircle className="size-4" aria-hidden /> Guía de uso
-          </button>
+            <HelpCircle className="size-4" aria-hidden /> Ayuda
+          </NavLink>
         </nav>
         <div className="mt-auto flex flex-col gap-3 pt-6">
           <button
@@ -137,6 +138,7 @@ export function AppShell() {
 
         <AnimatedBackdrop />
         <main className="relative z-10 mx-auto w-full max-w-[1400px] flex-1 px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-10 lg:pt-8">
+          <OfflineBanner />
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={location.pathname}
@@ -196,7 +198,7 @@ export function AppShell() {
         extra={items.filter((n) => !mobileMain.includes(n))}
         theme={theme}
         toggleTheme={toggle}
-        onGuide={() => (setAccount(false), startGuide())}
+        onGuide={() => (setAccount(false), navigate('/ayuda'))}
       />
       <AssistantWidget />
       <Guide />
@@ -308,7 +310,7 @@ function AccountDrawer({
         )}
 
         <button onClick={onGuide} className="flex h-12 items-center gap-3 rounded-xl bg-sunken px-4 font-extrabold">
-          <HelpCircle className="size-5" aria-hidden /> Guía de uso
+          <HelpCircle className="size-5" aria-hidden /> Ayuda
         </button>
 
         <button onClick={toggleTheme} className="flex h-12 items-center gap-3 rounded-xl bg-sunken px-4 font-extrabold">

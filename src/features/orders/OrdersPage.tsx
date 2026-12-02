@@ -480,7 +480,7 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
 }
 
 /** La duración de las reservas la define la dueña: no hay un plazo fijo en el sistema. */
-function ReservationDays() {
+export function ReservationDays() {
   const canEdit = useCan('ajustes.gestionar')
   const days = useInventory((s) => s.settings?.reservationDays ?? 3)
   const save = useInventory((s) => s.updateSettings)

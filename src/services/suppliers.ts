@@ -78,23 +78,30 @@ export const supplierClaimsApi = {
     return view(c)
   },
 
-  /** Por producto del proveedor: recibido (altas + reposiciones), vendido, en stock y dañado. */
+  /**
+   * Por producto del proveedor (asignado o recibido de él): unidades recibidas bien en sus recepciones,
+   * alta inicial, faltantes pendientes, vendidas, en stock y dañadas. Misma cuenta que supplier_purchases (0014).
+   */
   async purchases(supplierId: string): Promise<SupplierPurchase[]> {
     if (cloud) return rpc('supplier_purchases', { p_supplier: supplierId })
     requirePermission('proveedores.ver')
     const db = await loadDb()
+    const mine = db.receptions.filter((r) => r.supplierId === supplierId)
+    const items = (productId: string) => mine.flatMap((r) => r.items.filter((i) => i.productId === productId).map((i) => ({ i, at: r.at })))
     return db.products
-      .filter((p) => p.supplierId === supplierId)
+      .filter((p) => p.supplierId === supplierId || mine.some((r) => r.items.some((i) => i.productId === p.id)))
       .sort((a, b) => a.name.localeCompare(b.name, 'es'))
       .map((p) => {
         const mv = db.movements.filter((m) => m.productId === p.id)
-        const ins = mv.filter((m) => m.reason === 'alta' || m.reason === 'ingreso')
+        const rec = items(p.id)
         return {
-          productId: p.id, sku: p.sku, name: p.name, stock: p.stock, cost: seesCost() ? p.cost : null,
-          received: ins.reduce((a, m) => a + m.delta, 0),
+          productId: p.id, sku: p.sku, name: p.name, stock: p.stock, minStock: p.minStock, cost: seesCost() ? p.cost : null,
+          received: rec.reduce((a, { i }) => a + i.ok, 0),
+          initial: p.supplierId === supplierId ? mv.filter((m) => m.reason === 'alta').reduce((a, m) => a + m.delta, 0) : 0,
+          pending: rec.reduce((a, { i }) => a + i.pending - i.pendingSettled, 0),
           sold: -mv.filter((m) => m.reason === 'venta').reduce((a, m) => a + m.delta, 0),
           damaged: db.supplierClaims.filter((c) => c.productId === p.id && c.supplierId === supplierId).reduce((a, c) => a + c.qty, 0),
-          lastIn: ins.reduce<string | null>((a, m) => (!a || m.date > a ? m.date : a), null),
+          lastIn: rec.reduce<string | null>((a, { at }) => (!a || at > a ? at : a), null),
         }
       })
   },
