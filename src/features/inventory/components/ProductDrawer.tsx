@@ -30,7 +30,7 @@ export function ProductDrawer({ productId, onClose }: { productId: string | null
   const [editing, setEditing] = useState(false)
   const canAdjust = useCan('stock.ajustar')
   const canDelete = useCan('productos.eliminar')
-  const canEdit = useCan('productos.crear')
+  const canEdit = useCan('productos.editar')
 
   useEffect(() => {
     setMoves(null)

@@ -17,6 +17,7 @@ import { useHotkeys } from '@/hooks/useHotkeys'
 import { InventoryTable, type Sort, type SortKey } from './components/InventoryTable'
 import { ProductDrawer } from './components/ProductDrawer'
 import { PriceIncreaseDrawer } from './components/PriceIncreaseDrawer'
+import { InventoryTabs } from './InventoryTabs'
 import { useCan } from '@/stores/auth'
 
 /** Cuánto le queda respecto de su mínimo: 0 = agotado; menor = más urgente. */
@@ -119,6 +120,7 @@ export default function InventoryPage() {
 
   return (
     <div className="flex flex-col gap-5">
+      <InventoryTabs />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Inventario</h1>

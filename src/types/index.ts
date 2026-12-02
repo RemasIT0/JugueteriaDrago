@@ -78,19 +78,70 @@ export interface SupplierClaim {
   userName: string
   resolvedAt: string | null
   resolvedByName: string | null
+  /** Recepción donde llegó dañado, o devolución de un cliente (nota de crédito) que lo originó. */
+  receptionId?: string | null
+  creditSaleId?: string | null
 }
 
-/** Lo que se le compró a un proveedor, por producto. */
+/** Lo que se le compró a un proveedor, por producto (atribuido por recepciones). */
 export interface SupplierPurchase {
   productId: string
   sku: string
   name: string
   stock: number
+  minStock: number
   cost: number | null
+  /** Unidades que llegaron bien en recepciones de este proveedor. */
   received: number
+  /** Stock con el que se dio de alta el producto (si el producto es de este proveedor). */
+  initial: number
+  /** Faltantes de sus recepciones que todavía no llegaron. */
+  pending: number
   sold: number
   damaged: number
   lastIn: string | null
+}
+
+/** Un renglón de una recepción: lo que llegó bien, dañado y lo que faltó. */
+export interface ReceptionItem {
+  id: number
+  productId: string
+  productName: string
+  sku: string
+  ok: number
+  damaged: number
+  pending: number
+  pendingSettled: number
+  pendingNote: string
+  damageNote: string
+  claimId: string | null
+}
+
+/** Una entrega de un proveedor (con su remito). */
+export interface Reception {
+  id: string
+  number: number
+  supplierId: string | null
+  supplierName: string
+  reference: string
+  note: string
+  userName: string
+  at: string
+  items: ReceptionItem[]
+}
+
+/** Mercadería que todavía falta recibir. */
+export interface PendingReception {
+  itemId: number
+  receptionId: string
+  receptionNumber: number
+  reference: string
+  supplierId: string | null
+  supplierName: string
+  productId: string
+  productName: string
+  qty: number
+  at: string
 }
 
 export interface StockMovement {
@@ -207,6 +258,10 @@ export interface SaleItem {
   unitCost: number | null
   /** En una nota de crédito: si el producto volvió al stock (false = vino dañado, su costo es pérdida). */
   restock?: boolean
+  /** En una nota de crédito: estado del producto devuelto (solo «apto» vuelve al stock vendible). */
+  condition?: 'apto' | 'danado' | 'defectuoso'
+  /** En una nota de crédito: qué daño tenía lo devuelto (marcas y detalle). */
+  damageNote?: string
 }
 
 export interface Sale {
@@ -257,9 +312,13 @@ export interface Sale {
   /** Caja y sesión donde se registró (mostrador, con varias cajas). */
   registerId?: string | null
   sessionId?: string | null
+  /** Sesión desde la que se devolvió la plata al anular (puede ser otro turno u otra caja). */
+  voidSessionId?: string | null
   creditForLabel?: string | null
   /** Solo al buscar una venta para devolver: unidades ya devueltas por producto. */
   returned?: Record<string, number>
+  /** Solo al buscar una venta para devolver: tiene más de 180 días (excepción que autoriza el dueño). */
+  outOfWindow?: boolean
   /** Compra de prueba: se ve en reportes marcada y se puede excluir. */
   test: boolean
   userId: string | null
@@ -300,6 +359,8 @@ export interface Register {
   hasHistory: boolean
   /** Sesión abierta ahora, si hay. */
   session: RegisterSession | null
+  /** Último cierre (traspaso de turno): quién lo cerró y cuánto dejó de fondo. */
+  lastClosed?: { responsibleName: string; closedByName: string | null; closedAt: string; keptCash: number | null } | null
 }
 
 /** Una apertura de caja: un único responsable, fondo inicial, movimientos y cierre. */
@@ -336,7 +397,7 @@ export interface CashMovement {
 export interface SessionDetail extends RegisterSession {
   registerName: string
   movements: CashMovement[]
-  sales: { id: string; label: string; at: string; total: number; paymentMethod: PaymentMethod; status: Sale['status']; userName: string }[]
+  sales: { id: string; label: string; at: string; total: number; paymentMethod: PaymentMethod; status: Sale['status']; userName: string; voidedHere?: boolean; voidedAt?: string | null }[]
 }
 
 export interface CashClosing {

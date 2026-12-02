@@ -8,7 +8,7 @@ interface SalesState {
   sales: Sale[]
   load: (force?: boolean) => Promise<void>
   checkout: (input: CheckoutInput) => Promise<Sale>
-  voidSale: (id: string, reason: string) => Promise<void>
+  voidSale: (id: string, reason: string, registerId?: string | null) => Promise<void>
 }
 
 export const useSales = create<SalesState>((set, get) => ({
@@ -29,8 +29,8 @@ export const useSales = create<SalesState>((set, get) => ({
     void useInventory.getState().refreshProducts()
     return sale
   },
-  async voidSale(id, reason) {
-    const sale = await salesApi.void(id, reason)
+  async voidSale(id, reason, registerId = null) {
+    const sale = await salesApi.void(id, reason, registerId)
     set((s) => ({ sales: s.sales.map((x) => (x.id === id ? sale : x)) }))
     void useInventory.getState().refreshProducts()
   },

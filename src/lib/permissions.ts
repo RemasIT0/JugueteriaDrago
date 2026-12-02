@@ -9,6 +9,8 @@ const MATRIX = {
   // Cargar mercadería (stock y productos nuevos) es tarea del repositor; el vendedor no cambia el stock.
   'productos.crear': ['dueno', 'repositor'],
   'productos.reponer': ['dueno', 'repositor'],
+  // Editar un juguete que ya existe (nombre, categoría, ficha, temporadas…): solo el dueño. El repositor da de alta, no edita.
+  'productos.editar': ['dueno'],
   'productos.fotos': ['dueno', 'vendedor', 'repositor'],
   // Cambiar stock a mano o borrar puede ocultar faltantes: solo el dueño.
   'stock.ajustar': ['dueno'],
@@ -31,6 +33,8 @@ const MATRIX = {
   'ventas.crear': ['dueno', 'vendedor'],
   'ventas.devolver': ['dueno', 'vendedor'],
   'ventas.anular': ['dueno'],
+  // Devoluciones fuera del plazo habitual (180 días): excepción que autoriza el dueño y queda registrada.
+  'devoluciones.excepcion': ['dueno'],
   // Cerrar el turno lo hace quien atiende; el historial de cierres (con diferencias) lo ve el dueño.
   'caja.cerrar': ['dueno', 'vendedor'],
   'caja.historial': ['dueno'],

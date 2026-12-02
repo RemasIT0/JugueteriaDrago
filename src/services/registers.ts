@@ -27,13 +27,19 @@ function canOperate(db: Db, registerId: string) {
 /** Misma cuenta que session_json en la base: el efectivo esperado solo suma efectivo. */
 function sessionJson(db: Db, s: LocalSession, withExpected: boolean): RegisterSession {
   const by = new Map<PaymentMethod, CashMethodTotal>()
+  const add = (method: PaymentMethod, amount: number, kind: 'sales' | 'refunds' | 'voids') => {
+    const m = by.get(method) ?? { method, amount: 0, sales: 0, refunds: 0, voids: 0 }
+    m.amount = round2(m.amount + amount)
+    m[kind]++
+    by.set(method, m)
+  }
   for (const x of db.sales) {
-    if (x.sessionId !== s.id || x.status !== 'completada' || x.test) continue
-    const m = by.get(x.paymentMethod) ?? { method: x.paymentMethod, amount: 0, sales: 0, refunds: 0, voids: 0 }
-    m.amount = round2(m.amount + x.total)
-    if (x.creditFor) m.refunds++
-    else m.sales++
-    by.set(x.paymentMethod, m)
+    if (x.test) continue
+    // Cobrado en esta sesión: cuenta aunque después se anule desde otra (la plata entró acá).
+    if (x.sessionId === s.id && (x.status === 'completada' || (x.status === 'anulada' && x.voidSessionId !== s.id)))
+      add(x.paymentMethod, x.total, x.creditFor ? 'refunds' : 'sales')
+    // Anulada desde esta sesión una venta cobrada en otra: la plata salió de acá.
+    else if (x.voidSessionId === s.id && x.sessionId !== s.id && x.status === 'anulada') add(x.paymentMethod, -x.total, 'voids')
   }
   const moves = db.cashMovements.filter((m) => m.sessionId === s.id)
   const cashIn = round2(moves.filter((m) => m.kind === 'ingreso').reduce((a, m) => a + m.amount, 0))
@@ -48,7 +54,8 @@ function sessionJson(db: Db, s: LocalSession, withExpected: boolean): RegisterSe
     openingCash: s.openingCash,
     closedAt: s.closedAt,
     closedByName: s.closedByName,
-    byMethod: [...by.values()].sort((a, b) => a.method.localeCompare(b.method)),
+    // Cerrada: lo guardado al cerrar (una anulación posterior no cambia el historial).
+    byMethod: s.closedAt && s.byMethod ? s.byMethod : [...by.values()].sort((a, b) => a.method.localeCompare(b.method)),
     cashIn,
     cashOut,
     expectedCash: withExpected || s.closedAt ? (s.expectedCash ?? computed) : null,
@@ -70,7 +77,7 @@ export function localSaleSession(db: Db, registerId: string | null | undefined):
   }
   if (!canOperate(db, registerId)) throw new ApiError(403, 'No estás habilitado para operar esta caja.')
   const s = db.registerSessions.find((x) => x.registerId === registerId && !x.closedAt)
-  if (!s) throw new ApiError(409, 'Esa caja está cerrada: ábrela en Cierre de caja para cobrar.')
+  if (!s) throw new ApiError(409, 'Esa caja está cerrada: ábrela en Caja para cobrar.')
   return s
 }
 
@@ -87,6 +94,7 @@ export const registersApi = {
       .sort((a, b) => a.name.localeCompare(b.name, 'es'))
       .map((r) => {
         const open = db.registerSessions.find((s) => s.registerId === r.id && !s.closedAt)
+        const last = db.registerSessions.filter((s) => s.registerId === r.id && s.closedAt).sort((a, b) => b.closedAt!.localeCompare(a.closedAt!))[0]
         return {
           id: r.id,
           name: r.name,
@@ -96,6 +104,7 @@ export const registersApi = {
           canOperate: canOperate(db, r.id),
           hasHistory: db.registerSessions.some((s) => s.registerId === r.id) || db.sales.some((s) => s.registerId === r.id),
           session: open ? sessionJson(db, open, seesExpected()) : null,
+          lastClosed: last ? { responsibleName: last.responsibleName, closedByName: last.closedByName, closedAt: last.closedAt!, keptCash: last.keptCash } : null,
         }
       })
   },
@@ -157,7 +166,8 @@ export const registersApi = {
     }
     db.registerSessions.unshift(s)
     await save('registerSessions')
-    await audit('Apertura de caja', `${r.name} · fondo ${formatPrice(s.openingCash)}`)
+    const prev = db.registerSessions.filter((x) => x.registerId === r.id && x.closedAt).sort((a, b) => b.closedAt!.localeCompare(a.closedAt!))[0]
+    await audit('Apertura de caja', `${r.name} · fondo ${formatPrice(s.openingCash)}${prev ? ` · recibe de ${prev.closedByName ?? prev.responsibleName} (dejó ${formatPrice(prev.keptCash ?? 0)})` : ''}`)
     return sessionJson(db, s, seesExpected())
   },
 
@@ -195,6 +205,7 @@ export const registersApi = {
     Object.assign(s, {
       closedAt: new Date().toISOString(), closedById: me()?.id ?? null, closedByName: me()?.name ?? 'Usuario',
       expectedCash: expected, countedCash: round2(counted), difference: round2(counted - expected), keptCash: round2(kept), note: note.trim(),
+      byMethod: sum.byMethod,
     })
     await save('registerSessions')
     const d = s.difference!
@@ -216,9 +227,10 @@ export const registersApi = {
       registerName: db.registers.find((r) => r.id === s.registerId)?.name ?? 'Caja',
       movements: db.cashMovements.filter((m) => m.sessionId === s.id).map(({ kind, amount, reason, userName, at }) => ({ kind, amount, reason, userName, at })),
       sales: db.sales
-        .filter((x) => x.sessionId === s.id && !x.test)
-        .sort((a, b) => a.at.localeCompare(b.at))
-        .map((x) => ({ id: x.id, label: invoiceLabel(x), at: x.at, total: x.total, paymentMethod: x.paymentMethod, status: x.status, userName: users.get(x.userId ?? '') ?? 'Usuario' })),
+        .filter((x) => !x.test && (x.sessionId === s.id || (x.voidSessionId === s.id && x.status === 'anulada')))
+        .map((x) => ({ x, here: x.voidSessionId === s.id && x.sessionId !== s.id }))
+        .sort((a, b) => (a.here ? a.x.voidedAt! : a.x.at).localeCompare(b.here ? b.x.voidedAt! : b.x.at))
+        .map(({ x, here }) => ({ id: x.id, label: invoiceLabel(x), at: x.at, total: x.total, paymentMethod: x.paymentMethod, status: x.status, userName: users.get(x.userId ?? '') ?? 'Usuario', voidedHere: here, voidedAt: x.voidedAt ?? null })),
     }
   },
 

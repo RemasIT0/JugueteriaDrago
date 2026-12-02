@@ -167,7 +167,6 @@ export default function UsersPage() {
       </section>
 
       <RoleLegend />
-      <BackupCard />
     </div>
   )
 }
@@ -288,7 +287,7 @@ function RoleLegend() {
   )
 }
 
-function BackupCard() {
+export function BackupCard() {
   const [busy, setBusy] = useState(false)
 
   const download = async () => {

@@ -146,7 +146,7 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
     <div className="flex flex-col gap-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Cierre de caja</h1>
+          <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Caja</h1>
           <p className="mt-1 max-w-2xl text-sm font-semibold text-ink-soft">
             Lo que entró y salió por cada medio de pago desde el último cierre. Cuenta el efectivo del cajón y el sistema te dice si sobra o falta.
           </p>

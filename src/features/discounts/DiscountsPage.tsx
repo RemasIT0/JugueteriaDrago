@@ -11,7 +11,7 @@ import { bestDiscount } from '@/lib/pricing'
 import { ProductThumb } from '@/features/inventory/components/ProductThumb'
 import type { DiscountInput } from '@/services/commerce'
 import { useInventory } from '@/stores/inventory'
-import type { Discount } from '@/types'
+import type { Discount, Product } from '@/types'
 
 const KIND_LABEL: Record<Discount['kind'], string> = { producto: 'Juguetes elegidos', categoria: 'Categoría entera', temporada: 'Temporada', cupon: 'Cupón' }
 const KIND_HINT: Record<Discount['kind'], string> = {
@@ -29,12 +29,33 @@ const AGES = [
   { id: '9', label: '9 y más', test: (a: number) => a >= 9 },
 ]
 
+const DAY = 86_400_000
+const inDays = (iso: string, now: number) => Math.max(0, Math.ceil((Date.parse(iso) - now) / DAY))
+
+/** Estado de la promoción y, cuando sirve, cuánto falta (que empiece o que venza). */
 function statusOf(d: Discount, now = Date.now()) {
-  if (!d.active) return { label: 'Pausado', cls: 'bg-sunken text-ink-soft' }
-  if (d.startsAt && new Date(d.startsAt).getTime() > now) return { label: 'Programado', cls: 'bg-cielo-wash text-cielo-ink' }
-  if (d.endsAt && new Date(d.endsAt).getTime() < now) return { label: 'Vencido', cls: 'bg-sunken text-ink-soft' }
-  return { label: 'Vigente', cls: 'bg-turquesa-wash text-turquesa-ink' }
+  if (!d.active) return { label: 'Pausado', cls: 'bg-sunken text-ink-soft', detail: 'No se aplica hasta que la actives' }
+  if (d.startsAt && new Date(d.startsAt).getTime() > now) {
+    const n = inDays(d.startsAt, now)
+    return { label: 'Programado', cls: 'bg-cielo-wash text-cielo-ink', detail: n <= 1 ? 'Empieza mañana' : `Empieza en ${n} días` }
+  }
+  if (d.endsAt && new Date(d.endsAt).getTime() < now) return { label: 'Vencido', cls: 'bg-sunken text-ink-soft', detail: 'Ya no se aplica' }
+  const left = d.endsAt ? inDays(d.endsAt, now) : null
+  return {
+    label: 'Vigente',
+    cls: 'bg-turquesa-wash text-turquesa-ink',
+    detail: left === null ? 'Se aplica ahora, sin fecha de fin' : left <= 1 ? 'Se aplica ahora · vence hoy o mañana' : `Se aplica ahora · vence en ${left} días`,
+  }
 }
+
+/** Un juguete de ejemplo para mostrar el precio final (el primero al que aplica). */
+function exampleOf(d: Pick<Discount, 'kind' | 'targetId' | 'targetIds'>, products: Product[]) {
+  if (d.kind === 'producto') return products.find((p) => (d.targetIds ?? [d.targetId]).includes(p.id))
+  if (d.kind === 'categoria') return products.find((p) => p.categoryId === d.targetId)
+  if (d.kind === 'temporada') return products.find((p) => p.seasons.includes(d.targetId ?? ''))
+  return undefined
+}
+const finalPrice = (price: number, percent: number) => Math.round(price * (1 - percent / 100) * 100) / 100
 
 export default function DiscountsPage() {
   const { discounts, products, categories, seasons, addDiscount, updateDiscount, removeDiscount } = useInventory()
@@ -68,7 +89,7 @@ export default function DiscountsPage() {
     <div className="flex flex-col gap-5">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Descuentos</h1>
+          <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Promociones y descuentos</h1>
           <p className="mt-1 max-w-2xl text-sm font-semibold text-ink-soft">
             Promociones automáticas para juguetes elegidos, una categoría entera o una temporada, y cupones que el cliente escribe al reservar. Si a un juguete le aplican varias promociones, se usa la mayor.
           </p>
@@ -113,8 +134,9 @@ export default function DiscountsPage() {
                   <span className={clsx('shrink-0 rounded-full px-2.5 py-1 text-xs font-extrabold', st.cls)}>{st.label}</span>
                 </div>
                 <p className="num text-xs font-semibold text-ink-soft">
-                  {d.startsAt ? `Desde ${formatDate(d.startsAt)}` : 'Desde ya'} · {d.endsAt ? `hasta ${formatDate(d.endsAt)}` : 'sin fecha de fin'}
+                  {d.startsAt ? `Desde ${formatDate(d.startsAt)}` : 'Desde ya'} · {d.endsAt ? `hasta ${formatDate(d.endsAt)}` : 'sin fecha de fin'} · {st.detail}
                 </p>
+                <Preview d={d} products={products} />
                 <div className="flex gap-2">
                   <Button size="sm" variant="secondary" onClick={() => void run(() => updateDiscount(d.id, { active: !d.active }), d.active ? 'Descuento pausado' : 'Descuento activado')}>
                     {d.active ? <Pause className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}
@@ -194,7 +216,10 @@ function DiscountForm({ onSave, onCancel }: { onSave: (v: DiscountInput) => Prom
 
   const pct = Number(percent)
   const hasTarget = kind === 'cupon' ? /^[A-Za-z0-9-]{3,20}$/.test(code) : kind === 'producto' ? productIds.length > 0 : !!targetId
-  const valid = name.trim() && pct > 0 && pct <= 90 && hasTarget
+  // Fechas coherentes antes de enviar (la base aplica la misma regla).
+  const today = new Date().toISOString().slice(0, 10)
+  const dateError = startsAt && endsAt && endsAt < startsAt ? 'La fecha de fin es anterior a la de inicio' : endsAt && endsAt < today ? 'La fecha de fin ya pasó: nacería vencida' : null
+  const valid = name.trim() && pct > 0 && pct <= 90 && hasTarget && !dateError
 
   return (
     <motion.form
@@ -383,10 +408,13 @@ function DiscountForm({ onSave, onCancel }: { onSave: (v: DiscountInput) => Prom
           <Field label="Desde (opcional)" htmlFor="df-from">
             <Input id="df-from" type="date" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />
           </Field>
-          <Field label="Hasta (opcional)" htmlFor="df-to">
-            <Input id="df-to" type="date" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} />
+          <Field label="Hasta (opcional)" htmlFor="df-to" error={dateError ?? undefined}>
+            <Input id="df-to" type="date" min={startsAt || today} value={endsAt} onChange={(e) => setEndsAt(e.target.value)} aria-invalid={!!dateError} />
           </Field>
         </div>
+        {pct > 0 && pct <= 90 && hasTarget && (
+          <Preview d={{ kind, targetId: kind === 'producto' ? (productIds[0] ?? null) : targetId, targetIds: kind === 'producto' ? productIds : undefined, percent: pct }} products={products} />
+        )}
       </div>
       <div className="flex gap-2">
         <Button type="submit" variant="primary" disabled={busy || !valid}>
@@ -397,5 +425,22 @@ function DiscountForm({ onSave, onCancel }: { onSave: (v: DiscountInput) => Prom
         </Button>
       </div>
     </motion.form>
+  )
+}
+
+/** Vista previa del precio final con la promoción aplicada. */
+function Preview({ d, products }: { d: Pick<Discount, 'kind' | 'targetId' | 'targetIds' | 'percent'>; products: Product[] }) {
+  const ex = exampleOf(d, products)
+  if (d.kind === 'cupon')
+    return (
+      <p className="num rounded-xl bg-sunken px-3 py-2 text-xs font-bold text-ink-soft">
+        Ejemplo: una compra de {formatPrice(10000)} queda en <span className="text-ink">{formatPrice(finalPrice(10000, d.percent))}</span> (−{d.percent}%).
+      </p>
+    )
+  if (!ex) return <p className="rounded-xl bg-sunken px-3 py-2 text-xs font-bold text-ink-soft">Todavía no hay juguetes a los que aplique.</p>
+  return (
+    <p className="num rounded-xl bg-sunken px-3 py-2 text-xs font-bold text-ink-soft">
+      Ejemplo: {ex.name} <span className="line-through">{formatPrice(ex.price)}</span> → <span className="text-ink">{formatPrice(finalPrice(ex.price, d.percent))}</span> (−{d.percent}%)
+    </p>
   )
 }

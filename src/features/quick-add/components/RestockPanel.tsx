@@ -1,22 +1,44 @@
-import { AnimatePresence, motion } from 'framer-motion'
-import { LuCamera as Camera, LuPackagePlus as PackagePlus, LuSearch as Search, LuX as X } from 'react-icons/lu'
+import { LuCamera as Camera, LuLoaderCircle as Loader2, LuPackagePlus as PackagePlus, LuSearch as Search, LuTrash2 as Trash, LuTriangleAlert as Alert } from 'react-icons/lu'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
 import { Select } from '@/components/ui/Field'
-import { StockPips } from '@/components/ui/Board'
 import { toast } from '@/components/ui/Toaster'
 import { uid } from '@/lib/format'
+import { useSessionState } from '@/hooks/useSessionState'
 import { ProductThumb } from '@/features/inventory/components/ProductThumb'
+import { receptionLabel, receptionsApi } from '@/services/receptions'
 import { categoryById, useInventory } from '@/stores/inventory'
 import { useLote } from '@/stores/lote'
-import { supplierClaimsApi } from '@/services/suppliers'
-import type { SupplierClaim } from '@/types'
-import type { Product } from '@/types'
+import type { PendingReception, SupplierClaim } from '@/types'
 import { useScannerDetection } from '../hooks/useScannerDetection'
+import { DamagePicker, damageOk, damageText, emptyDamage, type DamageValue } from '@/features/suppliers/DamagePicker'
 
-const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-const QUICK = [1, 6, 12, 24]
+const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+
+interface Line {
+  productId: string
+  ok: string
+  damaged: string
+  pending: string
+  /** Qué daño tienen: casillas («Faltan piezas»…) y un detalle opcional. */
+  damage?: DamageValue
+  settle: boolean
+}
+interface Draft {
+  requestId: string
+  supplierId: string
+  reference: string
+  note: string
+  request: SupplierClaim['request']
+  lines: Line[]
+}
+const fresh = (supplierId = ''): Draft => ({ requestId: uid('rcp'), supplierId, reference: '', note: '', request: 'cambio', lines: [] })
+const num = (v: string) => (v.trim() === '' ? 0 : Number(v))
+const okInt = (v: string) => {
+  const n = num(v)
+  return Number.isInteger(n) && n >= 0 && n <= 9999
+}
 
 interface Props {
   /** No está en el inventario: se pasa a «Producto nuevo» con lo escrito. */
@@ -24,315 +46,336 @@ interface Props {
   onOpenCamera?: () => void
   undoRef: React.MutableRefObject<() => void>
   scanRef: React.MutableRefObject<(code: string) => void>
+  /** Avisa que se confirmó una recepción (para refrescar la lista de al lado). */
+  onReceived?: () => void
 }
 
-/** Reponer stock: escanear o buscar el juguete, escribir cuántos llegaron y sumar. */
-export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef }: Props) {
+/**
+ * Recibir mercadería: una entrega de un proveedor (con su remito). Se escanean o buscan los juguetes y, por cada uno,
+ * cuántos llegaron bien (entran al stock), dañados (reclamo al proveedor, nunca al stock) y cuántos faltaron.
+ * Al confirmar se guarda todo junto; recién ahí se muestra el resultado.
+ */
+export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef, onReceived }: Props) {
   const products = useInventory((s) => s.products)
   const categories = useInventory((s) => s.categories)
-  const restock = useInventory((s) => s.restock)
-  const undoEntry = useInventory((s) => s.undoEntry)
   const suppliers = useInventory((s) => s.suppliers)
-  const { record, undoLast, lote } = useLote()
+  const refreshProducts = useInventory((s) => s.refreshProducts)
+  const loteSupplier = useLote((s) => s.lote.supplierId)
+  const [draft, setDraft] = useSessionState<Draft>('dragotoy-recepcion', fresh(loteSupplier ?? ''))
   const [query, setQuery] = useState('')
-  const [picked, setPicked] = useState<Product | null>(null)
-  const [qty, setQty] = useState('')
-  // ¿Llegó alguno dañado? Se suma solo lo bueno y lo dañado queda como reclamo al proveedor.
-  const [dmgOn, setDmgOn] = useState(false)
-  const [dmgQty, setDmgQty] = useState('')
-  const [dmgNote, setDmgNote] = useState('')
-  const [dmgReq, setDmgReq] = useState<SupplierClaim['request']>('cambio')
-  const [dmgSupplier, setDmgSupplier] = useState('')
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  // Los avisos de cada renglón se muestran recién al intentar confirmar (no mientras se escribe).
+  const [tried, setTried] = useState(false)
+  const [pending, setPending] = useState<PendingReception[]>([])
   const search = useRef<HTMLInputElement>(null)
-  const qtyInput = useRef<HTMLInputElement>(null)
+
+  // Faltantes anteriores del proveedor elegido: se avisan en cada renglón para completarlos.
+  useEffect(() => {
+    if (!draft.supplierId) return setPending([])
+    receptionsApi.pending(draft.supplierId).then(setPending).catch(() => setPending([]))
+  }, [draft.supplierId])
 
   const results = useMemo(() => {
     const q = norm(query.trim())
     if (!q) return []
-    return products.filter((p) => p.sku === query.trim() || norm(`${p.name} ${p.sku} ${p.brand}`).includes(q)).slice(0, 6)
+    return products.filter((p) => !p.syncState && (p.sku === query.trim() || norm(`${p.name} ${p.sku} ${p.brand}`).includes(q))).slice(0, 6)
   }, [query, products])
 
-  const resetDamage = () => {
-    setDmgOn(false)
-    setDmgQty('')
-    setDmgNote('')
-    setDmgReq('cambio')
-  }
-  const pick = (p: Product) => {
-    setPicked(p)
-    setQty('')
-    resetDamage()
-    setDmgSupplier(p.supplierId ?? lote.supplierId ?? '')
-    requestAnimationFrame(() => qtyInput.current?.focus())
-  }
-  const backToSearch = () => {
-    setPicked(null)
+  const setLine = (productId: string, patch: Partial<Line>) => setDraft((d) => ({ ...d, lines: d.lines.map((l) => (l.productId === productId ? { ...l, ...patch } : l)) }))
+  const focusQty = (productId: string) =>
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`rcp-ok-${productId}`) as HTMLInputElement | null
+      el?.focus()
+      el?.select()
+    })
+
+  /** Agregar a la recepción: si ya estaba, suma una unidad buena (escanear cada unidad también sirve). */
+  const add = (productId: string) => {
+    setDraft((d) => {
+      const has = d.lines.find((l) => l.productId === productId)
+      const lines = has
+        ? d.lines.map((l) => (l.productId === productId ? { ...l, ok: String(num(l.ok) + 1) } : l))
+        : [...d.lines, { productId, ok: '1', damaged: '', pending: '', damage: emptyDamage(), settle: false }]
+      // Recepción todavía sin proveedor: se propone el del producto.
+      const p = products.find((x) => x.id === productId)
+      return { ...d, supplierId: d.supplierId || p?.supplierId || '', lines }
+    })
     setQuery('')
-    setQty('')
-    resetDamage()
-    requestAnimationFrame(() => search.current?.focus())
+    setError(null)
+    focusQty(productId)
   }
 
-  /** Un código escaneado: si existe se elige; si no, se ofrece crearlo. */
   const onScan = (code: string) => {
     const p = useInventory.getState().products.find((x) => x.sku === code)
-    if (p) return pick(p)
-    setPicked(null)
+    if (p) return add(p.id)
     setQuery(code)
+    search.current?.focus()
   }
   scanRef.current = onScan
   useScannerDetection({ onScan })
+  // Una recepción confirmada no se deshace con Ctrl+Z: queda registrada (un error se corrige con un ajuste del dueño).
+  undoRef.current = () => toast({ tone: 'error', text: 'Una recepción confirmada no se deshace. Si hubo un error, pídele al dueño un ajuste de stock.' })
 
   const submitSearch = () => {
     const exact = products.find((p) => p.sku === query.trim())
-    if (exact) return pick(exact)
-    if (results.length === 1) return pick(results[0])
-  }
-
-  const n = Number(qty)
-  // Mismo tope que el alta: un error de tipeo (999999) no infla el stock.
-  const qtyOk = Number.isInteger(n) && n > 0 && n <= 9999
-  const d = dmgOn ? Number(dmgQty) : 0
-  const dmgError = !dmgOn
-    ? null
-    : !(Number.isInteger(d) && d > 0)
-      ? 'Escribe cuántos llegaron dañados'
-      : qtyOk && d > n
-        ? `No pueden ser más que las ${n} que llegaron`
-        : !dmgSupplier
-          ? 'Elige a qué proveedor se le reclama'
-          : dmgNote.trim().length < 3
-            ? 'Cuenta qué daño tienen (ej.: caja rota)'
-            : null
-  const good = qtyOk ? n - d : 0
-  const ready = !!picked && qtyOk && !dmgError && !busy
-
-  const save = async () => {
-    if (!picked || !ready) return
-    const p = picked
-    const supplierName = suppliers.find((x) => x.id === dmgSupplier)?.name ?? 'el proveedor'
-    if (good > 0) {
-      void restock(p.id, good).catch(() => toast({ tone: 'error', text: `No se pudo reponer ${p.name}. Revisa la conexión.` }))
-      record({ id: uid('e'), kind: 'reposicion', productId: p.id, sku: p.sku, name: p.name, categoryId: p.categoryId, qty: good, stock: p.stock + good, minStock: p.minStock, at: new Date().toISOString() })
-    }
-    if (d > 0) {
-      setBusy(true)
-      try {
-        // Las dañadas nunca entraron al stock: no se descuentan, solo quedan para reclamar.
-        await supplierClaimsApi.create({ supplierId: dmgSupplier, productId: p.id, qty: d, request: dmgReq, note: dmgNote, discountStock: false })
-      } catch (e) {
-        setBusy(false)
-        toast({ tone: 'error', text: `${good > 0 ? `Se sumaron ${good}, pero no` : 'No'} se pudo registrar el reclamo: ${e instanceof Error ? e.message : 'error'}` })
-        return
-      }
-      setBusy(false)
-    }
-    toast({
-      tone: 'ok',
-      text: d > 0 ? `${good > 0 ? `+${good} ${p.name} · ` : ''}${d} dañad${d === 1 ? 'o' : 'os'} anotad${d === 1 ? 'o' : 'os'} para pedir ${dmgReq} a ${supplierName}` : `+${n} ${p.name} · ahora hay ${p.stock + n}`,
-    })
-    backToSearch()
-  }
-
-  undoRef.current = () => {
-    const last = undoLast()
-    if (!last) return
-    undoEntry(last)
-      .then(() => toast({ tone: 'ok', text: `Deshecho: ${last.name}` }))
-      .catch((e) => {
-        record(last)
-        toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudo deshacer.' })
-      })
+    if (exact) return add(exact.id)
+    if (results.length === 1) return add(results[0].id)
   }
 
   useEffect(() => {
     search.current?.focus()
   }, [])
 
+  // ── Validación (la misma regla la aplica la base) ──
+  const rows = draft.lines.map((l) => ({ l, p: products.find((x) => x.id === l.productId) }))
+  const lineError = (l: Line) =>
+    !okInt(l.ok) || !okInt(l.damaged) || !okInt(l.pending)
+      ? 'Cantidades enteras entre 0 y 9.999'
+      : num(l.ok) + num(l.damaged) + num(l.pending) === 0
+        ? 'Pon al menos una unidad'
+        : num(l.damaged) > 0 && !damageOk(l.damage ?? emptyDamage())
+          ? 'Marca qué daño tienen (o escríbelo)'
+          : null
+  const totals = draft.lines.reduce((a, l) => ({ ok: a.ok + num(l.ok), dmg: a.dmg + num(l.damaged), pen: a.pen + num(l.pending) }), { ok: 0, dmg: 0, pen: 0 })
+  const blocker = !draft.lines.length
+    ? null
+    : !draft.supplierId
+      ? 'Elige de qué proveedor es la entrega'
+      : rows.some(({ p }) => !p)
+        ? 'Un producto ya no existe: quítalo de la lista'
+        : (draft.lines.map(lineError).find(Boolean) ?? null)
+
+  const confirm = async () => {
+    if (busy || !draft.lines.length) return
+    if (blocker) return (setTried(true), setError(blocker))
+    setBusy(true)
+    setError(null)
+    try {
+      const rec = await receptionsApi.create({
+        requestId: draft.requestId,
+        supplierId: draft.supplierId,
+        reference: draft.reference,
+        note: draft.note,
+        request: draft.request,
+        items: draft.lines.map((l) => ({ productId: l.productId, ok: num(l.ok), damaged: num(l.damaged), pending: num(l.pending), damageNote: damageText(l.damage ?? emptyDamage()), settlePending: l.settle })),
+      })
+      // Recién confirmada se muestra el resultado y se empieza otra recepción del mismo proveedor.
+      const ok = rec.items.reduce((a, i) => a + i.ok, 0)
+      const dmg = rec.items.reduce((a, i) => a + i.damaged, 0)
+      const pen = rec.items.reduce((a, i) => a + i.pending, 0)
+      toast({ tone: 'ok', text: `${receptionLabel(rec.number)} guardada: ${ok} al stock${dmg ? ` · ${dmg} dañados al reclamo` : ''}${pen ? ` · faltan ${pen}` : ''}` })
+      setDraft(fresh(draft.supplierId))
+      setTried(false)
+      void refreshProducts()
+      onReceived?.()
+      search.current?.focus()
+    } catch (e) {
+      // No se guardó nada: el borrador queda igual para corregir y volver a intentar (sin duplicar).
+      setError(e instanceof Error ? e.message : 'No se pudo guardar la recepción. Revisa la conexión y vuelve a intentar.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const looksLikeCode = /^\d{4,}$/.test(query.trim())
+  // Entregas grandes: renglones más bajos (sin foto, casillas chicas) para ver más productos a la vez.
+  const compact = draft.lines.length > 6
+  const pendingOf = (productId: string) => pending.filter((x) => x.productId === productId).reduce((a, x) => a + x.qty, 0)
 
   return (
-    <section aria-label="Reponer stock" className="flex flex-col gap-4 rounded-3xl bg-surface p-4 shadow-card sm:p-6">
-      {!picked ? (
-        <>
-          <form onSubmit={(e) => (e.preventDefault(), submitSearch())} className="flex gap-2">
-            <label className="relative flex-1">
-              <span className="sr-only">Buscar producto</span>
-              <Search className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-ink-soft" aria-hidden />
-              <input
-                ref={search}
-                id="rs-search"
-                data-scan-target="true"
-                autoComplete="off"
-                spellCheck={false}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Escanea el código o escribe el nombre"
-                className="h-14 w-full rounded-2xl border-2 border-line bg-surface pl-12 pr-4 text-lg font-bold focus:border-turquesa focus:shadow-focus focus:outline-none"
-              />
-            </label>
-            {onOpenCamera && (
-              <Button variant="secondary" size="lg" className="h-14 w-14 px-0" onClick={onOpenCamera} aria-label="Escanear con la cámara">
-                <Camera size={22} strokeWidth={2.5} />
-              </Button>
-            )}
-          </form>
+    <section aria-label="Recibir mercadería" className="flex flex-col gap-4 rounded-3xl bg-surface p-4 shadow-card sm:p-6">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-extrabold">Proveedor de la entrega</span>
+          <Select id="rcp-supplier" value={draft.supplierId} onChange={(e) => setDraft((d) => ({ ...d, supplierId: e.target.value }))} className="h-11">
+            <option value="">Elegir proveedor…</option>
+            {suppliers.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-extrabold">Remito (opcional)</span>
+          <input
+            id="rcp-ref"
+            maxLength={60}
+            value={draft.reference}
+            onChange={(e) => setDraft((d) => ({ ...d, reference: e.target.value }))}
+            placeholder="Ej.: 0001-00012345"
+            className="num h-11 rounded-xl border-2 border-line bg-surface px-3 font-bold focus:border-turquesa focus:shadow-focus focus:outline-none"
+          />
+        </label>
+      </div>
 
-          {query.trim() === '' ? (
-            <p className="px-1 text-sm font-semibold text-ink-soft">Busca el juguete que llegó y suma las unidades. Si no está en el inventario, lo cargas como producto nuevo desde acá.</p>
-          ) : (
-            <ul className="flex flex-col gap-2" aria-label="Resultados">
-              {results.map((p) => (
-                <li key={p.id}>
+      <form onSubmit={(e) => (e.preventDefault(), submitSearch())} className="flex gap-2">
+        <label className="relative flex-1">
+          <span className="sr-only">Buscar producto</span>
+          <Search className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-ink-soft" aria-hidden />
+          <input
+            ref={search}
+            id="rs-search"
+            data-scan-target="true"
+            autoComplete="off"
+            spellCheck={false}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Escanea el código o escribe el nombre"
+            className="h-14 w-full rounded-2xl border-2 border-line bg-surface pl-12 pr-4 text-lg font-bold focus:border-turquesa focus:shadow-focus focus:outline-none"
+          />
+        </label>
+        {onOpenCamera && (
+          <Button variant="secondary" size="lg" className="h-14 w-14 px-0" onClick={onOpenCamera} aria-label="Escanear con la cámara">
+            <Camera size={22} strokeWidth={2.5} />
+          </Button>
+        )}
+      </form>
+
+      {query.trim() !== '' && (
+        <ul className="flex flex-col gap-2" aria-label="Resultados">
+          {results.map((p) => (
+            <li key={p.id}>
+              <button type="button" onClick={() => add(p.id)} className="flex w-full items-center gap-3 rounded-2xl bg-sunken/70 px-3 py-2.5 text-left transition-colors hover:bg-sunken">
+                <ProductThumb category={categoryById(categories, p.categoryId)} imageUrl={p.photos[0]} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-extrabold">{p.name}</span>
+                  <span className="num block truncate text-xs font-semibold text-ink-soft">{p.sku}</span>
+                </span>
+                <span className={clsx('num shrink-0 text-sm font-black', p.stock === 0 && 'text-peligro')}>{p.stock === 0 ? 'Agotado' : `Hay ${p.stock}`}</span>
+              </button>
+            </li>
+          ))}
+          <li>
+            <button
+              type="button"
+              onClick={() => onCreate(looksLikeCode ? { sku: query.trim() } : { name: query.trim() })}
+              className="flex w-full items-center gap-3 rounded-2xl border-2 border-dashed border-line px-3 py-3 text-left font-extrabold text-ink-soft transition-colors hover:border-turquesa hover:text-ink"
+            >
+              <PackagePlus className="size-5 shrink-0 text-turquesa-ink" aria-hidden />
+              {results.length === 0 ? `No está en el inventario. Cargar «${query.trim()}» como producto nuevo` : `¿No es ninguno? Cargar «${query.trim()}» como producto nuevo`}
+            </button>
+          </li>
+        </ul>
+      )}
+
+      {draft.lines.length === 0 ? (
+        query.trim() === '' && (
+          <p className="px-1 text-sm font-semibold text-ink-soft">
+            Elige el proveedor, escanea cada juguete que llegó y ajusta las cantidades. Si alguno vino dañado o faltó, anótalo en su renglón. Al final, confirma la recepción.
+          </p>
+        )
+      ) : (
+        <ul className="flex flex-col gap-2" aria-label="Productos de la recepción">
+          {rows.map(({ l, p }) => {
+            const err = tried ? lineError(l) : null
+            const owed = pendingOf(l.productId)
+            return (
+              <li key={l.productId} className={clsx('flex flex-col rounded-2xl', compact ? 'gap-1.5 p-2' : 'gap-2 p-3', num(l.damaged) > 0 ? 'bg-peligro-wash/50' : 'bg-sunken/60')}>
+                <div className="flex items-center gap-3">
+                  {!compact && <ProductThumb category={categoryById(categories, p?.categoryId ?? '')} imageUrl={p?.photos[0]} />}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-extrabold">{p?.name ?? 'Producto eliminado'}</p>
+                    <p className="num truncate text-xs font-semibold text-ink-soft">
+                      {p?.sku} · hay {p?.stock ?? 0}
+                      {num(l.ok) > 0 && ` → quedan ${(p?.stock ?? 0) + num(l.ok)}`}
+                    </p>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => pick(p)}
-                    className="flex w-full items-center gap-3 rounded-2xl bg-sunken/70 px-3 py-2.5 text-left transition-colors hover:bg-sunken"
+                    onClick={() => setDraft((d) => ({ ...d, lines: d.lines.filter((x) => x.productId !== l.productId) }))}
+                    aria-label={`Quitar ${p?.name ?? 'producto'} de la recepción`}
+                    className="grid size-9 shrink-0 place-items-center rounded-xl text-ink-soft hover:bg-surface hover:text-peligro"
                   >
-                    <ProductThumb category={categoryById(categories, p.categoryId)} imageUrl={p.photos[0]} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-extrabold">{p.name}</span>
-                      <span className="num block truncate text-xs font-semibold text-ink-soft">{p.sku}</span>
-                    </span>
-                    <span className={clsx('num shrink-0 text-sm font-black', p.stock === 0 && 'text-peligro')}>{p.stock === 0 ? 'Agotado' : `Hay ${p.stock}`}</span>
+                    <Trash className="size-4" aria-hidden />
                   </button>
-                </li>
-              ))}
-              <li>
-                <button
-                  type="button"
-                  onClick={() => onCreate(looksLikeCode ? { sku: query.trim() } : { name: query.trim() })}
-                  className="flex w-full items-center gap-3 rounded-2xl border-2 border-dashed border-line px-3 py-3 text-left font-extrabold text-ink-soft transition-colors hover:border-turquesa hover:text-ink"
-                >
-                  <PackagePlus className="size-5 shrink-0 text-turquesa-ink" aria-hidden />
-                  {results.length === 0 ? `No está en el inventario. Cargar «${query.trim()}» como producto nuevo` : `¿No es ninguno? Cargar «${query.trim()}» como producto nuevo`}
-                </button>
-              </li>
-            </ul>
-          )}
-        </>
-      ) : (
-        <AnimatePresence mode="wait">
-          <motion.form
-            key={picked.id}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            onSubmit={(e) => (e.preventDefault(), void save())}
-            className="flex flex-col gap-4"
-          >
-            <div className="flex items-center gap-3">
-              <ProductThumb category={categoryById(categories, picked.categoryId)} imageUrl={picked.photos[0]} size="xl" />
-              <div className="min-w-0 flex-1">
-                <h2 className="text-lg font-black">{picked.name}</h2>
-                <p className="num text-sm font-semibold text-ink-soft">{picked.sku}</p>
-                <div className="mt-1 flex items-center gap-2 text-sm font-bold">
-                  <StockPips product={picked} withLabel />
                 </div>
-              </div>
-              <button type="button" onClick={backToSearch} aria-label="Elegir otro producto" className="grid size-10 shrink-0 place-items-center rounded-xl text-ink-soft hover:bg-sunken hover:text-ink">
-                <X className="size-5" aria-hidden />
-              </button>
-            </div>
-
-            <label className="flex flex-col gap-1.5">
-              <span className="text-sm font-extrabold">¿Cuántas unidades llegaron?{n > 9999 && <span className="ml-2 text-peligro">Como mucho 9.999 por carga</span>}</span>
-              <input
-                ref={qtyInput}
-                id="rs-qty"
-                inputMode="numeric"
-                autoComplete="off"
-                value={qty}
-                onChange={(e) => setQty(e.target.value.replace(/\D/g, ''))}
-                placeholder="0"
-                className="num h-14 rounded-2xl border-2 border-line bg-surface px-4 text-2xl font-black focus:border-turquesa focus:shadow-focus focus:outline-none"
-              />
-            </label>
-            <div className="flex flex-wrap gap-2" aria-label="Cantidades rápidas">
-              {QUICK.map((q) => (
-                <button key={q} type="button" onClick={() => setQty(String((Number(qty) || 0) + q))} className="num h-10 rounded-xl bg-sunken px-4 text-sm font-black text-ink-soft hover:text-ink">
-                  +{q}
-                </button>
-              ))}
-            </div>
-
-            <div className={clsx('flex flex-col gap-3 rounded-2xl p-3 transition-colors', dmgOn ? 'bg-peligro-wash/60' : 'bg-sunken/60')}>
-              <label className="flex cursor-pointer items-center gap-2.5 text-sm font-extrabold">
-                <input type="checkbox" id="rs-dmg" checked={dmgOn} onChange={(e) => setDmgOn(e.target.checked)} className="size-5 accent-[rgb(var(--peligro))]" />
-                ¿Llegó alguno dañado?
-              </label>
-              {dmgOn && (
-                <div className="flex flex-col gap-3">
-                  <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3">
-                    <label className="flex flex-col gap-1.5">
-                      <span className="text-xs font-extrabold text-ink-soft">Cuántos</span>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      ['ok', 'Llegaron bien', 'rcp-ok'],
+                      ['damaged', 'Dañados', 'rcp-dmg'],
+                      ['pending', 'Faltaron', 'rcp-pen'],
+                    ] as const
+                  ).map(([k, label, id]) => (
+                    <label key={k} className="flex flex-col gap-1">
+                      <span className="text-xs font-extrabold text-ink-soft">{label}</span>
                       <input
-                        id="rs-dmg-qty"
+                        id={`${id}-${l.productId}`}
                         inputMode="numeric"
-                        value={dmgQty}
-                        onChange={(e) => setDmgQty(e.target.value.replace(/\D/g, ''))}
+                        autoComplete="off"
+                        value={l[k]}
+                        onChange={(e) => setLine(l.productId, { [k]: e.target.value.replace(/\D/g, '') } as Partial<Line>)}
                         placeholder="0"
-                        className="num h-11 rounded-xl border-2 border-line bg-surface px-3 font-black focus:border-turquesa focus:shadow-focus focus:outline-none"
+                        className={clsx('num rounded-xl border-2 border-line bg-surface px-3 font-black focus:border-turquesa focus:shadow-focus focus:outline-none', compact ? 'h-9 text-base' : 'h-11 text-lg')}
                       />
                     </label>
-                    <label className="flex flex-col gap-1.5">
-                      <span className="text-xs font-extrabold text-ink-soft">Qué daño tienen</span>
-                      <input
-                        id="rs-dmg-note"
-                        maxLength={300}
-                        value={dmgNote}
-                        onChange={(e) => setDmgNote(e.target.value)}
-                        placeholder="Ej.: caja aplastada, le falta una rueda"
-                        className="h-11 rounded-xl border-2 border-line bg-surface px-3 font-bold focus:border-turquesa focus:shadow-focus focus:outline-none"
-                      />
-                    </label>
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-                    <label className="flex flex-col gap-1.5">
-                      <span className="text-xs font-extrabold text-ink-soft">Proveedor al que se reclama</span>
-                      <Select id="rs-dmg-supplier" value={dmgSupplier} onChange={(e) => setDmgSupplier(e.target.value)} className="h-11">
-                        <option value="">Elegir proveedor…</option>
-                        {suppliers.map((x) => (
-                          <option key={x.id} value={x.id}>
-                            {x.name}
-                          </option>
-                        ))}
-                      </Select>
-                    </label>
-                    <div className="flex flex-col gap-1.5">
-                      <span className="text-xs font-extrabold text-ink-soft">Qué pedimos</span>
-                      <div className="flex gap-2" role="radiogroup" aria-label="Qué pedimos al proveedor">
-                        {(['cambio', 'reembolso'] as const).map((k) => (
-                          <button
-                            key={k}
-                            type="button"
-                            role="radio"
-                            aria-checked={dmgReq === k}
-                            onClick={() => setDmgReq(k)}
-                            className={clsx('h-11 rounded-xl px-4 text-sm font-black', dmgReq === k ? 'bg-ink text-surface' : 'bg-surface text-ink-soft')}
-                          >
-                            {k === 'cambio' ? 'Cambio' : 'Reembolso'}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                  {dmgError && <p className="text-xs font-extrabold text-peligro">{dmgError}</p>}
-                  <p className="text-xs font-semibold text-ink-soft">Se suman al stock solo las que llegaron bien. Las dañadas quedan en el historial del proveedor para reclamar.</p>
+                  ))}
                 </div>
-              )}
-            </div>
+                {num(l.damaged) > 0 && <DamagePicker id={`rcp-note-${l.productId}`} value={l.damage ?? emptyDamage()} onChange={(damage) => setLine(l.productId, { damage })} compact />}
+                {owed > 0 && (
+                  <label className="flex items-center gap-2 text-sm font-bold">
+                    <input type="checkbox" checked={l.settle} onChange={(e) => setLine(l.productId, { settle: e.target.checked })} className="size-4" />
+                    Faltaban {owed} de entregas anteriores: lo que llega ahora los completa
+                  </label>
+                )}
+                {err && <p className="text-xs font-extrabold text-peligro">{err}</p>}
+              </li>
+            )
+          })}
+        </ul>
+      )}
 
-            <div className="flex flex-wrap items-center gap-3">
-              <Button type="submit" variant="primary" size="lg" className="min-w-[14rem] flex-1 sm:flex-none" disabled={!ready}>
-                {!qtyOk ? 'Sumar al stock' : d > 0 && !dmgError ? (good > 0 ? `Sumar ${good} buenas · ${d} al reclamo` : `Anotar ${d} dañadas`) : `Sumar ${n} · quedan ${picked.stock + n}`}
-              </Button>
-              <Button variant="ghost" onClick={backToSearch}>
-                Otro producto
-              </Button>
+      {draft.lines.length > 0 && (
+        <div className="flex flex-col gap-3 border-t-2 border-line pt-4">
+          {totals.dmg > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-sm font-bold">
+              <span>Por lo dañado pedimos</span>
+              <div className="flex gap-2" role="radiogroup" aria-label="Qué pedimos al proveedor por lo dañado">
+                {(['cambio', 'reembolso'] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="radio"
+                    aria-checked={draft.request === k}
+                    onClick={() => setDraft((d) => ({ ...d, request: k }))}
+                    className={clsx('h-9 rounded-xl px-3 text-sm font-black', draft.request === k ? 'bg-ink text-surface' : 'bg-sunken text-ink-soft')}
+                  >
+                    {k === 'cambio' ? 'Cambio' : 'Reembolso'}
+                  </button>
+                ))}
+              </div>
             </div>
-          </motion.form>
-        </AnimatePresence>
+          )}
+          <input
+            id="rcp-note"
+            maxLength={300}
+            value={draft.note}
+            onChange={(e) => setDraft((d) => ({ ...d, note: e.target.value }))}
+            placeholder="Observaciones de la entrega (opcional)"
+            aria-label="Observaciones"
+            className="h-11 rounded-xl border-2 border-line bg-surface px-3 font-bold focus:border-turquesa focus:shadow-focus focus:outline-none"
+          />
+          <p className="num text-sm font-bold text-ink-soft">
+            {draft.lines.length} producto{draft.lines.length === 1 ? '' : 's'} · <span className="text-ink">{totals.ok} al stock</span>
+            {totals.dmg > 0 && <span className="text-peligro"> · {totals.dmg} dañados al reclamo</span>}
+            {totals.pen > 0 && <span> · faltan {totals.pen}</span>}
+          </p>
+          {(error || (tried && blocker)) && (
+            <p role="alert" className="flex items-center gap-2 rounded-xl bg-peligro-wash px-3 py-2 text-sm font-bold text-peligro">
+              <Alert className="size-4 shrink-0" aria-hidden /> {error ?? blocker}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="primary" size="lg" className="min-w-[14rem] flex-1 sm:flex-none" disabled={busy} onClick={() => void confirm()}>
+              {busy && <Loader2 className="size-5 animate-spin" />} Confirmar recepción
+            </Button>
+            <Button variant="ghost" onClick={() => (setDraft(fresh(draft.supplierId)), setError(null), setTried(false))} disabled={busy}>
+              Vaciar
+            </Button>
+          </div>
+        </div>
       )}
     </section>
   )

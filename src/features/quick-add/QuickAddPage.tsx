@@ -10,6 +10,7 @@ import { ListEntry } from './components/ListEntry'
 import { QuickAddForm } from './components/QuickAddForm'
 import { RecentStack } from './components/RecentStack'
 import { RestockPanel } from './components/RestockPanel'
+import { RecentReceptions } from './components/RecentReceptions'
 import { MOD } from '@/hooks/useHotkeys'
 
 type Mode = 'reponer' | 'nuevo' | 'importar'
@@ -23,6 +24,7 @@ export default function QuickAddPage() {
   const [prefill, setPrefill] = useState<{ sku?: string; name?: string } | undefined>()
   const [importFrom, setImportFrom] = useState<'lista' | 'archivo'>('lista')
   const undoRef = useRef<() => void>(() => {})
+  const [receivedTick, setReceivedTick] = useState(0)
 
   // La cámara usa el mismo camino que el lector USB.
   const scanRef = useRef<(code: string) => void>(() => {})
@@ -35,7 +37,7 @@ export default function QuickAddPage() {
     setMode(m)
   }
   const tabs = [
-    ['reponer', 'Reponer stock', PackageCheck],
+    ['reponer', 'Recibir mercadería', PackageCheck],
     ...(canCreate ? ([['nuevo', 'Producto nuevo', PackagePlus]] as const) : []),
     ...(canCreate ? ([['importar', 'Importar varios', FileSpreadsheet]] as const) : []),
   ] as const
@@ -47,7 +49,7 @@ export default function QuickAddPage() {
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Cargar stock</h1>
           <p className="mt-1 text-sm font-semibold text-ink-soft">
             {mode === 'reponer'
-              ? 'Llegó mercadería: escanea o busca el juguete y suma las unidades.'
+              ? 'Llegó una entrega: elige el proveedor, escanea lo que vino y anota lo dañado o lo que faltó.'
               : mode === 'nuevo'
                 ? 'Un juguete que todavía no está en el inventario: código, nombre, precio y cantidad.'
                 : 'Muchos productos de una vez, pegando una lista o subiendo un Excel.'}
@@ -108,6 +110,7 @@ export default function QuickAddPage() {
                 undoRef={undoRef}
                 scanRef={scanRef}
                 onOpenCamera={openCamera}
+                onReceived={() => setReceivedTick((n) => n + 1)}
                 onCreate={(p) => {
                   setPrefill(p)
                   setMode('nuevo')
@@ -120,7 +123,7 @@ export default function QuickAddPage() {
               </>
             )}
           </div>
-          <RecentStack lastMs={lastMs} onUndo={() => undoRef.current()} />
+          {mode === 'reponer' ? <RecentReceptions version={receivedTick} /> : <RecentStack lastMs={lastMs} onUndo={() => undoRef.current()} />}
         </div>
       )}
 
