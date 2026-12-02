@@ -7,7 +7,7 @@ import { useAlerts } from '@/features/alerts/useAlerts'
 import { ProductThumb } from '@/features/inventory/components/ProductThumb'
 import { BOARD } from '@/lib/colors'
 import { formatPrice, stockLevel } from '@/lib/format'
-import { completed } from '@/lib/salesStats'
+import { commercialEvents, commercialTotals } from '@/lib/salesStats'
 import { useAuth, useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
@@ -31,15 +31,14 @@ export default function HomePage() {
   const canSell = useCan('ventas.crear')
   const canSales = useCan('ventas.ver')
   const canLoad = useCan('productos.crear')
+  const canBuy = useCan('compras.gestionar')
   const products = useInventory((s) => s.products)
   const categories = useInventory((s) => s.categories)
   const sales = useSales((s) => s.sales)
   const { alerts } = useAlerts()
 
   const dayStart = new Date(new Date().setHours(0, 0, 0, 0)).getTime()
-  const today = completed(sales, false).filter((s) => new Date(s.at).getTime() >= dayStart)
-  const total = today.reduce((a, s) => a + s.total, 0)
-  const units = today.reduce((a, s) => a + s.items.reduce((b, i) => b + i.qty, 0), 0)
+  const today = commercialTotals(commercialEvents(sales), dayStart, Date.now() + 1)
   const low = products.filter((p) => !p.syncState && stockLevel(p) === 'bajo').sort((a, b) => a.stock / Math.max(1, a.minStock) - b.stock / Math.max(1, b.minStock))
   const seasons = alerts.filter((a) => a.seasonId)
   const date = new Date().toLocaleDateString('es-AR', {
@@ -59,6 +58,8 @@ export default function HomePage() {
           </h1>
         </div>
         <div className="flex flex-wrap gap-2">
+          {canBuy && <Link to="/tareas" className="inline-flex h-11 items-center rounded-2xl border-2 border-line px-4 text-sm font-extrabold">Autorizaciones y tareas</Link>}
+          {canBuy && <Link to="/compras" className="inline-flex h-11 items-center rounded-2xl border-2 border-line px-4 text-sm font-extrabold">Compras a proveedores</Link>}
           {canLoad && (
             <Link to="/carga" className="inline-flex h-11 items-center gap-2 rounded-2xl border-2 border-line px-4 text-sm font-extrabold transition-colors hover:border-ink-soft/40">
               <Zap className="size-4" aria-hidden /> Cargar mercadería
@@ -80,13 +81,14 @@ export default function HomePage() {
           className="grid gap-x-10 gap-y-4 rounded-3xl bg-rail p-6 text-white sm:grid-cols-[auto_1fr] sm:items-center sm:p-7"
         >
           <div>
-            <p className="text-sm font-bold text-rail-ink">Vendido hoy</p>
-            <p className="num mt-1 text-4xl font-black tracking-tight sm:text-5xl">{formatPrice(total)}</p>
+            <p className="text-sm font-bold text-rail-ink">Ventas netas de hoy</p>
+            <p className="num mt-1 text-4xl font-black tracking-tight sm:text-5xl">{formatPrice(today.net)}</p>
           </div>
           <div className="flex flex-wrap items-center gap-x-8 gap-y-3 sm:justify-end">
-            <Stat label="ventas" value={today.length} />
-            <Stat label="juguetes" value={units} />
-            <Stat label="ticket promedio" value={today.length ? formatPrice(total / today.length) : '—'} />
+            <Stat label="ventas" value={today.sales} />
+            <Stat label="devoluciones" value={today.refunds} />
+            <Stat label="unidades vendidas" value={today.units} />
+            <Stat label="ticket promedio" value={today.sales ? formatPrice(today.average) : '—'} />
             <Link to="/reportes" className="inline-flex items-center gap-1.5 text-sm font-extrabold text-rail-ink hover:text-white">
               Ver reportes <ArrowRight className="size-4" aria-hidden />
             </Link>

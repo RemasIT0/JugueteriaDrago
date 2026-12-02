@@ -15,7 +15,7 @@ import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
 import { onExternalChange } from '@/services/localDb'
 import { useOrders } from '@/stores/orders'
-import { reservationLabel } from '@/services/commerce'
+import { discountsApi, expireLocalReservations, reservationLabel } from '@/services/commerce'
 import { formatPrice } from '@/lib/format'
 import { toast } from '@/components/ui/Toaster'
 import { UpdateBanner } from '@/components/layout/UpdateBanner'
@@ -35,6 +35,7 @@ const HomePage = lazy(() => import('@/features/home/HomePage'))
 const CashPage = lazy(() => import('@/features/cash/CashPage'))
 const SettingsPage = lazy(() => import('@/features/admin/SettingsPage'))
 const PurchasesPage = lazy(() => import('@/features/suppliers/PurchasesPage'))
+const TeamTasksPage = lazy(() => import('@/features/alerts/TeamTasksPage'))
 const HelpPage = lazy(() => import('@/features/guide/HelpPage'))
 // La tienda para clientes es un paquete aparte: no carga nada del panel interno.
 const StorePage = lazy(() => import('@/features/store/StorePage'))
@@ -76,6 +77,7 @@ const router = createBrowserRouter([
       { path: '/facturacion', element: <Guard p="facturacion.ver"><BillingPage /></Guard> },
       { path: '/compras', element: <Guard p="compras.gestionar"><PurchasesPage /></Guard> },
       { path: '/configuracion', element: <Guard p="ajustes.gestionar"><SettingsPage /></Guard> },
+      { path: '/tareas', element: <Guard p="inventario.ver"><TeamTasksPage /></Guard> },
       { path: '/ayuda', element: <Suspense fallback={<TableSkeleton rows={4} />}><HelpPage /></Suspense> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
@@ -171,6 +173,7 @@ function Panel() {
     if (phase !== 'in') return
     return onExternalChange((table) => {
       if (table === 'products' && canStock) void useInventory.getState().refreshProducts()
+      if (table === 'discounts' && canStock) void discountsApi.list().then((discounts) => useInventory.setState({ discounts })).catch(console.error)
       if (table === 'sales' && canSales) void loadSales(true)
       if (table === 'sales' && canOrders) void refreshOrders()
     })
@@ -178,7 +181,17 @@ function Panel() {
 
   // Pedidos de la tienda: el número del menú y el aviso de pedido nuevo, en cualquier sección.
   useEffect(() => {
-    if (phase === 'in' && canOrders) void loadOrders()
+    if (phase === 'in' && canOrders) {
+      void loadOrders()
+      const refresh = () => void expireLocalReservations().then((n) => {
+        if (n > 0) {
+          void loadOrders(true)
+          void useInventory.getState().refreshProducts()
+        }
+      }).catch(console.error)
+      const timer = window.setInterval(refresh, 30_000)
+      return () => window.clearInterval(timer)
+    }
     if (phase !== 'in') useOrders.getState().reset()
   }, [phase, canOrders, loadOrders])
 

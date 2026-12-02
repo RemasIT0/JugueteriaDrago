@@ -1,8 +1,7 @@
 import { formatPrice } from '@/lib/format'
-import { paymentDetail } from '@/lib/cards'
+import { paymentSummary } from '@/lib/payments'
 import { invoiceLabel } from '@/services/commerce'
 import type { Sale, Settings } from '@/types'
-import { paymentLabel } from './invoiceHtml'
 import { invoiceNumbers } from './invoiceMath'
 import { logoPng } from './logo'
 
@@ -98,8 +97,8 @@ export async function invoicePdf(original: Sale, settings: Settings): Promise<Bl
   doc.setTextColor(...SOFT)
   const date = new Date(sale.at).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })
   const lines: string[] = [`Fecha ${date}`]
-  if (credit) lines.push(`Devolución sobre ${sale.creditForLabel ?? 'la venta original'}`, `Se devolvió con: ${paymentLabel(sale.paymentMethod)}`)
-  lines.push(`Canal: ${sale.channel === 'tienda' ? 'tienda online' : 'mostrador'} · ${pending ? 'Pagará con' : 'Pago'}: ${paymentDetail(settings.cards, sale, paymentLabel(sale.paymentMethod), money)}`)
+  if (credit) lines.push(`Devolución sobre ${sale.creditForLabel ?? 'la venta original'}`, `Se devolvió con: ${paymentSummary(sale)}`)
+  lines.push(`Canal: ${sale.channel === 'tienda' ? 'tienda online' : 'mostrador'} · ${pending ? 'Pagará con' : 'Pago'}: ${paymentSummary(sale, settings.cards)}`)
   if (pending && sale.expiresAt) lines.push(`Guardada hasta el ${new Date(sale.expiresAt).toLocaleString('es-AR', { dateStyle: 'long', timeStyle: 'short' })}`)
   if (sale.status === 'cancelada') lines.push(`CANCELADA: ${sale.voidReason ?? ''}`)
   if (sale.status === 'anulada') lines.push(`ANULADA: ${sale.voidReason ?? ''}`)

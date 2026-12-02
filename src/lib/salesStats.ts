@@ -40,6 +40,52 @@ export function bucketLabel(d: Date, g: Granularity) {
 
 export const completed = (sales: Sale[], includeTests: boolean) => sales.filter((s) => s.status === 'completada' && (includeTests || !s.test))
 
+type CommercialEvent = Sale & { reversal?: true }
+
+export function commercialEvents(sales: Sale[], includeTests = false): CommercialEvent[] {
+  return sales.flatMap((sale): CommercialEvent[] => {
+    if ((!includeTests && sale.test) || (sale.status !== 'completada' && sale.status !== 'anulada')) return []
+    if (sale.status !== 'anulada' || !sale.voidedAt) return [sale]
+    return [sale, {
+      ...sale,
+      id: sale.id + ':anulacion',
+      at: sale.voidedAt,
+      total: -sale.total,
+      iva: -sale.iva,
+      subtotal: -sale.subtotal,
+      surcharge: -(sale.surcharge ?? 0),
+      discountTotal: -sale.discountTotal,
+      creditFor: sale.id,
+      reversal: true,
+      items: sale.items.map((item) => ({ ...item, qty: -item.qty })),
+    }]
+  })
+}
+
+export function commercialTotals(events: CommercialEvent[], from: number, to: number) {
+  const totals = { sales: 0, refunds: 0, voids: 0, gross: 0, returned: 0, voided: 0, net: 0, units: 0, netUnits: 0, average: 0 }
+  for (const event of events) {
+    const at = Date.parse(event.at)
+    if (at < from || at >= to) continue
+    const units = event.items.reduce((sum, item) => sum + item.qty, 0)
+    if (event.reversal) {
+      totals.voids++
+      totals.voided -= event.total
+    } else if (event.creditFor) {
+      totals.refunds++
+      totals.returned -= event.total
+    } else {
+      totals.sales++
+      totals.gross += event.total
+      totals.units += units
+    }
+    totals.netUnits += units
+    totals.net += event.total
+  }
+  totals.average = totals.sales ? totals.gross / totals.sales : 0
+  return totals
+}
+
 export interface Bucket {
   key: string
   label: string
@@ -118,6 +164,7 @@ export interface Balance {
   cogs: number
   /** Ventas netas de ítems sin costo cargado (no entran en el margen). */
   netWithoutCost: number
+  salesWithoutCost: number
   margin: number
   fixed: number
   result: number
@@ -132,6 +179,7 @@ export function balance(sales: Sale[], settings: Settings | undefined, from: num
   let cogs = 0
   let netWithCost = 0
   let netWithoutCost = 0
+  let salesWithoutCost = 0
   for (const s of sales) {
     const t = new Date(s.at).getTime()
     if (t < from || t >= to) continue
@@ -139,7 +187,10 @@ export function balance(sales: Sale[], settings: Settings | undefined, from: num
     const factor = 1 - s.couponPercent / 100
     for (const i of s.items) {
       const lineNet = (i.unitFinal * i.qty * factor) / (1 + rate)
-      if (i.unitCost === null) netWithoutCost += lineNet
+      if (i.unitCost == null) {
+        netWithoutCost += lineNet
+        if (i.qty > 0) salesWithoutCost += lineNet
+      }
       else {
         netWithCost += lineNet
         cogs += i.unitCost * i.qty
@@ -155,6 +206,7 @@ export function balance(sales: Sale[], settings: Settings | undefined, from: num
     net,
     cogs,
     netWithoutCost,
+    salesWithoutCost,
     margin,
     fixed,
     result: margin - fixed,

@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
 import { ordersApi } from '@/services/commerce'
-import type { PaymentMethod, Sale } from '@/types'
+import type { PaymentMethod, PaymentPart, Sale } from '@/types'
 import { useInventory } from './inventory'
 import { useSales } from './sales'
 
@@ -12,10 +12,10 @@ interface OrdersState {
   orders: Sale[]
   load: (force?: boolean) => Promise<void>
   /** Retiró y pagó: pasa a venta con comprobante. */
-  complete: (id: string, payment: PaymentMethod, card?: string | null, installments?: number, registerId?: string | null) => Promise<Sale>
+  complete: (id: string, payment: PaymentMethod, card?: string | null, installments?: number, registerId?: string | null, payments?: PaymentPart[]) => Promise<Sale>
   /** No vino / se arrepintió: el stock vuelve. */
   cancel: (id: string, reason: string) => Promise<void>
-  releaseExpired: () => Promise<number>
+  extend: (id: string, days: number, reason: string) => Promise<void>
   reset: () => void
 }
 
@@ -39,8 +39,8 @@ export const useOrders = create<OrdersState>((set, get) => {
         set({ status: 'error', error: e instanceof Error ? e.message : 'No se pudieron cargar los pedidos.' })
       }
     },
-    async complete(id, payment, card = null, installments = 1, registerId = null) {
-      const sale = await ordersApi.complete(id, payment, card, installments, registerId)
+    async complete(id, payment, card = null, installments = 1, registerId = null, payments) {
+      const sale = await ordersApi.complete(id, payment, card, installments, registerId, payments)
       replace(sale)
       refreshSales()
       return sale
@@ -50,12 +50,8 @@ export const useOrders = create<OrdersState>((set, get) => {
       void useInventory.getState().refreshProducts()
       refreshSales()
     },
-    async releaseExpired() {
-      const n = await ordersApi.releaseExpired()
-      await get().load(true)
-      void useInventory.getState().refreshProducts()
-      refreshSales()
-      return n
+    async extend(id, days, reason) {
+      replace(await ordersApi.extend(id, days, reason))
     },
     reset: () => set({ status: 'idle', error: null, orders: [] }),
   }

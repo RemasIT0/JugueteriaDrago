@@ -42,7 +42,7 @@ export default function QuickAddPage() {
   const tabs = [
     ['reponer', 'Recibir mercadería', PackageCheck],
     ...(canCreate ? ([['nuevo', 'Producto nuevo', PackagePlus]] as const) : []),
-    ...(canCreate ? ([['importar', 'Importar varios', FileSpreadsheet]] as const) : []),
+    ...(canCreate ? ([['importar', canImport ? 'Importar varios' : 'Reponer desde una lista', FileSpreadsheet]] as const) : []),
   ] as const
 
   return (
@@ -55,7 +55,7 @@ export default function QuickAddPage() {
               ? 'Llegó una entrega: elige el proveedor, escanea lo que vino y anota lo dañado o lo que faltó.'
               : mode === 'nuevo'
                 ? 'Un juguete que todavía no está en el inventario: código, nombre, precio y cantidad.'
-                : 'Muchos productos de una vez, pegando una lista o subiendo un Excel.'}
+                : canImport ? 'Pega una lista o sube un archivo de Excel.' : 'Pega una lista para sumar unidades a productos que ya existen.'}
           </p>
         </div>
         <div role="tablist" aria-label="Qué vas a cargar" className="flex w-fit max-w-full overflow-x-auto rounded-2xl bg-sunken p-1">

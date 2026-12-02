@@ -1,3 +1,4 @@
+import { paymentSummary } from '@/lib/payments'
 import { LuLoaderCircle as Loader2, LuLock as Lock, LuLockOpen as Unlock, LuPlus as Plus, LuRefreshCw as Refresh, LuSettings2 as Settings, LuTrash2 as Trash } from 'react-icons/lu'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -371,10 +372,10 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
 
             <section className="flex flex-col gap-2" aria-labelledby="rs-sales">
               <h3 id="rs-sales" className="font-black">
-                Ventas del turno ({detail.sales.length})
+                Operaciones del turno ({detail.sales.length})
               </h3>
               {detail.sales.length === 0 ? (
-                <p className="text-sm font-semibold text-ink-soft">Todavía no hubo ventas en esta caja.</p>
+                <p className="text-sm font-semibold text-ink-soft">Todavía no hubo operaciones en esta caja.</p>
               ) : (
                 <ul className="max-h-64 divide-y divide-line overflow-y-auto text-sm">
                   {detail.sales.map((s) => (
@@ -382,7 +383,7 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
                       <span className="min-w-0">
                         <span className="font-extrabold">{s.voidedHere ? `Anulación de ${s.label}` : s.label}</span>
                         <span className="block text-xs font-semibold text-ink-soft">
-                          {formatTime(s.voidedHere && s.voidedAt ? s.voidedAt : s.at)} · {paymentLabel(s.paymentMethod)} · {s.userName}
+                          {formatTime(s.voidedHere && s.voidedAt ? s.voidedAt : s.at)} · {paymentSummary(s)} · {s.userName}
                           {s.voidedHere ? ' · cobrada en otro turno: la devolución sale de esta caja' : s.status !== 'completada' && ` · ${s.status}`}
                         </span>
                       </span>

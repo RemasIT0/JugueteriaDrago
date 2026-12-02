@@ -8,6 +8,10 @@ import { Drawer } from '@/components/ui/Drawer'
 import { Shimmer } from '@/components/ui/Skeleton'
 import { toast } from '@/components/ui/Toaster'
 import { formatAge, formatDate, formatPrice, formatTime } from '@/lib/format'
+import { downloadBarcode } from '@/lib/internalBarcode'
+import { askText } from '@/lib/ask'
+import { money } from '@/lib/cash'
+import { StockRequests } from './StockRequests'
 import { DETAILS_LIMITS, productsApi } from '@/services/api'
 import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
@@ -29,6 +33,7 @@ export function ProductDrawer({ productId, onClose }: { productId: string | null
   const [adjusting, setAdjusting] = useState(false)
   const [editing, setEditing] = useState(false)
   const canAdjust = useCan('stock.ajustar')
+  const canSetPrice = useCan('precios.editar')
   const canDelete = useCan('productos.eliminar')
   const canEdit = useCan('productos.editar')
 
@@ -103,7 +108,15 @@ export function ProductDrawer({ productId, onClose }: { productId: string | null
               </div>
               <div className="flex flex-col gap-2 rounded-2xl bg-sunken p-4">
                 <p className="text-xs font-extrabold text-ink-soft">Precio</p>
-                <p className="num text-3xl font-black">{formatPrice(product.price)}</p>
+                <p className="num text-3xl font-black">{product.pricePending ? "Precio pendiente" : formatPrice(product.price)}</p>
+                {product.pricePending && canSetPrice && <Button size="sm" variant="secondary" onClick={async () => {
+                  const text = await askText({ title: 'Aprobar precio de venta', label: 'Precio de venta', confirmLabel: 'Aprobar precio' })
+                  if (!text) return
+                  try {
+                    await update(product.id, { price: money(text) })
+                    toast({ tone: 'ok', text: 'Precio aprobado. Ya se puede vender.' })
+                  } catch (error) { toast({ tone: 'error', text: error instanceof Error ? error.message : 'No se pudo guardar el precio.' }) }
+                }}>Aprobar precio</Button>}
                 <p className="text-xs font-bold text-ink-soft">Aviso con ≤ {product.minStock} u</p>
               </div>
             </div>
@@ -126,7 +139,9 @@ export function ProductDrawer({ productId, onClose }: { productId: string | null
               )}
             </AnimatePresence>
 
-            <PricingPanel product={product} />
+            {product.internalCode && <Button size="sm" variant="secondary" onClick={() => downloadBarcode(product.sku)}>Descargar etiqueta</Button>}
+            <StockRequests key={product.id} product={product} />
+            {!product.pricePending && <PricingPanel product={product} />}
 
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
               {[
@@ -469,7 +484,7 @@ function StoreDetails({ product, disabled }: { product: ProductRow; disabled: bo
             Ficha para la tienda
           </h3>
         </div>
-        {product.stock > 0 && hasStore && (
+        {product.stock > 0 && !product.pricePending && hasStore && (
           <a
             href={storeHref(`/tienda/juguete/${product.id}`)}
             target="_blank"

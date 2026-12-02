@@ -14,7 +14,8 @@ import type { Category, PriceChange, Product, ProductInput, StockMovement, Suppl
 import { audit } from './audit'
 import { requirePermission } from './auth'
 import { ApiError } from './http'
-import { loadDb, markInitialized, save, type Tables } from './localDb'
+import { internalBarcode } from '@/lib/internalBarcode'
+import { changeLocal, loadDb, markInitialized, save, type Tables } from './localDb'
 import { currentUser } from './session'
 import { cloud, rpc } from './supabase'
 
@@ -63,29 +64,42 @@ export const DETAILS_LIMITS = { description: 1500, features: 12, feature: 120 } 
 function assertProductInput(p: ProductInput) {
   if (!p.sku?.trim()) throw new ApiError(400, 'Falta el código del producto')
   if (!p.name?.trim()) throw new ApiError(400, 'Falta el nombre del producto')
-  if (!(p.price > 0)) throw new ApiError(400, 'El precio de venta tiene que ser mayor a $0')
+  if (!p.pricePending && !(p.price > 0)) throw new ApiError(400, 'El precio de venta tiene que ser mayor a $0')
   if (p.cost != null && !(p.cost >= 0)) throw new ApiError(400, 'El precio de compra no puede ser negativo')
   if (!Number.isInteger(p.stock) || p.stock < 0) throw new ApiError(400, 'La cantidad debe ser un número entero no negativo')
 }
+
+const viewProduct = (product: Product): Product => ({ ...structuredClone(product), cost: can(currentUser()?.role, 'costos.ver') ? product.cost : null })
 
 export const productsApi = {
   async list(): Promise<Product[]> {
     if (cloud) return rpc('list_products')
     requirePermission('inventario.ver')
-    return structuredClone((await loadDb()).products)
+    return (await loadDb()).products.map(viewProduct)
   },
 
   async create(input: ProductInput): Promise<Product> {
     if (cloud) return rpc('product_create', { p: input })
     requirePermission('productos.crear')
-    assertProductInput(input)
-    const db = await loadDb()
-    assertUniqueSku(db.products, input.sku)
-    const p = build(input)
-    db.products.unshift(p)
-    db.movements.unshift(movement(p.id, p.stock, 'alta', input.loteId ? 'Carga de productos' : undefined))
-    await Promise.all([save('products'), save('movements')])
-    return structuredClone(p)
+    return changeLocal(['products', 'movements', 'internalCodeSequence'], (db) => {
+      const generate = input.internalCode && !input.sku.trim()
+      let sku = input.sku.trim()
+      if (generate) {
+        const used = new Set(db.products.map((p) => p.sku))
+        const previous = db.internalCodeSequence[0] ?? db.products.reduce((max, p) =>
+          p.internalCode && /^20\d{11}$/.test(p.sku) ? Math.max(max, Number(p.sku.slice(2, 12))) : max, 0)
+        let serial = previous
+        do { sku = internalBarcode(++serial) } while (used.has(sku))
+        db.internalCodeSequence[0] = serial
+      }
+      const data = { ...input, sku, internalCode: !!generate, price: input.pricePending ? 0 : input.price }
+      assertProductInput(data)
+      assertUniqueSku(db.products, sku)
+      const product = build(data)
+      db.products.unshift(product)
+      db.movements.unshift(movement(product.id, product.stock, 'alta', input.loteId ? 'Carga de productos' : undefined))
+      return structuredClone(product)
+    })
   },
 
   // Todo o nada: si una fila falla, no se guarda ninguna.
@@ -143,52 +157,49 @@ export const productsApi = {
     if (cloud) return rpc('product_restock', { p_id: id, p_qty: qty })
     requirePermission('productos.reponer')
     if (!Number.isInteger(qty) || qty <= 0) throw new ApiError(400, 'La cantidad debe ser un número entero mayor a 0')
-    const db = await loadDb()
-    const p = db.products.find((x) => x.id === id)
-    if (!p) throw new ApiError(404, 'El producto ya no existe')
-    p.stock += qty
-    p.updatedAt = new Date().toISOString()
-    db.movements.unshift(movement(p.id, qty, 'ingreso', 'Reposición'))
-    await Promise.all([save('products'), save('movements')])
-    return structuredClone(p)
+    return changeLocal(['products', 'movements'], (db) => {
+      const p = db.products.find((x) => x.id === id)
+      if (!p) throw new ApiError(404, 'El producto ya no existe')
+      p.stock += qty
+      p.updatedAt = new Date().toISOString()
+      db.movements.unshift(movement(p.id, qty, 'ingreso', 'Reposición'))
+      return viewProduct(p)
+    })
   },
 
   // Un cambio de stock por esta vía es un ajuste y exige motivo.
   async update(id: string, patch: Partial<ProductInput>, reason?: string): Promise<Product> {
     if (cloud) return rpc('product_update', { p_id: id, p_patch: patch, p_reason: reason ?? null })
-    const db = await loadDb()
-    const i = db.products.findIndex((p) => p.id === id)
-    if (i < 0) throw new ApiError(404, 'El producto ya no existe')
-    const before = db.products[i]
-    const stockChanges = patch.stock !== undefined && patch.stock !== before.stock
-    if (stockChanges) {
-      requirePermission('stock.ajustar')
-      if (!reason?.trim()) throw new ApiError(400, 'Indica el motivo del ajuste de stock')
-      if (!Number.isInteger(patch.stock) || patch.stock! < 0) throw new ApiError(400, 'El stock debe ser un número entero no negativo')
-    } else {
-      requirePermission('productos.editar')
-    }
-    const priceChanges = patch.price !== undefined && patch.price !== before.price
-    if (priceChanges) {
-      requirePermission('precios.editar')
-      if (!(patch.price! > 0)) throw new ApiError(400, 'El precio de venta tiene que ser mayor a $0')
-    }
-    // El costo solo lo cambia quien puede verlo (igual que en la nube).
-    if ('cost' in patch && !can(currentUser()?.role, 'costos.ver')) delete patch.cost
-    if (patch.sku) assertUniqueSku(db.products, patch.sku, id)
-    db.products[i] = { ...before, ...patch, updatedAt: new Date().toISOString() }
-    const writes = [save('products')]
-    if (logPriceChange(db, before, db.products[i], '')) writes.push(save('priceChanges'))
-    if (stockChanges) {
-      const delta = patch.stock! - before.stock
-      db.movements.unshift(movement(id, delta, 'ajuste', reason))
-      writes.push(save('movements'))
-      await audit('Ajuste de stock', `${before.name}: ${before.stock} → ${patch.stock} (${delta > 0 ? '+' : ''}${delta}). Motivo: ${reason}`)
-    }
-    if (patch.price !== undefined && patch.price !== before.price)
-      await audit('Cambio de precio', `${before.name}: ${formatPrice(before.price)} → ${formatPrice(patch.price)}`)
-    await Promise.all(writes)
-    return structuredClone(db.products[i])
+    const { product, before, stockChanges, priceChanges } = await changeLocal(['products', 'priceChanges', 'movements'], (db) => {
+      const { pricePending: _pending, internalCode: _internal, stockVersion: _version, ...allowedPatch } = patch
+      patch = allowedPatch
+      const i = db.products.findIndex((p) => p.id === id)
+      if (i < 0) throw new ApiError(404, 'El producto ya no existe')
+      const before = db.products[i]
+      const stockChanges = patch.stock !== undefined && patch.stock !== before.stock
+      if (stockChanges) {
+        requirePermission('stock.ajustar')
+        if (!reason?.trim()) throw new ApiError(400, 'Indica el motivo del ajuste de stock')
+        if (!Number.isInteger(patch.stock) || patch.stock! < 0) throw new ApiError(400, 'El stock debe ser un número entero no negativo')
+      } else {
+        requirePermission('productos.editar')
+      }
+      const priceChanges = patch.price !== undefined && patch.price !== before.price
+      if (priceChanges) {
+        requirePermission('precios.editar')
+        if (!(patch.price! > 0)) throw new ApiError(400, 'El precio de venta tiene que ser mayor a $0')
+      }
+      // El costo solo lo cambia quien puede verlo (igual que en la nube).
+      if ('cost' in patch && !can(currentUser()?.role, 'costos.ver')) delete patch.cost
+      if (patch.sku) assertUniqueSku(db.products, patch.sku, id)
+      db.products[i] = { ...before, ...patch, pricePending: priceChanges ? false : before.pricePending, internalCode: patch.sku && patch.sku !== before.sku ? false : before.internalCode, updatedAt: new Date().toISOString() }
+      logPriceChange(db, before, db.products[i], before.pricePending && priceChanges ? 'Precio aprobado' : '')
+      if (stockChanges) db.movements.unshift(movement(id, patch.stock! - before.stock, 'ajuste', reason))
+      return { product: viewProduct(db.products[i]), before, stockChanges, priceChanges }
+    })
+    if (stockChanges) await audit('Ajuste de stock', before.name + ': ' + before.stock + ' → ' + product.stock + ' · ' + reason)
+    if (priceChanges) await audit(before.pricePending ? 'Precio aprobado' : 'Cambio de precio', before.name + ': ' + formatPrice(before.price) + ' → ' + formatPrice(product.price))
+    return product
   },
 
   /** Historial de precios del producto (el más reciente primero). El costo solo para quien puede verlo. */

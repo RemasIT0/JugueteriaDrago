@@ -101,7 +101,7 @@ export function ListEntry() {
           <Button variant="primary" onClick={review} disabled={!text.trim()}>
             <ListChecks className="size-4" aria-hidden /> Revisar lista <Kbd className="ml-1 bg-white/15 text-inherit">{MOD} ↵</Kbd>
           </Button>
-          <p className="text-xs font-semibold text-ink-soft">Solo repone productos que ya están en el inventario. Los nuevos se cargan en «Carga continua» o «Desde archivo».</p>
+          <p className="text-xs font-semibold text-ink-soft">Solo repone productos que ya están en el inventario. Los nuevos se cargan en «Producto nuevo».</p>
         </div>
       </div>
 
@@ -247,7 +247,7 @@ function Row({
               ))}
             </div>
           )}
-          {r.status === 'no-encontrado' && !found.length && <p className="text-xs font-semibold text-ink-soft">Si es un producto nuevo, quítalo de la lista y cárgalo en «Carga continua».</p>}
+          {r.status === 'no-encontrado' && !found.length && <p className="text-xs font-semibold text-ink-soft">Si es un producto nuevo, quítalo de la lista y cárgalo en «Producto nuevo».</p>}
         </div>
       )}
     </motion.li>

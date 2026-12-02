@@ -114,7 +114,7 @@ export function InventoryTable({ rows, categories, discounts, sort, onSort, onOp
                 <StockPips product={p} />
               </div>
               <div role="cell" className="num col-start-2 text-sm font-bold text-ink-soft md:col-start-auto md:text-right md:text-[0.9375rem] md:text-ink">
-                <PromoPrice product={p} discounts={discounts} />
+                {p.pricePending ? <span className="text-xs font-black text-sol-ink">Precio pendiente</span> : <PromoPrice product={p} discounts={discounts} />}
               </div>
               <div role="cell" className="num hidden text-right text-sm font-semibold text-ink-soft md:block">
                 {formatDate(p.updatedAt)}

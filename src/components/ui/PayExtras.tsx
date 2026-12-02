@@ -1,6 +1,7 @@
 import { motion, AnimatePresence } from 'framer-motion'
 import clsx from 'clsx'
 import { quote, type CardPlan } from '@/lib/cards'
+import { money } from '@/lib/cash'
 import { formatPrice } from '@/lib/format'
 import type { PaymentMethod } from '@/types'
 import { Input } from './Field'
@@ -122,7 +123,7 @@ export function cashSuggestions(total: number) {
  * para no tener que escribir, y el vuelto bien grande.
  */
 export function CashChange({ total, value, onChange }: { total: number; value: string; onChange: (v: string) => void }) {
-  const paid = Number(value.replace(/\./g, '').replace(',', '.'))
+  const paid = money(value)
   const has = value.trim() !== '' && Number.isFinite(paid)
   const change = has ? Math.round((paid - total) * 100) / 100 : null
   return (
@@ -133,7 +134,7 @@ export function CashChange({ total, value, onChange }: { total: number; value: s
       </label>
       <div className="flex flex-wrap gap-1.5">
         <button type="button" onClick={() => onChange(String(total))} className="h-8 rounded-lg bg-surface px-2.5 text-xs font-extrabold shadow-card hover:bg-turquesa-wash">
-          Justo
+          Pago justo
         </button>
         {cashSuggestions(total).map((v) => (
           <button key={v} type="button" onClick={() => onChange(String(v))} className="num h-8 rounded-lg bg-surface px-2.5 text-xs font-extrabold shadow-card hover:bg-turquesa-wash">

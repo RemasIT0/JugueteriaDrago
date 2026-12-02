@@ -210,6 +210,7 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
                 {status.lastClosedBy ? ` (último cierre: ${status.lastClosedBy})` : ' (comienzo del día)'}
               </p>
             </div>
+            {status.salesCount !== undefined && <p className="text-sm font-bold">{status.salesCount} ventas · {status.refundsCount ?? 0} devoluciones del turno</p>}
             {status.byMethod.length === 0 ? (
               <p className="rounded-2xl bg-sunken px-4 py-8 text-center text-sm font-semibold text-ink-soft">Todavía no hubo movimientos en este turno.</p>
             ) : (
@@ -217,7 +218,7 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
                 <thead>
                   <tr className="text-left text-xs font-extrabold text-ink-soft">
                     <th className="pb-2 font-extrabold">Medio</th>
-                    <th className="pb-2 text-right font-extrabold">Ventas</th>
+                    <th className="pb-2 text-right font-extrabold">Cobros</th>
                     <th className="pb-2 text-right font-extrabold">Devol.</th>
                     <th className="pb-2 text-right font-extrabold">Neto</th>
                   </tr>
@@ -242,7 +243,7 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
                 </tfoot>
               </table>
             )}
-            <p className="text-xs font-semibold text-ink-soft">Débito, crédito, transferencia y Mercado Pago se controlan contra el resumen de cada uno. Las compras de prueba no cuentan.</p>
+            <p className="text-xs font-semibold text-ink-soft">Débito, crédito, transferencia y Mercado Pago se controlan contra el resumen de cada uno. Las compras de prueba quedan fuera del arqueo. Un pago combinado figura en cada medio utilizado.</p>
           </section>
 
           <form onSubmit={(e) => (e.preventDefault(), void close())} className="flex flex-col gap-4 rounded-3xl bg-surface p-5 shadow-card" aria-labelledby="arqueo">

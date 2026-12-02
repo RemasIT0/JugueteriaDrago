@@ -1,3 +1,6 @@
+import { teamRequestsApi } from '@/services/teamRequests'
+import { archiveExchangeEvidence, clearExchangeEvidence, readArchivedExchanges, readExchangeEvidence, saveExchangeEvidence } from './exchangeEvidence'
+import type { ExchangeInput } from '@/services/commerce'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   LuCamera as Camera,
@@ -21,6 +24,9 @@ import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
 import { Field, Input } from '@/components/ui/Field'
 import { CardPicker, CashChange } from '@/components/ui/PayExtras'
+import { CombinedPayment, parsePaymentRows, startCombined } from '@/components/ui/CombinedPayment'
+import { paymentSummary, quotePayments } from '@/lib/payments'
+import { money } from '@/lib/cash'
 import { paymentDetail, quote } from '@/lib/cards'
 import { toast } from '@/components/ui/Toaster'
 import { formatDate, formatPrice, opId, uid } from '@/lib/format'
@@ -35,7 +41,7 @@ import { matches, toSearchable } from '@/lib/search'
 import { unitsSold } from '@/lib/forecast'
 import { useAuth, useCan } from '@/stores/auth'
 import { clearTicket, loadHeld, loadTicket, MAX_HELD, saveHeld, saveTicket, type HeldTicket } from './ticketStore'
-import { ask } from '@/lib/ask'
+import { ask, askText } from '@/lib/ask'
 import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
 import type { InvoiceType, PaymentMethod, Sale } from '@/types'
@@ -77,6 +83,8 @@ export default function SellPage() {
   // El ticket que quedó armado antes de recargar (o de un corte) se recupera al entrar.
   const userId = useAuth((s) => s.user?.id ?? 'anon')
   const [saved] = useState(() => loadTicket(userId))
+  const [archivedExchanges, setArchivedExchanges] = useState(() => readArchivedExchanges(userId))
+  const [pendingExchange, setPendingExchange] = useState(() => readExchangeEvidence(userId))
   const [held, setHeld] = useState<HeldTicket[]>(() => loadHeld(userId))
   const [q, setQ] = useState('')
   const [lines, setLines] = useState<Line[]>(() => saved?.lines ?? [])
@@ -84,6 +92,13 @@ export default function SellPage() {
   const [card, setCard] = useState<string | null>(() => saved?.card ?? null)
   const [installments, setInstallments] = useState(() => saved?.installments ?? 1)
   const [cash, setCash] = useState('')
+  const [split, setSplit] = useState(saved?.split ?? false)
+  const [paymentRows, setPaymentRows] = useState(() => saved?.paymentRows ?? startCombined())
+  const [paymentReference, setPaymentReference] = useState(saved?.paymentReference ?? '')
+  const [couponOpen, setCouponOpen] = useState(!!saved?.coupon)
+  const [promotionsOpen, setPromotionsOpen] = useState(false)
+  const [emptied, setEmptied] = useState<HeldTicket['ticket'] | null>(null)
+  const [returnMode, setReturnMode] = useState<'devolucion' | 'cambio' | null>(null)
   const [invoice, setInvoice] = useState<InvoiceType>(() => saved?.invoice ?? 'B')
   const [name, setName] = useState(() => saved?.name ?? '')
   const [doc, setDoc] = useState(() => saved?.doc ?? '')
@@ -130,7 +145,7 @@ export default function SellPage() {
   useEffect(() => {
     if (original) return
     if (!lines.length) return clearTicket(userId)
-    saveTicket(userId, { lines, pay, card, installments, invoice, name, doc, coupon, requestId: requestId.current })
+    saveTicket(userId, { lines, pay, card, installments, invoice, name, doc, coupon, split, paymentRows, paymentReference, requestId: requestId.current })
   }, [userId, lines, pay, card, installments, invoice, name, doc, coupon, original])
 
   useEffect(() => saveHeld(userId, held), [userId, held])
@@ -153,6 +168,17 @@ export default function SellPage() {
 
   // Desde Facturación: /vender?devolver=<id de la venta>
   useEffect(() => {
+    const authorization = params.get('autorizacion')
+    if (authorization) {
+      setParams({}, { replace: true })
+      void teamRequestsApi.authorizedSale(authorization).then(pickOriginal).catch((error) => toast({ tone: 'error', text: error.message }))
+      return
+    }
+    if (params.get('promociones')) {
+      setPromotionsOpen(true)
+      setParams({}, { replace: true })
+      return
+    }
     const id = params.get('devolver')
     if (!id) return
     const sale = useSales.getState().sales.find((s) => s.id === id)
@@ -164,9 +190,17 @@ export default function SellPage() {
       else setFinding(true)
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [params, setParams])
 
   const pickOriginal = (sale: Sale) => {
+    if (lines.length) {
+      if (held.length >= MAX_HELD) return toast({ tone: 'error', text: 'Cobra o retira un ticket en espera antes de iniciar la devolución.' })
+      holdCurrent()
+    }
+    setReturnMode(null)
+    setSplit(false)
+    setPaymentRows(startCombined())
+    setPaymentReference('')
     setOriginal(sale)
     setReturns({})
     setFinding(false)
@@ -178,6 +212,7 @@ export default function SellPage() {
     setOriginal(null)
     setReturns({})
     setReason('')
+    setReturnMode(null)
     setFinding(false)
   }
 
@@ -197,7 +232,7 @@ export default function SellPage() {
   const quick = useMemo(() => {
     const sold = unitsSold(sales, Date.now() - 30 * 864e5, Date.now())
     return products
-      .filter((p) => !p.syncState && p.stock > 0)
+      .filter((p) => !p.syncState && p.stock > 0 && !p.pricePending)
       .sort((a, b) => (sold.get(b.id) ?? 0) - (sold.get(a.id) ?? 0) || a.name.localeCompare(b.name, 'es'))
       .slice(0, 8)
   }, [products, sales])
@@ -218,7 +253,6 @@ export default function SellPage() {
   const newTotal = round2(afterPromos * (1 - (exchange ? 0 : (coupon?.percent ?? 0)) / 100))
   // Recargo por cuotas (misma cuenta que hace la base al cobrar). En cambios no se ofrecen cuotas.
   const payQuote = quote(settings?.cards ?? [], pay, exchange ? null : card, exchange ? 1 : installments, newTotal)
-  const chargeTotal = !exchange && payQuote.ok ? payQuote.total : newTotal
   // Lo que pagó por lo que devuelve (con su promo y su cupón de entonces).
   const retRows = original
     ? original.items
@@ -232,17 +266,25 @@ export default function SellPage() {
   // Neto: positivo paga el cliente, negativo se le devuelve.
   const net = round2(newTotal - credit)
   const units = rows.reduce((a, r) => a + r.qty, 0)
-  const cashN = Number(cash.replace(/\./g, '').replace(',', '.'))
-  const change = pay === 'efectivo' && net > 0 && cash.trim() && Number.isFinite(cashN) ? round2(cashN - net) : null
+  const parts = split && (!exchange || net !== 0) ? parsePaymentRows(paymentRows) : undefined
+  const splitQuote = parts && quotePayments(parts, exchange ? Math.abs(net) : newTotal, settings?.cards ?? [], exchange)
+  const splitOk = !parts || (splitQuote?.ok === true && splitQuote.balance === 0)
+  const chargeTotal = splitQuote?.ok ? splitQuote.total : !exchange && payQuote.ok ? payQuote.total : newTotal
+  const cashDue = split ? (parts?.find((p) => p.method === 'efectivo')?.amount ?? 0) : pay === 'efectivo' ? (exchange ? Math.max(0, net) : chargeTotal) : 0
+  const cashN = money(cash)
+  const change = cashDue > 0 && (!exchange || net > 0) && cash.trim() && Number.isFinite(cashN) ? round2(cashN - cashDue) : null
 
   const add = (id: string) => {
+    if (original && returnMode !== 'cambio') return
     const p = byId.get(id)
     if (!p) return
+    if (p.pricePending) return toast({ tone: 'error', text: 'El dueño todavía tiene que aprobar el precio de este producto.' })
     const inTicket = lines.find((l) => l.productId === id)?.qty ?? 0
     if (inTicket >= p.stock) {
       toast({ tone: 'error', text: p.stock ? `Solo hay ${p.stock} de «${p.name}» en stock.` : `«${p.name}» no tiene stock.` })
       return
     }
+    setEmptied(null)
     setLines((ls) => (inTicket ? ls.map((l) => (l.productId === id ? { ...l, qty: l.qty + 1 } : l)) : [...ls, { productId: id, qty: 1 }]))
     setError(null)
     setDone(null)
@@ -281,6 +323,8 @@ export default function SellPage() {
       const c = await discountsApi.checkCoupon(couponText.trim())
       if (!c) toast({ tone: 'error', text: 'Ese cupón no existe o ya venció.' })
       setCoupon(c)
+    } catch (error) {
+      toast({ tone: 'error', text: error instanceof Error ? error.message : 'No se pudo comprobar el cupón.' })
     } finally {
       setCouponBusy(false)
     }
@@ -289,9 +333,13 @@ export default function SellPage() {
   const reset = () => {
     setLines([])
     setCash('')
+    setSplit(false)
+    setPaymentRows(startCombined())
+    setPaymentReference('')
     setName('')
     setDoc('')
     setCoupon(null)
+    setCouponOpen(false)
     setCouponText('')
     setInvoice('B')
     setMore(false)
@@ -306,7 +354,8 @@ export default function SellPage() {
   // ── Tickets en espera: atender a otro cliente sin perder el ticket armado ──
   const clampLines = (ls: Line[]) =>
     ls.filter((l) => byId.has(l.productId)).map((l) => ({ ...l, qty: Math.min(l.qty, byId.get(l.productId)!.stock) })).filter((l) => l.qty > 0)
-  const current = () => ({ lines, pay, card, installments, invoice, name, doc, coupon })
+  const current = () => ({ lines, pay, card, installments, invoice, name, doc, coupon, split, paymentRows, paymentReference })
+  const clearCurrent = () => { setEmptied(current()); reset() }
   const nextLabel = (list: HeldTicket[]) => {
     for (let n = 1; ; n++) if (!list.some((h) => h.label === `Cliente ${n}`)) return `Cliente ${n}`
   }
@@ -318,12 +367,8 @@ export default function SellPage() {
     reset()
     toast({ tone: 'ok', text: `Ticket de ${label} en espera. Ya puedes atender al siguiente.` })
   }
-  const resume = (h: HeldTicket) => {
-    const t = h.ticket
+  const restore = (t: HeldTicket['ticket']) => {
     const ls = clampLines(t.lines)
-    const rest = held.filter((x) => x.id !== h.id)
-    // Si había un ticket armado, pasa a la espera en su lugar.
-    setHeld(lines.length ? [...rest, { id: uid('esp'), label: name.trim() || nextLabel(rest), savedAt: Date.now(), ticket: current() }] : rest)
     setLines(ls)
     setPay(t.pay)
     setCard(t.card)
@@ -333,10 +378,20 @@ export default function SellPage() {
     setDoc(t.doc)
     setCoupon(t.coupon)
     setCouponText(t.coupon?.code ?? '')
+    setCouponOpen(!!t.coupon)
+    setSplit(!!t.split)
+    setPaymentRows(t.paymentRows ?? startCombined())
+    setPaymentReference(t.paymentReference ?? '')
     setCash('')
     setError(null)
     setDone(null)
-    const lost = t.lines.reduce((a, l) => a + l.qty, 0) - ls.reduce((a, l) => a + l.qty, 0)
+    return t.lines.reduce((a, l) => a + l.qty, 0) - ls.reduce((a, l) => a + l.qty, 0)
+  }
+  const resume = (h: HeldTicket) => {
+    const rest = held.filter((x) => x.id !== h.id)
+    // Si había un ticket armado, pasa a la espera en su lugar.
+    setHeld(lines.length ? [...rest, { id: uid('esp'), label: name.trim() || nextLabel(rest), savedAt: Date.now(), ticket: current() }] : rest)
+    const lost = restore(h.ticket)
     toast({ tone: lost ? 'error' : 'ok', text: `Retomaste el ticket de ${h.label}${lost ? `. Se quitaron ${lost} unidades que ya no hay en stock.` : '.'}` })
   }
   const discard = async (h: HeldTicket) => {
@@ -359,11 +414,14 @@ export default function SellPage() {
   }
   const chargeNow = async () => {
     setError(null)
+    if (!splitOk) return setError('Completa el reparto hasta que el saldo sea cero.')
     if (change !== null && change < 0) {
       setError(`Faltan ${formatPrice(-change)}: el cliente pagó menos que el total.`)
       return
     }
     if (original) {
+      if (!returnMode) return setError('Elige devolución o cambio.')
+      if (returnMode === 'cambio' && !rows.length) return setError('Agrega el juguete que se lleva.')
       if (!returningUnits) return setError('Elige qué devuelve el cliente.')
       if (!reason.trim()) return setError('Escribe el motivo de la devolución (talle, falla, no le gustó…).')
       // Para reclamar al proveedor hace falta decir qué daño tiene.
@@ -371,8 +429,9 @@ export default function SellPage() {
         return setError('Marca qué daño tiene lo que se reclama al proveedor (roto, faltan piezas…).')
       setBusy(true)
       requestId.current ??= opId()
+      let savedEvidence = false
       try {
-        const res = await returnsApi.exchange({
+        const exchangeInput: ExchangeInput = {
           requestId: requestId.current,
           saleId: original.id,
           returns: Object.entries(returns)
@@ -387,11 +446,24 @@ export default function SellPage() {
               damageNote: r.condition === 'apto' ? '' : damageText(r.damage ?? emptyDamage()),
             })),
           items: rows.map((r) => ({ productId: r.productId, qty: r.qty })),
-          paymentMethod: pay,
+          paymentMethod: parts?.[0]?.method ?? pay,
+          payments: parts,
+          paymentReference: paymentReference.trim() || undefined,
           reason,
           registerId: deviceRegister.register?.id ?? null,
           outOfWindow: !!original.outOfWindow,
-        })
+          authorizationId: original.authorizationId,
+        }
+        if (parts?.some((p) => p.method !== 'efectivo') || (!parts && pay !== 'efectivo' && net !== 0)) {
+          if (pendingExchange && pendingExchange.input.requestId !== exchangeInput.requestId)
+            throw new Error('Primero recupera la operación externa pendiente para conservar su referencia.')
+          const evidence = { at: new Date().toISOString(), amount: net, input: exchangeInput }
+          saveExchangeEvidence(userId, evidence)
+          setPendingExchange(evidence)
+          savedEvidence = true
+        }
+        const res = await returnsApi.exchange(exchangeInput)
+        if (savedEvidence) { clearExchangeEvidence(userId); setPendingExchange(null) }
         void useInventory.getState().refreshProducts()
         if (useSales.getState().status === 'ready') void useSales.getState().load(true)
         setDone({ docs: [res.credit, ...(res.sale ? [res.sale] : [])], change, net })
@@ -408,10 +480,10 @@ export default function SellPage() {
       setError('Para factura A hacen falta la razón social y un CUIT de 11 dígitos.')
       return
     }
-    if (!payQuote.ok) return setError(payQuote.error)
+    if (!split && !payQuote.ok) return setError(payQuote.error)
     setBusy(true)
     requestId.current ??= opId()
-    saveTicket(userId, { lines, pay, card, installments, invoice, name, doc, coupon, requestId: requestId.current })
+    saveTicket(userId, { lines, pay, card, installments, invoice, name, doc, coupon, split, paymentRows, paymentReference, requestId: requestId.current })
     const digits = doc.replace(/\D/g, '')
     const input: CheckoutInput = {
       requestId: requestId.current,
@@ -419,9 +491,11 @@ export default function SellPage() {
       items: rows.map((r) => ({ productId: r.productId, qty: r.qty })),
       couponCode: coupon?.code,
       customer: { name: name.trim() || 'Consumidor final', email: '', docType: invoice === 'A' ? 'CUIT' : digits ? 'DNI' : '', doc: digits },
-      paymentMethod: pay,
-      card,
-      installments,
+      paymentMethod: split ? 'efectivo' : pay,
+      payments: parts,
+      paymentReference: paymentReference.trim() || undefined,
+      card: split ? null : card,
+      installments: split ? 1 : installments,
       invoiceType: invoice,
       test: false,
       registerId: deviceRegister.register?.id ?? null,
@@ -455,6 +529,22 @@ export default function SellPage() {
 
   const print = (s: Sale) => settings && !printInvoice(s, settings) && toast({ tone: 'error', text: 'El navegador bloqueó la ventana de impresión. Permite ventanas emergentes.' })
   const showTotals = rows.length > 0 || exchange
+  const recoverExchange = async () => {
+    if (!pendingExchange || charging.current) return
+    charging.current = true
+    setBusy(true)
+    try {
+      const result = await returnsApi.exchange(pendingExchange.input)
+      clearExchangeEvidence(userId)
+      setPendingExchange(null)
+      setDone({ docs: [result.credit, ...(result.sale ? [result.sale] : [])], change: null, net: pendingExchange.amount })
+      void useInventory.getState().refreshProducts()
+      reset()
+    } catch (error) {
+      toast({ tone: 'error', text: error instanceof Error ? error.message : 'La operación sigue pendiente.' })
+    } finally { setBusy(false); charging.current = false }
+  }
+
   const actionLabel = exchange ? (net > 0 ? `Cobrar diferencia ${formatPrice(net)}` : net < 0 ? `Devolver ${formatPrice(-net)}` : 'Confirmar cambio') : `Cobrar ${formatPrice(chargeTotal)}`
 
   return (
@@ -473,8 +563,48 @@ export default function SellPage() {
       </header>
 
       <RegisterPicker />
+      <Button variant="secondary" size="sm" className="self-start" aria-expanded={promotionsOpen} onClick={() => setPromotionsOpen(!promotionsOpen)}>Promociones vigentes</Button>
+      {promotionsOpen && <section className="rounded-2xl bg-surface p-4 shadow-card" aria-label="Promociones vigentes">
+        {discounts.some((d) => d.active && (!d.startsAt || Date.parse(d.startsAt) <= Date.now()) && (!d.endsAt || Date.parse(d.endsAt) > Date.now())) ? <ul className="space-y-2">
+          {discounts.filter((d) => d.active && (!d.startsAt || Date.parse(d.startsAt) <= Date.now()) && (!d.endsAt || Date.parse(d.endsAt) > Date.now())).map((d) => (
+            <li key={d.id} className="text-sm"><strong>{d.name} · {d.percent}%</strong> · {d.kind === 'cupon' ? 'Requiere código del cliente' : d.kind === 'categoria' ? (categories.find((c) => c.id === d.targetId)?.name ?? 'Categoría') : d.kind === 'temporada' ? 'Temporada' : 'Juguetes seleccionados'}{d.endsAt && ' · hasta ' + formatDate(d.endsAt)}</li>
+          ))}
+        </ul> : <p className="text-sm font-semibold">No hay promociones vigentes.</p>}
+      </section>}
+      {pendingExchange && <section role="status" className="rounded-2xl bg-sol-wash p-3 text-sm font-bold text-sol-ink">
+        <p>Operación externa por conciliar · {formatPrice(Math.abs(pendingExchange.amount))} · {new Date(pendingExchange.at).toLocaleString('es-AR')}</p>
+        <p className="my-2">Verifica el movimiento con el medio de pago antes de recuperar el registro. Recuperarlo no vuelve a cobrar ni reintegrar en la terminal.</p>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" size="sm" disabled={busy} onClick={() => void recoverExchange()}>Recuperar registro</Button>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={async () => {
+            const resolution = await askText({ title: 'Archivar operación externa conciliada', message: 'Comprueba el movimiento en la terminal y revisa los comprobantes antes de archivar.', label: 'Cómo se resolvió', maxLength: 300 })
+            if (!resolution) return
+            try {
+              archiveExchangeEvidence(userId, pendingExchange, resolution)
+              setPendingExchange(null)
+              setArchivedExchanges(readArchivedExchanges(userId))
+            } catch (error) { toast({ tone: 'error', text: error instanceof Error ? error.message : 'No se pudo archivar la operación.' }) }
+          }}>Archivar conciliación</Button>
+        </div>
+      </section>}
+
+      {!!archivedExchanges.length && <details className="rounded-2xl bg-surface p-3 text-sm"><summary className="cursor-pointer font-bold">Conciliaciones de este equipo</summary>
+        <ul className="space-y-2 pt-2">{archivedExchanges.map((entry) => <li key={entry.input.requestId ?? entry.at}>
+          {new Date(entry.at).toLocaleString('es-AR')} · {formatPrice(Math.abs(entry.amount))} · {entry.resolution}
+        </li>)}</ul>
+      </details>}
 
       <AnimatePresence initial={false}>{finding && <FindOriginal onPick={pickOriginal} onClose={() => setFinding(false)} />}</AnimatePresence>
+      {finding && <Button variant="ghost" size="sm" className="self-start" onClick={async () => {
+        const ticket = await askText({ title: 'Solicitar devolución fuera de plazo', label: 'Comprobante', placeholder: 'Ej.: B-12', maxLength: 10 })
+        if (!ticket) return
+        const reason = await askText({ title: '¿Por qué se solicita la devolución?', label: 'Motivo', maxLength: 300 })
+        if (!reason) return
+        try {
+          await teamRequestsApi.create('devolucion', ticket, reason)
+          toast({ tone: 'ok', text: 'Solicitud registrada. Consulta la bandeja para ver la respuesta.' })
+        } catch (error) { toast({ tone: 'error', text: error instanceof Error ? error.message : 'No se pudo enviar la solicitud.' }) }
+      }}>Solicitar autorización fuera de plazo</Button>}
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_26rem]">
         <div className="flex flex-col gap-5">
@@ -488,8 +618,18 @@ export default function SellPage() {
             />
           )}
 
+          {original && <section className="flex flex-col gap-3 rounded-3xl bg-surface p-4 shadow-card">
+            <h2 className="font-black">2. Motivo y tipo de operación</h2>
+            <Field label="Motivo de la devolución" htmlFor="ex-reason">
+              <Input id="ex-reason" value={reason} maxLength={120} onChange={(e) => setReason(e.target.value)} placeholder="Ej.: Falla de fábrica" className="h-10" />
+            </Field>
+            <div className="flex flex-wrap gap-2">
+              <Button variant={returnMode === 'devolucion' ? 'primary' : 'secondary'} disabled={!returningUnits || !reason.trim()} onClick={() => { setReturnMode('devolucion'); setLines([]); setSplit(false) }}>Devolver dinero</Button>
+              <Button variant={returnMode === 'cambio' ? 'primary' : 'secondary'} disabled={!returningUnits || !reason.trim()} onClick={() => setReturnMode('cambio')}>Cambiar por otro juguete</Button>
+            </div>
+          </section>}
           {/* Buscar y agregar */}
-          <section className="flex flex-col gap-3 rounded-3xl bg-surface p-4 shadow-card sm:p-5" aria-label={exchange ? 'Lo que se lleva a cambio' : 'Agregar productos'}>
+          {(!exchange || returnMode === 'cambio') && <section className="flex flex-col gap-3 rounded-3xl bg-surface p-4 shadow-card sm:p-5" aria-label={exchange ? 'Lo que se lleva a cambio' : 'Agregar productos'}>
             {exchange && <h2 className="font-black">¿Se lleva algo a cambio? (opcional)</h2>}
             <form
               className="flex gap-2"
@@ -532,7 +672,7 @@ export default function SellPage() {
                     <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                       {quick.map((p) => {
                         const inTicket = lines.find((l) => l.productId === p.id)?.qty ?? 0
-                        const out = p.stock - inTicket <= 0
+                        const out = p.stock - inTicket <= 0 || !!p.pricePending
                         return (
                           <li key={p.id}>
                             <button
@@ -575,12 +715,12 @@ export default function SellPage() {
                         <span className="min-w-0 flex-1">
                           <span className="block truncate font-extrabold">{p.name}</span>
                           <span className="num block truncate text-xs font-semibold text-ink-soft">
-                            {p.sku} · {p.stock ? `${p.stock - inTicket} disponibles` : 'Sin stock'}
+                            {p.sku} · {p.pricePending ? 'Precio pendiente' : p.stock ? `${p.stock - inTicket} disponibles` : 'Sin stock'}
                             {inTicket > 0 && ` · ${inTicket} en el ticket`}
                           </span>
                         </span>
                         <span className="text-right">
-                          <span className="num block font-black">{formatPrice(price.final)}</span>
+                          <span className="num block font-black">{p.pricePending ? 'Precio pendiente' : formatPrice(price.final)}</span>
                           {price.percent > 0 && <span className="num block text-xs font-bold text-coral-ink">−{price.percent}%</span>}
                         </span>
                         {!out && <Plus className="size-5 shrink-0 text-ink-soft" aria-hidden />}
@@ -590,7 +730,7 @@ export default function SellPage() {
                 })}
               </ul>
             )}
-          </section>
+          </section>}
         </div>
 
         {/* Ticket */}
@@ -627,7 +767,7 @@ export default function SellPage() {
                   {done.net > 0
                     ? `Cobrado ${formatPrice(done.net)} con ${paymentDetail(settings?.cards, done.docs[done.docs.length - 1], paymentLabel(done.docs[done.docs.length - 1].paymentMethod).toLowerCase(), formatPrice)}`
                     : done.net < 0
-                      ? `Se devolvieron ${formatPrice(-done.net)} en ${paymentLabel(done.docs[0].paymentMethod).toLowerCase()}`
+                      ? `Se devolvieron ${formatPrice(-done.net)} en ${paymentSummary(done.docs[0])}`
                       : 'Sin diferencia de dinero'}
                   {done.change !== null && done.change > 0 && (
                     <>
@@ -659,13 +799,14 @@ export default function SellPage() {
                 </button>
               )}
               {(rows.length > 0 || exchange) && (
-                <button onClick={reset} className="text-sm font-extrabold text-ink-soft hover:text-peligro">
+                <button onClick={exchange ? reset : clearCurrent} className="text-sm font-extrabold text-ink-soft hover:text-peligro">
                   {exchange ? 'Cancelar' : 'Vaciar'}
                 </button>
               )}
             </div>
           </div>
 
+          {!exchange && !rows.length && emptied && <Button variant="secondary" size="sm" onClick={() => { restore(emptied); setEmptied(null) }}>Deshacer vaciado</Button>}
           {!exchange && held.length > 0 && (
             <div className="flex flex-col gap-1.5" aria-label="Tickets en espera">
               <span className="text-xs font-extrabold text-ink-soft">En espera · tócalo para retomarlo</span>
@@ -731,7 +872,7 @@ export default function SellPage() {
             </ul>
           )}
 
-          {showTotals && (
+          {showTotals && (!exchange || !!returnMode) && (
             <>
               <dl className="flex flex-col gap-1 text-sm">
                 {exchange ? (
@@ -759,7 +900,7 @@ export default function SellPage() {
                     )}
                   </>
                 )}
-                {!exchange && payQuote.ok && payQuote.surcharge > 0 && (
+                {!exchange && !split && payQuote.ok && payQuote.surcharge > 0 && (
                   <div className="flex justify-between font-semibold text-ink-soft">
                     <dt>Recargo {payQuote.installments} cuotas (+{payQuote.percent}%)</dt>
                     <dd className="num">+{formatPrice(payQuote.surcharge)}</dd>
@@ -774,6 +915,7 @@ export default function SellPage() {
               {(!exchange || net !== 0) && (
                 <div className="flex flex-col gap-2">
                   <span className="text-xs font-extrabold text-ink-soft">{exchange && net < 0 ? 'Se devuelve con' : 'Medio de pago'}</span>
+                  {split ? <CombinedPayment rows={paymentRows} onChange={setPaymentRows} base={exchange ? Math.abs(net) : newTotal} cards={settings?.cards ?? []} exchange={exchange} /> : <>
                   <div role="radiogroup" aria-label="Medio de pago" className="flex flex-wrap gap-1.5">
                     {PAYMENTS.map((m) => (
                       <button
@@ -797,16 +939,36 @@ export default function SellPage() {
                       onChange={(v) => (setCard(v.card), setInstallments(v.installments))}
                     />
                   )}
-                  {pay === 'efectivo' && net > 0 && <CashChange total={net} value={cash} onChange={setCash} />}
+                  {pay !== 'efectivo' && <div className="flex flex-col gap-1">
+                    <Input aria-label="Referencia externa" placeholder="Referencia externa (opcional)" maxLength={120} value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} />
+                    <p className="text-xs font-semibold text-ink-soft">El sistema registra el pago. Verifícalo en la terminal o aplicación.</p>
+                  </div>}
+                  </>}
+                  <Button size="sm" variant="ghost" className="self-start" onClick={() => { setSplit(!split); setCash('') }}>{split ? 'Usar un solo medio' : 'Dividir pago'}</Button>
+                  {cashDue > 0 && (!exchange || net > 0) && <CashChange total={cashDue} value={cash} onChange={setCash} />}
                 </div>
               )}
 
-              {exchange ? (
-                <Field label="Motivo de la devolución" htmlFor="ex-reason">
-                  <Input id="ex-reason" value={reason} maxLength={120} onChange={(e) => setReason(e.target.value)} placeholder="Ej.: talle, falla de fábrica, no le gustó" className="h-10" />
-                </Field>
-              ) : (
+              {!exchange && (
                 <div className="flex flex-col gap-2">
+                  <Button size="sm" variant="secondary" className="self-start" aria-expanded={couponOpen} onClick={() => setCouponOpen(!couponOpen)}>{coupon ? 'Ver cupón aplicado' : 'Aplicar cupón'}</Button>
+                  {couponOpen && <>
+                {coupon ? (
+                  <p className="flex items-center gap-2 rounded-xl bg-coral-wash px-3 py-2 text-sm font-bold text-coral-ink">
+                    <Ticket className="size-4" aria-hidden /> Cupón {coupon.code} −{coupon.percent}%
+                    <button onClick={() => setCoupon(null)} aria-label="Quitar cupón" className="ml-auto grid size-6 place-items-center rounded-full hover:bg-coral/20">
+                      <X className="size-4" aria-hidden />
+                    </button>
+                  </p>
+                ) : (
+                  <form className="flex gap-2" onSubmit={(e) => (e.preventDefault(), void applyCoupon())}>
+                    <Input value={couponText} onChange={(e) => setCouponText(e.target.value.toUpperCase())} placeholder="Cupón" aria-label="Cupón" className="h-10" />
+                    <Button type="submit" size="sm" variant="secondary" className="h-10" disabled={couponBusy || !couponText.trim()}>
+                      {couponBusy ? <Loader2 className="size-4 animate-spin" /> : 'Aplicar'}
+                    </Button>
+                  </form>
+                )}
+                  </>}
                   {/* Lo que no hace falta en una venta común queda plegado en una línea con su resumen. */}
                   <button
                     type="button"
@@ -819,25 +981,10 @@ export default function SellPage() {
                       {invoice === 'X' ? 'Comprob. X' : `Factura ${invoice}`} · {name.trim() || 'Consumidor final'}
                       {coupon ? ` · cupón ${coupon.code}` : ''}
                     </span>
-                    {invoice !== 'A' && <span className="shrink-0 text-turquesa-ink">{moreOpen ? 'Ocultar' : 'Cupón, cliente o factura'}</span>}
+                    {invoice !== 'A' && <span className="shrink-0 text-turquesa-ink">{moreOpen ? 'Ocultar' : 'Datos del cliente y comprobante'}</span>}
                   </button>
                   {moreOpen && (
                     <>
-                      {coupon ? (
-                        <p className="flex items-center gap-2 rounded-xl bg-coral-wash px-3 py-2 text-sm font-bold text-coral-ink">
-                          <Ticket className="size-4" aria-hidden /> Cupón {coupon.code} −{coupon.percent}%
-                          <button onClick={() => setCoupon(null)} aria-label="Quitar cupón" className="ml-auto grid size-6 place-items-center rounded-full hover:bg-coral/20">
-                            <X className="size-4" aria-hidden />
-                          </button>
-                        </p>
-                      ) : (
-                        <form className="flex gap-2" onSubmit={(e) => (e.preventDefault(), void applyCoupon())}>
-                          <Input value={couponText} onChange={(e) => setCouponText(e.target.value.toUpperCase())} placeholder="Cupón" aria-label="Cupón" className="h-10" />
-                          <Button type="submit" size="sm" variant="secondary" className="h-10" disabled={couponBusy || !couponText.trim()}>
-                            {couponBusy ? <Loader2 className="size-4 animate-spin" /> : 'Aplicar'}
-                          </Button>
-                        </form>
-                      )}
                       <div role="radiogroup" aria-label="Comprobante" className="grid grid-cols-3 gap-1.5">
                         {(
                           [
@@ -881,7 +1028,7 @@ export default function SellPage() {
               )}
 
               <div ref={chargeRef} className="flex flex-col">
-                <Button variant={exchange && net < 0 ? 'danger' : 'primary'} className="h-14 text-lg" disabled={busy || (exchange && !returningUnits)} onClick={() => void charge()}>
+                <Button variant={exchange && net < 0 ? 'danger' : 'primary'} className="h-14 text-lg" disabled={busy || !splitOk || (exchange && (!returningUnits || (returnMode === 'cambio' && !rows.length)))} onClick={() => void charge()}>
                   {busy ? <Loader2 className="size-5 animate-spin" /> : exchange ? <Repeat className="size-5" aria-hidden /> : <Check className="size-5" strokeWidth={3} aria-hidden />} {actionLabel}
                 </Button>
               </div>
@@ -1034,7 +1181,7 @@ function ReturnPicker({
     <motion.section initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-3 rounded-3xl border-2 border-coral/50 bg-surface p-4 shadow-card sm:p-5" aria-label="Lo que devuelve">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="font-black">¿Qué devuelve?</h2>
+          <h2 className="font-black">1. ¿Qué devuelve?</h2>
           <p className="num text-sm font-semibold text-ink-soft">
             {invoiceLabel(sale)} · {sale.customer.name} · {formatDate(sale.at)}
             {sale.couponPercent > 0 && ` · cupón −${sale.couponPercent}%`}

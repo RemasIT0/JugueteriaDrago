@@ -11,7 +11,7 @@ import { money } from '@/lib/cash'
 import { formatDate, formatPrice, uid } from '@/lib/format'
 import { useSessionState } from '@/hooks/useSessionState'
 import { onExternalChange } from '@/services/localDb'
-import { purchaseLabel, purchasesApi } from '@/services/purchases'
+import { purchaseLabel, purchaseOpen, purchaseRemaining, purchasesApi } from '@/services/purchases'
 import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
 import type { Purchase } from '@/types'
@@ -34,6 +34,7 @@ export function SupplierTabs() {
 
 const TONE: Record<Purchase['status'], string> = {
   'en camino': 'bg-sol-wash text-sol-ink',
+  parcial: 'bg-cielo-wash text-cielo-ink',
   recibida: 'bg-turquesa-wash text-turquesa-ink',
   cancelada: 'bg-sunken text-ink-soft',
 }
@@ -83,7 +84,7 @@ export default function PurchasesPage() {
         )}
       </header>
 
-      {creating && <PurchaseForm open={list?.filter((c) => c.status === 'en camino') ?? []} onCancel={() => setCreating(false)} onSaved={() => (setCreating(false), load())} />}
+      {creating && <PurchaseForm open={list?.filter(purchaseOpen) ?? []} onCancel={() => setCreating(false)} onSaved={() => (setCreating(false), load())} />}
 
       {error ? (
         <div role="alert" className="flex flex-col items-start gap-3 rounded-2xl bg-peligro-wash px-4 py-3 text-sm font-bold text-peligro">
@@ -107,6 +108,10 @@ export default function PurchasesPage() {
                 <span className={clsx('rounded-full px-2.5 py-1 text-xs font-black capitalize', TONE[c.status])}>{c.status}</span>
               </div>
               <p className="text-sm font-semibold text-ink-soft">{c.items.map((i) => `${i.qty}× ${i.productName}`).join(' · ')}</p>
+              {c.items.some((i) => i.arrived != null) && <ul className="text-xs font-semibold text-ink-soft">
+                {c.items.map((i) => <li key={i.productId}>{i.productName} · {i.qty} pedidos · {i.arrived ?? 0} recibidos · {i.damaged ?? 0} dañados{purchaseOpen(c) && ' · ' + purchaseRemaining(i) + ' pendientes'}</li>)}
+              </ul>}
+              {!!c.receptions?.length && <p className="text-xs font-semibold text-ink-soft">Entregas: {c.receptions.map((r) => 'R-' + String(r.number).padStart(4, '0') + (r.reference ? ' · remito ' + r.reference : '')).join(' / ')}</p>}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="num text-xs font-semibold text-ink-soft">
                   {formatDate(c.at)} · {c.userName}
@@ -114,9 +119,9 @@ export default function PurchasesPage() {
                   {c.note && ` · ${c.note}`}
                 </p>
                 <span className="flex items-center gap-2">
-                  {c.status === 'en camino' && (
+                  {purchaseOpen(c) && (
                     <Button size="sm" variant="ghost" onClick={() => void cancel(c)}>
-                      Cancelar compra
+                      {c.status === 'parcial' ? 'Cancelar saldo pendiente' : 'Cancelar compra'}
                     </Button>
                   )}
                   <span className="num text-lg font-black">{formatPrice(total(c))}</span>
@@ -155,7 +160,7 @@ function PurchaseForm({ open, onCancel, onSaved }: { open: Purchase[]; onCancel:
   const suggested = (id: string) => {
     const p = products.find((x) => x.id === id)
     if (!p) return 0
-    const coming = open.reduce((a, c) => a + (c.items.find((i) => i.productId === id)?.qty ?? 0), 0)
+    const coming = open.flatMap((c) => c.items).filter((i) => i.productId === id).reduce((a, i) => a + purchaseRemaining(i), 0)
     return Math.max(0, p.minStock * 2 - p.stock - coming)
   }
   const add = (ids: string[]) =>
@@ -170,8 +175,8 @@ function PurchaseForm({ open, onCancel, onSaved }: { open: Purchase[]; onCancel:
     }))
   const setRow = (id: string, patch: Partial<Row>) => setD((x) => ({ ...x, rows: x.rows.map((r) => (r.productId === id ? { ...r, ...patch } : r)) }))
   const qtyOk = (r: Row) => Number(r.qty) >= 1 && Number(r.qty) <= 9999
-  const costOk = (r: Row) => money(r.cost) >= 0
-  const sum = d.rows.reduce((a, r) => a + (qtyOk(r) && costOk(r) ? Number(r.qty) * money(r.cost) : 0), 0)
+  const costOk = (r: Row) => !r.cost.trim() || money(r.cost) >= 0
+  const sum = d.rows.reduce((a, r) => a + (qtyOk(r) && costOk(r) ? Number(r.qty) * (r.cost.trim() ? money(r.cost) : 0) : 0), 0)
   const problem = !d.supplierId ? 'Elige a qué proveedor le compras.' : !d.rows.length ? 'Agrega al menos un juguete.' : d.rows.some((r) => !qtyOk(r)) ? 'Completa las cantidades marcadas en rojo.' : d.rows.some((r) => !costOk(r)) ? 'Completa los costos marcados en rojo (puede ser 0).' : null
 
   const submit = async () => {
@@ -180,9 +185,9 @@ function PurchaseForm({ open, onCancel, onSaved }: { open: Purchase[]; onCancel:
     if (problem) return
     setBusy(true)
     try {
-      const c = await purchasesApi.create({ requestId: d.requestId, supplierId: d.supplierId, note: d.note, items: d.rows.map((r) => ({ productId: r.productId, qty: Number(r.qty), cost: money(r.cost) })) })
+      const c = await purchasesApi.create({ requestId: d.requestId, supplierId: d.supplierId, note: d.note, items: d.rows.map((r) => ({ productId: r.productId, qty: Number(r.qty), cost: r.cost.trim() ? money(r.cost) : null })) })
       toast({ tone: 'ok', text: `Compra ${purchaseLabel(c.number)} registrada: el repositor ya la ve` })
-      setD(fresh())
+      try { sessionStorage.removeItem('dragotoy-compra') } catch { /* El borrador solo vive en memoria. */ }
       void refreshProducts()
       onSaved()
     } catch (e) {
@@ -235,7 +240,7 @@ function PurchaseForm({ open, onCancel, onSaved }: { open: Purchase[]; onCancel:
                     <td className="px-1 py-1.5">
                       <input data-col="cost" inputMode="decimal" aria-label={`Costo de ${p?.name}`} value={r.cost} onChange={(e) => setRow(r.productId, { cost: e.target.value })} className={cell(tried && !costOk(r))} />
                     </td>
-                    <td className="num py-1.5 text-right font-bold">{qtyOk(r) && costOk(r) ? formatPrice(Number(r.qty) * money(r.cost)) : '—'}</td>
+                    <td className="num py-1.5 text-right font-bold">{qtyOk(r) && costOk(r) && r.cost.trim() ? formatPrice(Number(r.qty) * money(r.cost)) : '—'}</td>
                     <td className="py-1.5 text-right">
                       <button type="button" onClick={() => setD((x) => ({ ...x, rows: x.rows.filter((y) => y.productId !== r.productId) }))} aria-label={`Quitar ${p?.name}`} className="grid size-9 place-items-center rounded-lg text-ink-soft hover:bg-sunken hover:text-peligro">
                         <Trash className="size-4" aria-hidden />
@@ -265,7 +270,7 @@ function PurchaseForm({ open, onCancel, onSaved }: { open: Purchase[]; onCancel:
         </Button>
         <span className="num ml-auto text-xl font-black">{formatPrice(sum)}</span>
       </div>
-      <p className="text-xs font-semibold text-ink-soft">En la planilla, Enter baja a la fila siguiente y Tab cambia de columna. El costo del juguete se actualiza con esta compra.</p>
+      <p className="text-xs font-semibold text-ink-soft">En la planilla, Enter baja a la fila siguiente y Tab cambia de columna. El costo se actualiza al recibir unidades aptas. Deja el importe vacío si todavía no lo conoces.</p>
     </section>
   )
 }

@@ -21,10 +21,14 @@ import type { Category, Product } from '@/types'
 import { quickAddSchema, type QuickAddInput, type QuickAddValues } from '../schema'
 import { MOD, useHotkeys } from '@/hooks/useHotkeys'
 import { useScannerDetection } from '../hooks/useScannerDetection'
+import { productsApi } from '@/services/api'
+import { downloadBarcode } from '@/lib/internalBarcode'
 import { CategoryPicker } from './CategoryPicker'
 
 const EMPTY: QuickAddInput = {
   sku: '',
+  internalCode: false,
+  pricePending: false,
   name: '',
   categoryId: '',
   price: '',
@@ -99,17 +103,22 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill 
   const [showTpl, setShowTpl] = useState(false)
 
   // ── Producto existente: si el código ya está, guardar = reponer stock ──────────
+  const internalCode = watch('internalCode')
+  const pricePending = watch('pricePending')
+  const [createdCode, setCreatedCode] = useState('')
+  const savingSpecial = useRef(false)
   const sku = watch('sku')
   const categoryId = watch('categoryId')
   const existing = useMemo<Product | undefined>(
-    () => (sku?.trim().length >= 4 ? products.find((p) => p.sku === sku.trim()) : undefined),
-    [sku, products],
+    () => (!internalCode && sku?.trim().length >= 4 ? products.find((p) => p.sku === sku.trim()) : undefined),
+    [sku, products, internalCode],
   )
 
   useEffect(() => {
     if (!existing) return
     setValue('name', existing.name, { shouldValidate: true })
     setValue('categoryId', existing.categoryId, { shouldValidate: true })
+    setValue('pricePending', !!existing.pricePending)
     setValue('price', String(existing.price), { shouldValidate: true })
     setValue('cost', existing.cost === null ? '' : String(existing.cost))
     setValue('seasons', existing.seasons)
@@ -164,7 +173,8 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill 
     el?.select()
   }
 
-  const onValid = (v: QuickAddValues) => {
+  const onValid = async (v: QuickAddValues) => {
+    if (savingSpecial.current) return
     const t0 = performance.now()
     const at = new Date().toISOString()
 
@@ -174,12 +184,14 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill 
       )
       record({ id: uid('e'), kind: 'reposicion', productId: existing.id, sku: v.sku, name: existing.name, categoryId: existing.categoryId, qty: v.stock, stock: existing.stock + v.stock, minStock: existing.minStock, at })
     } else {
-      const id = addOptimistic({
+      const input = {
         sku: v.sku,
         name: v.name,
         categoryId: v.categoryId,
         supplierId: lote.supplierId,
-        price: v.price,
+        price: v.pricePending ? 0 : v.price,
+        pricePending: v.pricePending,
+        internalCode: v.internalCode,
         stock: v.stock,
         minStock: v.minStock,
         ageMin: v.ageMin,
@@ -188,8 +200,23 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill 
         cost: v.cost,
         seasons: v.seasons,
         loteId: lote.id,
-      })
-      record({ id: uid('e'), kind: 'nuevo', productId: id, sku: v.sku, name: v.name, categoryId: v.categoryId, qty: v.stock, stock: v.stock, minStock: v.minStock, at })
+      }
+      let id: string
+      let code = v.sku
+      if (v.internalCode || v.pricePending) {
+        savingSpecial.current = true
+        try {
+          const saved = await productsApi.create({ ...input, sku: v.internalCode ? '' : v.sku })
+          id = saved.id
+          code = saved.sku
+          if (v.internalCode) setCreatedCode(saved.sku)
+          void useInventory.getState().refreshProducts()
+        } catch (error) {
+          toast({ tone: 'error', text: error instanceof Error ? error.message : 'No se pudo guardar el producto.' })
+          return
+        } finally { savingSpecial.current = false }
+      } else id = addOptimistic(input)
+      record({ id: uid('e'), kind: 'nuevo', productId: id, sku: code, name: v.name, categoryId: v.categoryId, qty: v.stock, stock: v.stock, minStock: v.minStock, at })
     }
 
     // Se limpia todo menos lo que suele repetirse dentro del lote.
@@ -219,7 +246,7 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill 
    */
   const submit = () => {
     const parsed = quickAddSchema.safeParse(getValues())
-    if (parsed.success) onValid(parsed.data)
+    if (parsed.success) void onValid(parsed.data)
     else void showErrors()
   }
 
@@ -258,6 +285,7 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill 
   useHotkeys(hotkeys)
 
   const onScan = (code: string) => {
+    setValue('internalCode', false)
     setValue('sku', code, { shouldValidate: true })
     // Si existe, solo falta la cantidad; si es nuevo, el nombre.
     const known = useInventory.getState().products.some((p) => p.sku === code)
@@ -429,6 +457,7 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill 
               <Input
                 id="qa-sku"
                 data-scan-target="true"
+                readOnly={internalCode}
                 autoComplete="off"
                 inputMode="text"
                 spellCheck={false}
@@ -454,6 +483,10 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill 
                 </Button>
               )}
             </div>
+            {!existing && <label className="mt-2 flex items-center gap-2 text-sm font-bold">
+              <input type="checkbox" {...register('internalCode')} /> Producto sin código de barras
+            </label>}
+            {createdCode && <Button variant="ghost" size="sm" onClick={() => downloadBarcode(createdCode)}>Descargar etiqueta {createdCode}</Button>}
           </Field>
 
           <Field label="Nombre del producto" htmlFor="qa-name" error={errors.name?.message}>
@@ -508,7 +541,7 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill 
             htmlFor="qa-price"
             error={errors.price?.message}
             hint={
-              !existing && recommended !== null ? (
+              !existing && !pricePending && recommended !== null ? (
                 <button
                   type="button"
                   onClick={() => setValue('price', String(recommended), { shouldValidate: true })}
@@ -527,11 +560,12 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill 
               autoComplete="off"
               placeholder="0,00"
               className="num"
-              readOnly={!!existing}
+              readOnly={!!existing || pricePending}
               aria-invalid={!!errors.price}
               aria-describedby={errors.price ? 'qa-price-error' : undefined}
               {...register('price')}
             />
+            {!existing && <label className="mt-2 flex items-center gap-2 text-sm font-bold"><input type="checkbox" {...register('pricePending')} /> Dejar precio pendiente</label>}
           </Field>
           <Field label={existing ? 'Unidades que llegaron' : 'Cantidad recibida'} htmlFor="qa-stock" error={errors.stock?.message}>
             <Input

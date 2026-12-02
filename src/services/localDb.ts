@@ -6,10 +6,10 @@
  * Limitación conocida: vive en este navegador y en este equipo. No se comparte entre
  * equipos y alguien con acceso técnico al navegador puede leerla o modificarla.
  */
-import { createStore, get, set } from 'idb-keyval'
+import { createStore, get, promisifyRequest, set } from 'idb-keyval'
 import { defaultSeasons, defaultSettings } from '@/lib/defaults'
 import { cloud, rpc, sb } from './supabase'
-import type { AuditEntry, Category, Discount, PriceChange, Product, Sale, Season, Settings, StockMovement, Supplier, User, CashClosing, CashMovement, CashMethodTotal, SupplierClaim, Reception, Purchase } from '@/types'
+import type { AuditEntry, Category, Discount, PriceChange, Product, Sale, Season, Settings, StockMovement, StockAdjustmentRequest, TeamRequest, Supplier, User, CashClosing, CashMovement, CashMethodTotal, SupplierClaim, Reception, Purchase } from '@/types'
 
 export interface Tables {
   products: Product[]
@@ -37,6 +37,9 @@ export interface Tables {
   receptions: (Reception & { requestId?: string | null })[]
   /** Compras del dueño a proveedores. */
   purchases: Purchase[]
+  stockRequests: StockAdjustmentRequest[]
+  teamRequests: TeamRequest[]
+  internalCodeSequence: number[]
 }
 
 /** Sesión de caja tal como se guarda (sin los totales, que se calculan). */
@@ -66,7 +69,7 @@ const store = createStore('dragotoy', 'tablas')
 let cache: Tables | null = null
 let loading: Promise<Tables> | null = null
 
-const EMPTY: Tables = { products: [], categories: [], suppliers: [], movements: [], users: [], audit: [], sales: [], discounts: [], seasons: [], settings: [], closings: [], priceChanges: [], registers: [], registerSessions: [], cashMovements: [], supplierClaims: [], receptions: [], purchases: [] }
+const EMPTY: Tables = { products: [], categories: [], suppliers: [], movements: [], users: [], audit: [], sales: [], discounts: [], seasons: [], settings: [], closings: [], priceChanges: [], registers: [], registerSessions: [], cashMovements: [], supplierClaims: [], receptions: [], purchases: [], stockRequests: [], teamRequests: [], internalCodeSequence: [] }
 
 export function loadDb(): Promise<Tables> {
   if (cache) return Promise.resolve(cache)
@@ -162,6 +165,32 @@ function unsubscribeCloud() {
   cloudChannel = null
 }
 
+/** Lee y escribe dentro de una única transacción, incluso entre pestañas. */
+export async function changeLocal<T>(modified: readonly (keyof Tables)[], change: (db: Tables) => T): Promise<T> {
+  await loadDb()
+  const keys = Object.keys(EMPTY) as (keyof Tables)[]
+  const { db, result } = await store('readwrite', async (objectStore) => {
+    const committed = promisifyRequest(objectStore.transaction)
+    try {
+      const tables = await Promise.all(keys.map(async (key) => [key, (await promisifyRequest(objectStore.get(key))) ?? []]))
+      const db = Object.fromEntries(tables) as Tables
+      const result = change(db)
+      for (const key of modified) objectStore.put(db[key], key)
+      await committed
+      return { db, result }
+    } catch (error) {
+      try { objectStore.transaction.abort() } catch { /* La transacción ya terminó. */ }
+      await committed.catch(() => undefined)
+      throw error
+    }
+  })
+  for (const key of modified) {
+    if (cache) Object.assign(cache, { [key]: db[key] })
+    channel?.postMessage({ table: key })
+  }
+  return result
+}
+
 /** Guarda una tabla completa. Las tablas son chicas (cientos/miles de filas), así es simple y seguro. */
 export async function save<K extends keyof Tables>(table: K) {
   if (!cache) throw new Error('La base local no está cargada')
@@ -197,7 +226,7 @@ export async function exportBackup(): Promise<Blob> {
   })
 }
 
-const NEWER = new Set<keyof Tables>(['registers', 'registerSessions', 'cashMovements', 'supplierClaims', 'receptions', 'purchases'])
+const NEWER = new Set<keyof Tables>(['registers', 'registerSessions', 'cashMovements', 'supplierClaims', 'receptions', 'purchases', 'stockRequests', 'teamRequests', 'internalCodeSequence'])
 
 export async function importBackup(file: File) {
   const data = JSON.parse(await file.text()) as Partial<Tables> & { app?: string }

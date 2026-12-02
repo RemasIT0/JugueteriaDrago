@@ -11,6 +11,9 @@ export interface Product {
   categoryId: string
   supplierId: string | null
   price: number
+  pricePending?: boolean
+  internalCode?: boolean
+  stockVersion?: number
   /** Precio de compra (costo). null = todavía no se cargó: no entra en márgenes. */
   cost: number | null
   /** Temporadas a las que pertenece (ids de Season). */
@@ -125,18 +128,20 @@ export interface Purchase {
   supplierId: string | null
   supplierName: string
   note: string
-  status: 'en camino' | 'recibida' | 'cancelada'
+  status: 'en camino' | 'parcial' | 'recibida' | 'cancelada'
   userName: string
   at: string
   closedAt: string | null
   /** cost: null para quien no ve costos. */
-  items: { productId: string; productName: string; sku: string; qty: number; cost: number | null }[]
+  items: { productId: string; productName: string; sku: string; qty: number; cost: number | null; arrived?: number; damaged?: number }[]
+  receptions?: Pick<Reception, 'id' | 'number' | 'reference' | 'at'>[]
   requestId?: string
 }
 
 /** Una entrega de un proveedor (con su remito). */
 export interface Reception {
   id: string
+  purchaseId?: string | null
   number: number
   supplierId: string | null
   supplierName: string
@@ -149,6 +154,7 @@ export interface Reception {
 
 /** Mercadería que todavía falta recibir. */
 export interface PendingReception {
+  purchaseId?: string | null
   itemId: number
   receptionId: string
   receptionNumber: number
@@ -170,6 +176,23 @@ export interface StockMovement {
   /** Quién lo hizo (id de usuario) y nota opcional. */
   userId?: string
   note?: string
+}
+
+export interface StockAdjustmentRequest {
+  id: string
+  productId: string
+  productName: string
+  authorId: string
+  authorName: string
+  counted: number
+  observedStock: number
+  stockVersion?: string
+  reason: string
+  status: 'pendiente' | 'revisión' | 'aprobada' | 'rechazada'
+  createdAt: string
+  resolvedAt?: string | null
+  resolvedBy?: string | null
+  resolution?: string | null
 }
 
 // ── Usuarios, permisos y auditoría ──────────────────────────────────────────────
@@ -261,6 +284,20 @@ export interface Discount {
 }
 
 export type PaymentMethod = 'efectivo' | 'debito' | 'credito' | 'transferencia' | 'mercadopago'
+
+export interface PaymentPart {
+  method: PaymentMethod
+  amount: number
+  card?: string | null
+  installments?: number
+  reference?: string
+  /** El operador comprobó el movimiento en su terminal o aplicación. */
+  verified?: boolean
+}
+
+export interface SalePayment extends PaymentPart {
+  surcharge?: number
+}
 export type InvoiceType = 'A' | 'B' | 'X'
 
 export interface SaleItem {
@@ -302,6 +339,8 @@ export interface Sale {
   /** IVA contenido en el total. */
   iva: number
   paymentMethod: PaymentMethod
+  /** Importes absolutos. null representa una operación histórica de un solo medio. */
+  payments?: SalePayment[] | null
   /**
    * reservada: pedido de la tienda que separa stock, sin cobrar ni numerar (no cuenta en reportes).
    * completada: venta cobrada con comprobante. anulada: venta cobrada que se anuló.
@@ -339,6 +378,7 @@ export interface Sale {
   returned?: Record<string, number>
   /** Solo al buscar una venta para devolver: tiene más de 180 días (excepción que autoriza el dueño). */
   outOfWindow?: boolean
+  authorizationId?: string
   /** Compra de prueba: se ve en reportes marcada y se puede excluir. */
   test: boolean
   userId: string | null
@@ -356,6 +396,8 @@ export interface CashMethodTotal {
 
 /** Turno de caja abierto: lo que entró y salió desde el último cierre. */
 export interface CashStatus {
+  salesCount?: number
+  refundsCount?: number
   from: string
   to: string
   /** Lo que se dejó en caja en el último cierre (fondo para este turno). */
@@ -417,7 +459,7 @@ export interface CashMovement {
 export interface SessionDetail extends RegisterSession {
   registerName: string
   movements: CashMovement[]
-  sales: { id: string; label: string; at: string; total: number; paymentMethod: PaymentMethod; status: Sale['status']; userName: string; voidedHere?: boolean; voidedAt?: string | null }[]
+  sales: { id: string; label: string; at: string; total: number; paymentMethod: PaymentMethod; payments?: SalePayment[] | null; status: Sale['status']; userName: string; voidedHere?: boolean; voidedAt?: string | null }[]
 }
 
 export interface CashClosing {
@@ -462,4 +504,19 @@ export interface PriceChange {
   newCost: number | null
   userName: string
   note: string
+}
+
+export interface TeamRequest {
+  id: string
+  kind: 'recuento' | 'devolucion'
+  targetId: string
+  subject: string
+  authorId: string
+  authorName: string
+  reason: string
+  status: 'pendiente' | 'aprobada' | 'rechazada' | 'resuelta'
+  createdAt: string
+  resolvedAt?: string | null
+  resolvedBy?: string | null
+  resolution?: string | null
 }

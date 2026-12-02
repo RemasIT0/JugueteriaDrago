@@ -1,3 +1,4 @@
+import type { PaymentRow } from '@/components/ui/CombinedPayment'
 import type { InvoiceType, PaymentMethod } from '@/types'
 
 /**
@@ -18,6 +19,9 @@ export interface SavedTicket {
   doc: string
   coupon: { code: string; percent: number } | null
   requestId: string | null
+  paymentRows?: PaymentRow[]
+  split?: boolean
+  paymentReference?: string
 }
 
 /** Un ticket olvidado de otro día no se recupera. */

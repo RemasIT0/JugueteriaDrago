@@ -324,11 +324,12 @@ const buy = { requestId: 'com-1', supplierId: 'sup_sur', note: '', items: [{ pro
 const c0 = await call(`select purchase_create($1::jsonb) r`, [JSON.stringify(buy)])
 check('14a. El repositor no registra compras', !c0.ok && /permiso/.test(c0.error), c0.error ?? 'la registró')
 await as(OWNER)
+const priorCost14 = Number((await one('select cost from products where id = $1', ['p3'])).cost)
 const cA = (await one(`select purchase_create($1::jsonb) r`, [JSON.stringify(buy)])).r
 const cB = (await one(`select purchase_create($1::jsonb) r`, [JSON.stringify(buy)])).r
 const cost14 = Number((await one(`select cost from products where id = 'p3'`)).cost)
 const tot14 = Number((await one(`select purchases_total(now() - interval '1 day', now() + interval '1 day') t`)).t)
-check('14b. Compra sin duplicar; actualiza el costo y suma en lo comprado', cA.id === cB.id && cost14 === 13000 && tot14 === 290000, `costo ${cost14} · total ${tot14}`)
+check('14b. Compra sin duplicar; conserva el costo hasta recibir', cA.id === cB.id && cost14 === priorCost14 && tot14 === 290000, `costo ${cost14} · total ${tot14}`)
 await as(SELLER)
 const c1x = await call(`select purchases_list() r`)
 check('14c. El vendedor no ve las compras', !c1x.ok, c1x.error ?? 'las vio')
@@ -348,6 +349,14 @@ check('14e. Llegan 19 de 20 (2 dañados): +17 al stock, falta 1, y lo no anotado
 check('14f. Recibir dos veces no duplica', r14b.ok && r14b.rows[0].r.id === r14.rows[0].r.id && !r14c.ok, r14c.error ?? 'duplicó')
 await as(SELLER)
 const last14 = (await one(`select sales_for_return('') r`)).r
+await as(REPO)
+const firstReceipt14 = r14.rows[0].r
+const partial14 = (await one('select purchases_list() r')).r.find((p) => p.id === cA.id)
+const costAfter14 = Number((await one('select cost from products where id = $1', ['p3'])).cost)
+const second14 = await call('select purchase_receive($1::jsonb) r', [JSON.stringify({requestId: 'rc-3', purchaseId: cA.id, reference: 'Remito 2', items: [{productId:'p3', arrived:1, damaged:0},{productId:'p1', arrived:5, damaged:0}]})])
+const closed14 = (await one('select purchases_list() r')).r.find((p) => p.id === cA.id)
+check('14f2. Dos remitos completan una sola orden y recepcionar aplica el costo', partial14.status === 'parcial' && partial14.items.find((i) => i.productId === 'p3').arrived === 19 && costAfter14 === 13000 && second14.ok && closed14.status === 'recibida' && closed14.receptions.length === 2 && firstReceipt14.purchaseId === cA.id, second14.error ?? closed14.status)
+await as(SELLER)
 check('14g. Cambio o devolución sin escribir: últimas ventas de la tienda, sin costos', last14.length > 0 && last14.every((x) => x.items.every((i) => i.unitCost == null)), `${last14.length} ventas`)
 
 // 15. El Admin se encarga del programa, no del local
@@ -368,6 +377,103 @@ await as(SELLER)
 const own = []
 for (const q of ['list_sales()', 'list_products()', 'registers_list()', 'purchases_list()', 'list_users()', 'get_settings()']) own.push((await call(`select ${q} r`)).ok)
 check('15d. El Dueño tiene todo el local', own.every(Boolean) && me15.fullAdmin === false, `${own} · fullAdmin ${me15.fullAdmin}`)
+
+const make16 = await call('select checkout($1::jsonb) r', [JSON.stringify({channel:'tienda', items:[{productId:'p3',qty:1}], customer:{name:'Reserva ficticia',email:'',doc:''}, paymentMethod:'efectivo',invoiceType:'B',requestId:'expiry-test'})])
+const reserve16 = make16.rows[0].r
+const extension16 = await call('select reservation_extend($1, 2, $2) r', [reserve16.id, 'Cliente pidió más tiempo'])
+await as(REPO)
+const denied16 = await call('select reservation_extend($1, 2, $2) r', [reserve16.id, 'Cliente pidió más tiempo'])
+await as(SELLER)
+await db.query("update sales set expires_at = now() - interval '1 minute' where id = $1", [reserve16.id])
+const deniedPickup16 = await call("select reservation_complete($1, 'efectivo', null, 1, $2) r", [reserve16.id, c1])
+const beforeExpiry16 = (await one('select stock from products where id = $1', ['p3'])).stock
+await call('select public_catalog()')
+const secondExpiry16 = (await one('select expire_due_reservations() as n')).n
+const afterExpiry16 = await one('select status, void_reason, (select stock from products where id = $2) as stock from sales where id = $1', [reserve16.id,'p3'])
+check('16a. Prórroga del dueño y permiso del repositor', extension16.ok && Date.parse(extension16.rows[0].r.expiresAt) - Date.parse(reserve16.expiresAt) === 172800000 && !denied16.ok, denied16.error ?? 'ok')
+check('16b. Vencimiento automático conserva historial y repone exactamente una vez', !deniedPickup16.ok && afterExpiry16.status === 'cancelada' && afterExpiry16.void_reason === 'Venció sin retirar' && afterExpiry16.stock === beforeExpiry16 + 1 && secondExpiry16 === 0, JSON.stringify(afterExpiry16))
+
+const price17 = Number((await one('select price from products where id = $1', ['p3'])).price)
+const stock17 = (await one('select stock from products where id = $1', ['p3'])).stock
+const post17 = (id, payments) => call('select checkout($1::jsonb) r', [JSON.stringify({channel:'mostrador', items:[{productId:'p3',qty:1}], customer:{name:'Pago ficticio',email:'',doc:''}, paymentMethod:'efectivo',invoiceType:'B',requestId:id,registerId:c1,payments})])
+const bad17 = await post17('mixed-bad', [{method:'efectivo',amount:1},{method:'transferencia',amount:2}])
+const beforeCash17 = await one('select session_json(s,true) r from register_sessions s where register_id = $1 and closed_at is null',[c1])
+const good17 = await post17('mixed-good', [{method:'efectivo',amount:4000},{method:'transferencia',amount:price17-4000,reference:'TR-FICTICIA'}])
+const repeated17 = await post17('mixed-good', [{method:'efectivo',amount:4000},{method:'transferencia',amount:price17-4000}])
+const afterCash17 = await one('select session_json(s,true) r from register_sessions s where register_id = $1 and closed_at is null',[c1])
+check('17a. Pago insuficiente no escribe; pago combinado impacta efectivo y reintenta sin duplicar', !bad17.ok && good17.ok && good17.rows[0].r.id === repeated17.rows[0].r.id && good17.rows[0].r.payments.length === 2 && afterCash17.r.expectedCash - beforeCash17.r.expectedCash === 4000 && (await one('select stock from products where id = $1',['p3'])).stock === stock17 - 1, good17.error ?? String(afterCash17.r.expectedCash))
+const ref17 = await call('select exchange($1::jsonb) r', [JSON.stringify({saleId:good17.rows[0].r.id,returns:[{productId:'p3',qty:1,condition:'apto'}],items:[],paymentMethod:'efectivo',payments:[{method:'efectivo',amount:4000},{method:'transferencia',amount:price17-4000}],reason:'Prueba',registerId:c1,requestId:'mixed-refund'})])
+const refundCash17 = await one('select session_json(s,true) r from register_sessions s where register_id = $1 and closed_at is null',[c1])
+check('17b. Devolución combinada revierte el efectivo y conserva ambos importes', ref17.ok && ref17.rows[0].r.credit.payments.length === 2 && refundCash17.r.expectedCash === beforeCash17.r.expectedCash, ref17.error ?? String(refundCash17.r.expectedCash))
+
+await as(REPO)
+const new18 = (name) => call('select product_create($1::jsonb) r',[JSON.stringify({internalCode:true,pricePending:true,sku:'',name,categoryId:'cat_munecas',price:0,stock:4})])
+const first18 = (await new18('Nuevo sin código')).rows[0].r
+const second18 = (await new18('Otro sin código')).rows[0].r
+const submit18 = (id) => call('select stock_request_create($1::jsonb) r',[JSON.stringify({id,productId:first18.id,counted:2,observedStock:4,stockVersion:0,reason:'Recuento ficticio'})])
+const create18 = await submit18('audit-stock-1')
+const denied18 = await call("select stock_request_resolve('audit-stock-1','aprobada','')")
+const public18 = (await one('select public_catalog() r')).r
+await as(SELLER)
+const blocked18 = await call('select checkout($1::jsonb)',[JSON.stringify({channel:'mostrador',items:[{productId:first18.id,qty:1}],customer:{name:'Ficticio',doc:''},invoiceType:'B',registerId:c1})])
+const quote18 = await call('select product_update($1,$2::jsonb) r',[first18.id,JSON.stringify({price:1000})])
+const accepted18 = await call("select stock_request_resolve('audit-stock-1','aprobada','') r")
+const retry18 = await call("select stock_request_resolve('audit-stock-1','aprobada','') r")
+const move18 = await one("select count(*)::int n from movements where product_id = $1 and reason = 'ajuste'",[first18.id])
+check('18a. Códigos internos distintos y precio pendiente bloqueado en tienda y Mostrador', first18.internalCode && second18.internalCode && first18.sku !== second18.sku && first18.sku.length === 13 && !public18.products.some((p) => p.id === first18.id) && !blocked18.ok && /precio pendiente/i.test(blocked18.error), blocked18.error ?? first18.sku)
+check('18b. Solo dueño aprueba precio y ajuste; repetir autorización no duplica', create18.ok && !denied18.ok && quote18.rows[0].r.pricePending === false && accepted18.ok && retry18.ok && move18.n === 1, JSON.stringify(move18))
+await as(REPO)
+const askAgain18 = await call('select stock_request_create($1::jsonb) r',[JSON.stringify({id:'audit-stock-2',productId:first18.id,counted:1,observedStock:2,stockVersion:1,reason:'Nuevo recuento'})])
+await call('select product_restock($1,1)',[first18.id])
+await as(SELLER)
+const stale18 = await call("select stock_request_resolve('audit-stock-2','aprobada','') r")
+check('18c. Se rechaza aprobar un recuento obsoleto', askAgain18.ok && !stale18.ok && /cambió/.test(stale18.error), stale18.error ?? 'sin error')
+
+const CASHIER = '44444444-4444-4444-4444-444444444444'
+await db.query("insert into auth.users(id,email,raw_user_meta_data) values ($1,'cajero@x','{\"username\":\"cajero2\",\"name\":\"Cajero QA\"}')",[CASHIER])
+await db.query("update profiles set approved = true, active = true, role = 'vendedor' where id = $1",[CASHIER])
+const old19 = (await post17('old-returnable', [{method:'efectivo',amount:4000},{method:'transferencia',amount:price17-4000}])).rows[0].r
+await db.query("update sales set at = now() - interval '200 days' where id = $1",[old19.id])
+await as(CASHIER)
+const count19 = await call("select team_request_create('recuento','p3','No encuentro el juguete') r")
+const ticket19 = 'B-' + old19.number
+const auth19 = await call("select team_request_create('devolucion',$1,'Cliente en el local') r",[ticket19])
+const duplicate19 = await call("select team_request_create('devolucion',$1,'Cliente en el local') r",[ticket19])
+const authId19 = auth19.rows[0].r.id
+const countId19 = count19.rows[0].r.id
+const before19 = await call('select team_authorized_sale($1) r',[authId19])
+await as(REPO)
+const resolveCount19 = await call("select team_request_resolve($1,'resuelta','Conté 3 unidades') r",[countId19])
+const deniedResolve19 = await call("select team_request_resolve($1,'aprobada','Autorizo') r",[authId19])
+await as(SELLER)
+const approved19 = await call("select team_request_resolve($1,'aprobada','Autorizo una operación') r",[authId19])
+await as(CASHIER)
+const seen19 = (await one('select team_requests_list() r')).r
+const allowed19 = await call('select team_authorized_sale($1) r',[authId19])
+await db.query("insert into register_users(register_id,user_id) values ($1,$2) on conflict do nothing",[c1,CASHIER])
+const use19 = await call('select exchange($1::jsonb) r',[JSON.stringify({saleId:old19.id,returns:[{productId:'p3',qty:1,condition:'apto'}],items:[],paymentMethod:'efectivo',reason:'Excepción concedida',authorizationId:authId19,registerId:c1,requestId:'authorized-exchange'})])
+const after19 = await call('select team_authorized_sale($1) r',[authId19])
+check('19a. Recuento y autorización aparecen al solicitante sin duplicar ni ampliar permisos', resolveCount19.ok && !before19.ok && !deniedResolve19.ok && approved19.ok && duplicate19.rows[0].r.id === authId19 && seen19.some((r) => r.id === countId19 && r.status === 'resuelta'), deniedResolve19.error ?? 'ok')
+check('19b. Autorización limitada a la venta y consumida en la misma operación', allowed19.ok && allowed19.rows[0].r.authorizationId === authId19 && use19.ok && !after19.ok, use19.error ?? 'ok')
+
+await as(SELLER)
+const mixed20 = (await call('select checkout($1::jsonb) r',[JSON.stringify({channel:'tienda',items:[{productId:'p3',qty:1}],customer:{name:'Retiro ficticio',doc:''},paymentMethod:'efectivo',invoiceType:'B',requestId:'mixed-pickup'})])).rows[0].r
+const collected20 = await call('select reservation_complete_combined($1,$2,$3::jsonb) r',[mixed20.id,c1,JSON.stringify([{method:'efectivo',amount:4000},{method:'transferencia',amount:price17-4000}])])
+const beforeVoid20 = await one('select session_json(s,true) r from register_sessions s where register_id = $1 and closed_at is null',[c1])
+const void20 = await call('select sale_void($1,$2,$3) r',[mixed20.id,'Anulación de prueba',c1])
+const afterVoid20 = await one('select session_json(s,true) r from register_sessions s where register_id = $1 and closed_at is null',[c1])
+check('20a. Retiro y anulación de pago combinado mantienen el arqueo por medio', collected20.ok && collected20.rows[0].r.payments.length === 2 && void20.ok && beforeVoid20.r.expectedCash - afterVoid20.r.expectedCash === 4000, void20.error ?? 'ok')
+const source20 = (await post17('return-rollback', [{method:'efectivo',amount:4000},{method:'transferencia',amount:price17-4000}])).rows[0].r
+const countBefore20 = (await one('select stock from products where id = $1',['p3'])).stock
+const fail20 = await call('select exchange($1::jsonb) r',[JSON.stringify({saleId:source20.id,returns:[{productId:'p3',qty:1,condition:'apto'}],items:[{productId:'inexistente',qty:1}],paymentMethod:'efectivo',reason:'Prueba atómica',registerId:c1,requestId:'return-rollback-failure'})])
+check('20b. Si falla el reemplazo, no queda devolución ni stock aplicado', !fail20.ok && (await one('select stock from products where id = $1',['p3'])).stock === countBefore20 && (await one('select count(*)::int n from sales where credit_for = $1',[source20.id])).n === 0, fail20.error ?? 'se guardó')
+const zero20 = (await call('select purchase_create($1::jsonb) r',[JSON.stringify({requestId:'purchase-zero',supplierId:buy.supplierId,items:[{productId:'p3',qty:1,cost:0}]})]))
+if (zero20.ok) {
+  const received20 = await call('select purchase_receive($1::jsonb) r',[JSON.stringify({requestId:'purchase-zero-delivery',purchaseId:zero20.rows[0].r.id,items:[{productId:'p3',arrived:1,damaged:0}]})])
+  check('20c. Costo cero se conserva como valor conocido', received20.ok && Number((await one('select cost from products where id = $1',['p3'])).cost) === 0, received20.error ?? 'ok')
+} else check('20c. Costo cero se conserva como valor conocido', false, zero20.error)
+const grants20 = await one("select has_function_privilege('anon','public.team_requests_list()','execute') as anon_tasks, has_function_privilege('anon','public.stock_requests_list()','execute') as anon_stock, has_function_privilege('anon','public.reservation_extend(text,int,text)','execute') as anon_extend")
+check('20d. Los nuevos datos y operaciones privadas se mantienen fuera del rol anónimo', Object.values(grants20).every((value) => value === false), JSON.stringify(grants20))
 
 console.log(`\n${results.filter(Boolean).length}/${results.length} pruebas pasan`)
 process.exit(results.every(Boolean) ? 0 : 1)

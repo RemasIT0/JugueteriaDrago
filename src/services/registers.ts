@@ -3,6 +3,7 @@
  * movimientos de efectivo y cierre con conteo a ciegas.
  * En la nube cada regla la garantiza la base (migración 0011); en modo local se aplican las mismas aquí.
  */
+import { paymentEntries } from '@/lib/payments'
 import { can } from '@/lib/permissions'
 import { cashNoteProblem } from '@/lib/cash'
 import { formatPrice, uid } from '@/lib/format'
@@ -37,9 +38,9 @@ function sessionJson(db: Db, s: LocalSession, withExpected: boolean): RegisterSe
     if (x.test) continue
     // Cobrado en esta sesión: cuenta aunque después se anule desde otra (la plata entró acá).
     if (x.sessionId === s.id && (x.status === 'completada' || (x.status === 'anulada' && x.voidSessionId !== s.id)))
-      add(x.paymentMethod, x.total, x.creditFor ? 'refunds' : 'sales')
+      for (const p of paymentEntries(x)) add(p.method, p.amount, x.creditFor ? 'refunds' : 'sales')
     // Anulada desde esta sesión una venta cobrada en otra: la plata salió de acá.
-    else if (x.voidSessionId === s.id && x.sessionId !== s.id && x.status === 'anulada') add(x.paymentMethod, -x.total, 'voids')
+    else if (x.voidSessionId === s.id && x.sessionId !== s.id && x.status === 'anulada') for (const p of paymentEntries(x)) add(p.method, -p.amount, 'voids')
   }
   const moves = db.cashMovements.filter((m) => m.sessionId === s.id)
   const cashIn = round2(moves.filter((m) => m.kind === 'ingreso').reduce((a, m) => a + m.amount, 0))
@@ -230,7 +231,7 @@ export const registersApi = {
         .filter((x) => !x.test && (x.sessionId === s.id || (x.voidSessionId === s.id && x.status === 'anulada')))
         .map((x) => ({ x, here: x.voidSessionId === s.id && x.sessionId !== s.id }))
         .sort((a, b) => (a.here ? a.x.voidedAt! : a.x.at).localeCompare(b.here ? b.x.voidedAt! : b.x.at))
-        .map(({ x, here }) => ({ id: x.id, label: invoiceLabel(x), at: x.at, total: x.total, paymentMethod: x.paymentMethod, status: x.status, userName: users.get(x.userId ?? '') ?? 'Usuario', voidedHere: here, voidedAt: x.voidedAt ?? null })),
+        .map(({ x, here }) => ({ id: x.id, label: invoiceLabel(x), at: x.at, total: x.total, paymentMethod: x.paymentMethod, payments: x.payments, status: x.status, userName: users.get(x.userId ?? '') ?? 'Usuario', voidedHere: here, voidedAt: x.voidedAt ?? null })),
     }
   },
 

@@ -5,7 +5,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import clsx from 'clsx'
 import { Drawer } from '@/components/ui/Drawer'
 import { useInventory } from '@/stores/inventory'
-import { useAuth } from '@/stores/auth'
+import { useAuth, useCan } from '@/stores/auth'
 import { useGuide } from '@/stores/guide'
 import { useAlerts, type Alert } from './useAlerts'
 
@@ -30,6 +30,7 @@ function markShown(userId: string) {
 /** Campana con contador + aviso emergente cuando hay algo nuevo para revisar. */
 export function AlertsBell({ variant }: { variant: 'rail' | 'header' }) {
   const { alerts, unseen, markSeen } = useAlerts()
+  const hasTasks = useCan('inventario.ver')
   const ready = useInventory((s) => s.status === 'ready')
   const [open, setOpen] = useState(false)
   const [popup, setPopup] = useState(false)
@@ -152,6 +153,7 @@ export function AlertsBell({ variant }: { variant: 'rail' | 'header' }) {
               </button>
             )}
           </div>
+          {hasTasks && <button type="button" className="rounded-2xl bg-turquesa-wash p-3 text-left text-sm font-black text-turquesa-ink" onClick={() => { setOpen(false); navigate('/tareas') }}>Abrir bandeja de trabajo</button>}
           {alerts.length === 0 ? (
             <p className="rounded-2xl bg-sunken px-4 py-10 text-center font-bold text-ink-soft">Todo en orden: nada para reponer.</p>
           ) : (

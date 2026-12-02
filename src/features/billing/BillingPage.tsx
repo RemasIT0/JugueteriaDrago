@@ -10,13 +10,13 @@ import { Shimmer } from '@/components/ui/Skeleton'
 import { toast } from '@/components/ui/Toaster'
 import { formatDate, formatPrice, formatTime } from '@/lib/format'
 import { CardsDrawer } from './CardsDrawer'
-import { paymentDetail } from '@/lib/cards'
+import { paymentSummary } from '@/lib/payments'
 import { invoiceLabel, reservationLabel } from '@/services/commerce'
 import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
 import type { Sale } from '@/types'
-import { paymentLabel, printInvoice } from './invoiceHtml'
+import { printInvoice } from './invoiceHtml'
 import { ReportTabs } from '@/features/reports/ReportTabs'
 import { RegisterPicker, useDeviceRegister } from '@/features/cash/RegisterPicker'
 
@@ -228,7 +228,7 @@ function SaleDrawer({ sale, onClose }: { sale: Sale | null; onClose: () => void 
           {sale.test && <p className="rounded-2xl bg-sol-wash px-4 py-3 text-sm font-bold text-sol-ink">Compra de prueba: el stock sí se descontó.</p>}
           {sale.creditFor && (
             <p className="rounded-2xl bg-coral-wash px-4 py-3 text-sm font-bold text-coral-ink">
-              Devolución sobre {sale.creditForLabel ?? 'la venta original'}: se devolvieron {formatPrice(-sale.total)} con {paymentLabel(sale.paymentMethod).toLowerCase()}.
+              Devolución sobre {sale.creditForLabel ?? 'la venta original'}: se devolvieron {formatPrice(-sale.total)} con {paymentSummary(sale, settings?.cards)}.
               {sale.voidReason && ` Motivo: ${sale.voidReason}.`}
             </p>
           )}
@@ -243,7 +243,7 @@ function SaleDrawer({ sale, onClose }: { sale: Sale | null; onClose: () => void 
               {sale.customer.docType ? `${sale.customer.docType} ${sale.customer.doc}` : 'Consumidor final'}
               {sale.customer.email && ` · ${sale.customer.email}`}
             </p>
-            <p className="mt-1 font-semibold text-ink-soft">Pago: {paymentDetail(settings?.cards, sale, paymentLabel(sale.paymentMethod), formatPrice)}</p>
+            <p className="mt-1 font-semibold text-ink-soft">Pago: {paymentSummary(sale, settings?.cards)}</p>
           </div>
           <ul className="divide-y divide-line rounded-2xl border-2 border-line">
             {sale.items.map((i) => (

@@ -11,7 +11,7 @@ import { BOARD, BOARD_COLORS } from '@/lib/colors'
 import { describeRule, MONTHS, ORDINAL, WEEKDAYS } from '@/lib/defaults'
 import { planSeasons } from '@/lib/forecast'
 import { receptionsApi } from '@/services/receptions'
-import { purchasesApi } from '@/services/purchases'
+import { purchaseOpen, purchaseRemaining, purchasesApi } from '@/services/purchases'
 import { uid } from '@/lib/format'
 import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
@@ -38,7 +38,8 @@ export default function SeasonsPage() {
   useEffect(() => {
     Promise.all([receptionsApi.pending(), purchasesApi.list().catch(() => [])])
       .then(([list, buys]) => {
-        const coming = [...list, ...buys.filter((c) => c.status === 'en camino').flatMap((c) => c.items)]
+        const open = buys.filter(purchaseOpen)
+        const coming = [...list.filter((i) => !open.some((c) => c.id === i.purchaseId)), ...open.flatMap((c) => c.items.map((i) => ({ productId: i.productId, qty: purchaseRemaining(i) })))]
         setPending(coming.reduce((m, x) => m.set(x.productId, (m.get(x.productId) ?? 0) + x.qty), new Map<string, number>()))
       })
       .catch(() => setPending(new Map()))

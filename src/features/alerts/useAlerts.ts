@@ -61,7 +61,7 @@ export function useAlerts() {
         signature: expired.map((o) => o.id).join(','),
         tone: 'peligro',
         title: expired.length === 1 ? '1 pedido online vencido' : `${expired.length} pedidos online vencidos`,
-        detail: 'Siguen separando stock: libéralos en Pedidos',
+        detail: 'El sistema libera su stock automáticamente.',
         to: '/pedidos',
       })
     const waiting = pending.length - expired.length

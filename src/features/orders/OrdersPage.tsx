@@ -12,16 +12,21 @@ import {
 } from 'react-icons/lu'
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
+import { useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
 import { Drawer } from '@/components/ui/Drawer'
 import { Input } from '@/components/ui/Field'
 import { CardPicker, CashChange } from '@/components/ui/PayExtras'
-import { paymentDetail, quote } from '@/lib/cards'
+import { CombinedPayment, parsePaymentRows, startCombined } from '@/components/ui/CombinedPayment'
+import { paymentSummary, quotePayments } from '@/lib/payments'
+import { money } from '@/lib/cash'
+import { quote } from '@/lib/cards'
 import { Shimmer } from '@/components/ui/Skeleton'
 import { toast } from '@/components/ui/Toaster'
+import { askText } from '@/lib/ask'
 import { formatDate, formatPrice, formatTime } from '@/lib/format'
 import { invoiceLabel, isExpired, reservationLabel } from '@/services/commerce'
-import { paymentLabel, printInvoice } from '@/features/billing/invoiceHtml'
+import { printInvoice } from '@/features/billing/invoiceHtml'
 import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
 import { useOrders } from '@/stores/orders'
@@ -54,18 +59,23 @@ export function expiryText(s: Sale, now = Date.now()) {
 const summary = (s: Sale) => s.items.map((i) => `${i.qty}× ${i.name}`).join(', ')
 
 export default function OrdersPage() {
-  const { orders, status, error, load, releaseExpired } = useOrders()
+  const { orders, status, error, load } = useOrders()
   const [tab, setTab] = useState<Tab>('pendientes')
   const [q, setQ] = useState('')
   const [open, setOpen] = useState<string | null>(null)
-  const [releasing, setReleasing] = useState<'ask' | 'busy' | null>(null)
+  const [params, setParams] = useSearchParams()
+  useEffect(() => {
+    const id = params.get('pedido')
+    if (!id) return
+    setOpen(id)
+    setParams({}, { replace: true })
+  }, [params, setParams])
 
   useEffect(() => {
     void load(true)
   }, [load])
 
   const pending = orders.filter((o) => o.status === 'reservada')
-  const expired = pending.filter((o) => isExpired(o))
 
   const rows = useMemo(() => {
     const t = q.trim().toLowerCase().replace(/^r-?/, '')
@@ -84,18 +94,6 @@ export default function OrdersPage() {
       .sort((a, b) => (tab === 'pendientes' ? Date.parse(a.expiresAt ?? a.at) - Date.parse(b.expiresAt ?? b.at) : 0))
   }, [orders, tab, q])
 
-  const release = async () => {
-    setReleasing('busy')
-    try {
-      const n = await releaseExpired()
-      toast({ tone: 'ok', text: n ? `${n} reserva${n > 1 ? 's' : ''} liberada${n > 1 ? 's' : ''}. El stock volvió a la tienda.` : 'No había reservas vencidas.' })
-    } catch (e) {
-      toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudieron liberar.' })
-    } finally {
-      setReleasing(null)
-    }
-  }
-
   return (
     <div className="flex flex-col gap-5">
       <SellTabs />
@@ -107,47 +105,13 @@ export default function OrdersPage() {
         <ReservationDays />
       </header>
 
-      <AnimatePresence initial={false}>
-        {expired.length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden"
-          >
-            <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-peligro-wash px-4 py-3">
-              <TimerOff className="size-5 shrink-0 text-peligro" aria-hidden />
-              <p className="min-w-0 flex-1 text-sm font-bold text-peligro">
-                {expired.length === 1 ? '1 reserva venció' : `${expired.length} reservas vencieron`} y sigue{expired.length > 1 ? 'n' : ''} separando{' '}
-                {expired.reduce((a, o) => a + o.items.reduce((b, i) => b + i.qty, 0), 0)} u de stock.
-              </p>
-              {releasing === 'ask' ? (
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-bold">¿Cancelarlas y devolver el stock?</span>
-                  <Button size="sm" variant="danger" autoFocus onClick={() => void release()}>
-                    Sí, liberar
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setReleasing(null)}>
-                    No
-                  </Button>
-                </div>
-              ) : (
-                <Button size="sm" variant="danger" disabled={releasing === 'busy'} onClick={() => setReleasing('ask')}>
-                  {releasing === 'busy' && <Loader2 className="size-4 animate-spin" />} Liberar vencidas
-                </Button>
-              )}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       <div className="flex flex-col gap-3 rounded-3xl bg-surface p-3 shadow-card sm:p-4 lg:flex-row lg:items-center">
         <div role="tablist" aria-label="Estado del pedido" className="flex flex-wrap gap-1 rounded-xl bg-sunken p-1">
           {(
             [
               ['pendientes', `Por retirar (${pending.length})`],
               ['retirados', 'Retirados'],
-              ['cancelados', 'Cancelados'],
+              ['cancelados', 'Cancelados y vencidos'],
             ] as [Tab, string][]
           ).map(([id, label]) => (
             <button
@@ -242,13 +206,16 @@ export default function OrdersPage() {
 
 function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => void }) {
   const settings = useInventory((s) => s.settings)
-  const { complete, cancel } = useOrders()
+  const { complete, cancel, extend, load } = useOrders()
+  const canExtend = useCan('ventas.anular')
   const deviceRegister = useDeviceRegister()
   const [mode, setMode] = useState<'cobrar' | 'cancelar' | null>(null)
   const [pay, setPay] = useState<PaymentMethod>('efectivo')
   const [card, setCard] = useState<string | null>(null)
   const [installments, setInstallments] = useState(1)
   const [cash, setCash] = useState('')
+  const [split, setSplit] = useState(false)
+  const [paymentRows, setPaymentRows] = useState(startCombined)
   const [reason, setReason] = useState<string>(CANCEL_REASONS[0])
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -259,6 +226,8 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
     setCard(order?.card ?? null)
     setInstallments(order?.installments ?? 1)
     setCash('')
+    setSplit(false)
+    setPaymentRows(startCombined())
     setReason(CANCEL_REASONS[0])
     setNote('')
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -267,11 +236,13 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
   const print = (s: Sale) => settings && !printInvoice(s, settings) && toast({ tone: 'error', text: 'El navegador bloqueó la ventana de impresión. Permite ventanas emergentes.' })
 
   const doComplete = async () => {
-    if (!order) return
+    if (!order || busy) return
     setBusy(true)
     try {
-      if (!pickQuote?.ok) throw new Error(pickQuote?.error ?? 'Revisa el medio de pago')
-      const sale = await complete(order.id, pay, card, installments, deviceRegister.register?.id ?? null)
+      if (split && (!splitQuote?.ok || splitQuote.balance !== 0)) throw new Error('Completa el reparto hasta que el saldo sea cero.')
+      if (cashDue && cash.trim() && (!Number.isFinite(money(cash)) || money(cash) < cashDue)) throw new Error('El efectivo recibido no cubre su parte del pago.')
+      if (!split && !pickQuote?.ok) throw new Error(pickQuote?.error ?? 'Revisa el medio de pago')
+      const sale = await complete(order.id, split ? 'efectivo' : pay, split ? null : card, split ? 1 : installments, deviceRegister.register?.id ?? null, parts)
       toast({ tone: 'ok', text: `Entregado. Se emitió ${invoiceLabel(sale)}.` })
       setMode(null)
     } catch (e) {
@@ -297,9 +268,32 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
     }
   }
 
+  const extendOrder = async () => {
+    if (!order || busy) return
+    const days = await askText({ title: 'Extender reserva', label: 'Días adicionales (1 a 30)', confirmLabel: 'Continuar', maxLength: 2 })
+    if (!days) return
+    const reason = await askText({ title: 'Motivo de la extensión', label: 'Motivo', confirmLabel: 'Extender reserva', maxLength: 200 })
+    if (!reason) return
+    setBusy(true)
+    try {
+      await extend(order.id, Number(days), reason)
+      toast({ tone: 'ok', text: 'Reserva extendida' })
+    } catch (error) {
+      toast({ tone: 'error', text: error instanceof Error ? error.message : 'No se pudo extender la reserva.' })
+      void load(true)
+    } finally { setBusy(false) }
+  }
+
   const title = order?.reservationCode ? reservationLabel(order.reservationCode) : 'Pedido'
   // Al retirar puede cambiar el medio de pago: el recargo se recalcula sobre el total sin recargo.
   const pickQuote = order ? quote(settings?.cards ?? [], pay, card, installments, Math.round((order.total - (order.surcharge ?? 0)) * 100) / 100) : null
+
+  const base = order ? Math.round((order.total - (order.surcharge ?? 0)) * 100) / 100 : 0
+  const parts = split ? parsePaymentRows(paymentRows) : undefined
+  const splitQuote = parts && quotePayments(parts, base, settings?.cards ?? [])
+  const validPayment = split ? splitQuote?.ok && splitQuote.balance === 0 : pickQuote?.ok
+  const totalDue = splitQuote?.ok ? splitQuote.total : pickQuote?.ok ? pickQuote.total : order?.total ?? 0
+  const cashDue = split ? (parts?.find((part) => part.method === 'efectivo')?.amount ?? 0) : pay === 'efectivo' ? totalDue : 0
 
   return (
     <Drawer open={!!order} onClose={onClose} title={title}>
@@ -342,7 +336,7 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
             </p>
             <p className="mt-1 font-semibold text-ink-soft">
               Pidió {order.invoiceType === 'A' ? 'factura A' : order.invoiceType === 'B' ? 'factura B' : 'comprobante X'} · {order.status === 'reservada' ? 'pagará con' : 'pagó con'}{' '}
-              {paymentDetail(settings?.cards, order, paymentLabel(order.paymentMethod).toLowerCase(), formatPrice)}
+              {paymentSummary(order, settings?.cards)}
             </p>
           </div>
 
@@ -372,7 +366,9 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
             <Printer className="size-4" aria-hidden /> {order.status === 'completada' || order.status === 'anulada' ? 'Imprimir comprobante' : 'Imprimir reserva'}
           </Button>
 
-          {order.status === 'reservada' && (
+          {canExtend && order.status === 'reservada' && !isExpired(order) && <Button variant="secondary" disabled={busy} onClick={() => void extendOrder()}>Extender reserva</Button>}
+
+          {order.status === 'reservada' && !isExpired(order) && (
             <div className="mt-auto flex flex-col gap-3 border-t-2 border-line pt-5">
               <AnimatePresence initial={false} mode="wait">
                 {mode === 'cobrar' ? (
@@ -386,6 +382,7 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
                   >
                     <RegisterPicker />
                     <p className="font-black">¿Con qué pagó?</p>
+                    {split ? <CombinedPayment rows={paymentRows} onChange={setPaymentRows} base={base} cards={settings?.cards ?? []} /> : <>
                     <div role="radiogroup" aria-label="Medio de pago" className="flex flex-wrap gap-2">
                       {PAYMENTS.map((m) => (
                         <button
@@ -410,10 +407,13 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
                         onChange={(v) => (setCard(v.card), setInstallments(v.installments))}
                       />
                     )}
-                    {pay === 'efectivo' && pickQuote?.ok && <CashChange total={pickQuote.total} value={cash} onChange={setCash} />}
+                                        {pay !== 'efectivo' && <p className="text-xs font-semibold text-ink-soft">Confirma el pago en la terminal o aplicación.</p>}
+                    </>}
+                    <Button size="sm" variant="ghost" className="self-start" onClick={() => { setSplit(!split); setCash('') }}>{split ? 'Usar un solo medio' : 'Dividir pago'}</Button>
+                    {cashDue > 0 && <CashChange total={cashDue} value={cash} onChange={setCash} />}
                     <div className="flex flex-wrap gap-2">
-                      <Button type="submit" variant="primary" disabled={busy || !pickQuote?.ok}>
-                        {busy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" aria-hidden />} Cobrar {formatPrice(pickQuote?.ok ? pickQuote.total : order.total)} y entregar
+                      <Button type="submit" variant="primary" disabled={busy || !validPayment}>
+                        {busy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" aria-hidden />} Cobrar {formatPrice(totalDue)} y entregar
                       </Button>
                       <Button variant="ghost" onClick={() => setMode(null)}>
                         Volver

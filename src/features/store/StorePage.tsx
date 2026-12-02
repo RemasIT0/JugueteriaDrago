@@ -8,6 +8,7 @@ import { STORE } from '@/lib/config'
 import { nextOccurrence } from '@/lib/defaults'
 import { formatAge, formatPrice } from '@/lib/format'
 import { priceFor, round2 } from '@/lib/pricing'
+import { onExternalChange } from '@/services/localDb'
 import { discountsApi, publicCatalog, salesApi, settingsApi } from '@/services/commerce'
 import { CardPicker } from '@/components/ui/PayExtras'
 import { quote, type CardPlan } from '@/lib/cards'
@@ -109,7 +110,7 @@ export default function StorePage() {
 
   const load = () =>
     publicCatalog()
-      .then(setData)
+      .then((catalog) => { setData(catalog); setError(null) })
       .catch(() => setError('No pudimos cargar los juguetes. Recarga la página.'))
 
   useEffect(() => {
@@ -119,6 +120,9 @@ export default function StorePage() {
       .get()
       .then((st) => (setAddress(st.business.address?.trim() ?? ''), setDays(st.reservationDays ?? 3), setCards(st.cards ?? [])))
       .catch(() => {})
+    const unsubscribe = onExternalChange((table) => { if (table === 'products') void load() })
+    const timer = window.setInterval(() => { if (!document.hidden) void load() }, 60_000)
+    return () => { unsubscribe(); window.clearInterval(timer) }
   }, [])
 
   const products = useMemo(() => {

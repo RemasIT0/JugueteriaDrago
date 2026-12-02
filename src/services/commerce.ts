@@ -6,15 +6,16 @@
  */
 import { findCoupon, ivaContained, priceFor, round2 } from '@/lib/pricing'
 import { quote } from '@/lib/cards'
+import { paymentEntries, quotePayments } from '@/lib/payments'
 import { cashNoteProblem } from '@/lib/cash'
 import { localSaleSession } from './registers'
 import { formatPrice, uid } from '@/lib/format'
-import type { BoardColor, CashClosing, CashMethodTotal, CashStatus, Category, Discount, InvoiceType, PaymentMethod, Product, Sale, SaleItem, Season, Settings, Supplier } from '@/types'
+import type { BoardColor, CashClosing, CashMethodTotal, CashStatus, Category, Discount, InvoiceType, PaymentMethod, PaymentPart, Product, Sale, SaleItem, Season, Settings, Supplier } from '@/types'
 import { audit } from './audit'
 import { can } from '@/lib/permissions'
 import { requirePermission } from './auth'
 import { ApiError } from './http'
-import { loadDb, save } from './localDb'
+import { changeLocal, loadDb, save, type Tables } from './localDb'
 import { currentUser } from './session'
 import { cloud, rpc } from './supabase'
 
@@ -112,7 +113,8 @@ export type DiscountInput = Omit<Discount, 'id' | 'createdAt'>
 export const discountsApi = {
   async list(): Promise<Discount[]> {
     if (cloud) return rpc('list_discounts')
-    return structuredClone((await loadDb()).discounts)
+    requirePermission('inventario.ver')
+    return structuredClone((await loadDb()).discounts.map((d) => d.kind === 'cupon' && !can(currentUser()?.role, 'descuentos.gestionar') ? { ...d, code: null } : d))
   },
   async create(input: DiscountInput): Promise<Discount> {
     if (cloud) return rpc('discount_create', { p: input })
@@ -191,6 +193,8 @@ export interface CheckoutInput {
   couponCode?: string
   customer: Sale['customer']
   paymentMethod: PaymentMethod
+  payments?: PaymentPart[]
+  paymentReference?: string
   /** Factura A si el cliente da CUIT; B a consumidor final. */
   invoiceType: InvoiceType
   test: boolean
@@ -243,28 +247,31 @@ export const salesApi = {
     if (cloud) return rpc('sale_void', { p_id: id, p_reason: reason, ...(registerId ? { p_register: registerId } : {}) })
     requirePermission('ventas.anular')
     if (!reason.trim()) throw new ApiError(400, 'Indica el motivo de la anulación')
-    const db = await loadDb()
-    const sale = db.sales.find((s) => s.id === id)
-    if (!sale) throw new ApiError(404, 'La venta ya no existe')
-    if (sale.status === 'anulada') throw new ApiError(409, 'La venta ya estaba anulada')
-    if (sale.status !== 'completada') throw new ApiError(409, 'Las reservas se cancelan desde Pedidos')
-    if (sale.creditFor) throw new ApiError(409, 'Una nota de crédito no se anula')
-    if (db.sales.some((x) => x.creditFor === sale.id)) throw new ApiError(409, 'Esta venta ya tuvo devoluciones: devuelve el resto desde Vender → Cambio o devolución')
-    // Misma regla que la base: con cajas, la devolución sale de una caja abierta y autorizada (las de prueba no mueven plata).
-    const voidSess = sale.test ? null : localSaleSession(db, registerId)
-    sale.status = 'anulada'
-    sale.voidedAt = new Date().toISOString()
-    sale.voidReason = reason.trim()
-    sale.voidSessionId = voidSess?.id ?? null
-    for (const i of sale.items) {
-      const p = db.products.find((x) => x.id === i.productId)
-      if (!p) continue
-      p.stock += i.qty
-      p.updatedAt = sale.voidedAt
-      db.movements.unshift({ id: uid('mov'), productId: p.id, date: sale.voidedAt, delta: i.qty, reason: 'venta', userId: currentUser()?.id, note: `Anulación ${invoiceLabel(sale)}` })
-    }
-    await Promise.all([save('products'), save('movements'), save('sales')])
-    const fromOther = voidSess && voidSess.id !== sale.sessionId ? ` · devuelto desde ${db.registers.find((r) => r.id === voidSess.registerId)?.name ?? 'otra caja'} (sesión de ${voidSess.responsibleName})` : ''
+    const { sale, fromOther } = await changeLocal(saleTables, (db) => {
+      const sale = db.sales.find((s) => s.id === id)
+      if (!sale) throw new ApiError(404, 'La venta ya no existe')
+      if (sale.status === 'anulada') throw new ApiError(409, 'La venta ya estaba anulada')
+      if (sale.status !== 'completada') throw new ApiError(409, 'Las reservas se cancelan desde Pedidos')
+      if (sale.creditFor) throw new ApiError(409, 'Una nota de crédito no se anula')
+      if (sale.payments && round2(sale.payments.reduce((sum, part) => sum + part.amount, 0)) < sale.total)
+        throw new ApiError(409, 'Esta venta se compensó en un cambio. Usa Cambio o devolución e indica cómo se hará el reintegro completo.')
+      if (db.sales.some((x) => x.creditFor === sale.id)) throw new ApiError(409, 'Esta venta ya tuvo devoluciones: devuelve el resto desde Vender → Cambio o devolución')
+      // Misma regla que la base: con cajas, la devolución sale de una caja abierta y autorizada (las de prueba no mueven plata).
+      const voidSess = sale.test ? null : localSaleSession(db, registerId)
+      sale.status = 'anulada'
+      sale.voidedAt = new Date().toISOString()
+      sale.voidReason = reason.trim()
+      sale.voidSessionId = voidSess?.id ?? null
+      for (const i of sale.items) {
+        const p = db.products.find((x) => x.id === i.productId)
+        if (!p) continue
+        p.stock += i.qty
+        p.updatedAt = sale.voidedAt
+        db.movements.unshift({ id: uid('mov'), productId: p.id, date: sale.voidedAt, delta: i.qty, reason: 'venta', userId: currentUser()?.id, note: `Anulación ${invoiceLabel(sale)}` })
+      }
+      const fromOther = voidSess && voidSess.id !== sale.sessionId ? ` · devuelto desde ${db.registers.find((r) => r.id === voidSess.registerId)?.name ?? 'otra caja'} (sesión de ${voidSess.responsibleName})` : ''
+      return { sale, fromOther }
+    })
     await audit('Venta anulada', `${invoiceLabel(sale)} · ${formatPrice(sale.total)} · Motivo: ${sale.voidReason}${fromOther}`)
     return structuredClone(sale)
   },
@@ -272,24 +279,38 @@ export const salesApi = {
 
 
 /** Cobro en la base local (modo sin servidor). Todo o nada. */
+const saleTables = ['products', 'movements', 'sales'] as const
+
 async function localCheckout(input: CheckoutInput): Promise<Sale> {
   if (input.channel === 'mostrador') requirePermission('ventas.crear')
-  const prev = input.requestId ? (await loadDb()).sales.find((s) => s.requestId === input.requestId) : null
-  if (prev) return safeSale(prev)
+  await expireLocalReservations()
+  const { sale, created } = await changeLocal(saleTables, (db) => {
+    const before = db.sales.length
+    const sale = recordCheckout(db, input)
+    return { sale, created: before !== db.sales.length }
+  })
+  if (created) await audit(sale.status === 'reservada' ? 'Reserva online' : 'Venta', invoiceLabel(sale) + ' · ' + formatPrice(sale.total))
+  return safeSale(sale)
+}
+function recordCheckout(db: Tables, input: CheckoutInput): Sale {
+  if (input.channel === 'mostrador') requirePermission('ventas.crear')
+  const prev = input.requestId ? db.sales.find((s) => s.requestId === input.requestId) : null
+  if (prev) return prev
   if (!PAYMENT_IDS.includes(input.paymentMethod)) throw new ApiError(400, 'Medio de pago inválido')
   if (!input.items.length) throw new ApiError(400, 'El carrito está vacío')
   if (!input.customer.name.trim()) throw new ApiError(400, 'Escribe el nombre de quien compra')
   if (input.invoiceType === 'A' && !/^\d{11}$/.test(input.customer.doc.replace(/\D/g, ''))) throw new ApiError(400, 'Para factura A hace falta un CUIT de 11 dígitos')
-  const db = await loadDb()
   const settings = db.settings[0]
   const now = Date.now()
   // En el mostrador, con varias cajas: caja abierta y autorizada (misma regla que la base).
   const sess = input.channel === 'mostrador' ? localSaleSession(db, input.registerId) : null
 
+  if (new Set(input.items.map((line) => line.productId)).size !== input.items.length) throw new ApiError(400, 'El carrito tiene productos repetidos')
   const items: SaleItem[] = []
   for (const line of input.items) {
     const p = db.products.find((x) => x.id === line.productId)
     if (!p) throw new ApiError(404, 'Un producto del carrito ya no existe')
+    if (p.pricePending) throw new ApiError(409, 'El producto tiene precio pendiente')
     if (!Number.isInteger(line.qty) || line.qty <= 0) throw new ApiError(400, 'Cantidad inválida')
     if (line.qty > p.stock) throw new ApiError(409, `Solo quedan ${p.stock} de «${p.name}»`)
     const price = priceFor(p, db.discounts, now)
@@ -303,10 +324,13 @@ async function localCheckout(input: CheckoutInput): Promise<Sale> {
   const base = round2(afterPromos * (1 - couponPercent / 100))
   const q = quote(settings.cards ?? [], input.paymentMethod, input.card || null, input.installments, base)
   if (!q.ok) throw new ApiError(400, q.error)
-  const total = q.total
+  const reserve = input.channel === 'tienda'
+  if (input.payments && reserve) throw new ApiError(400, 'El pago se registra al retirar la reserva')
+  const split = input.payments && quotePayments(input.payments, base, settings.cards ?? [])
+  if (split && (!split.ok || split.balance !== 0)) throw new ApiError(400, split.ok ? 'Los importes no coinciden con el total' : split.error)
+  const total = split ? split.total : q.total
 
   // La tienda reserva (sin número de comprobante); el mostrador cobra y numera.
-  const reserve = input.channel === 'tienda'
   const number = reserve ? 0 : nextInvoiceNumber(db.sales, input.invoiceType)
   const reservedAt = new Date().toISOString()
   const sale: Sale = {
@@ -329,7 +353,8 @@ async function localCheckout(input: CheckoutInput): Promise<Sale> {
     total,
     card: input.card || null,
     installments: q.installments,
-    surcharge: q.surcharge,
+    surcharge: split ? split.surcharge : q.surcharge,
+    payments: split ? split.payments : input.paymentReference?.trim() ? [{ method: input.paymentMethod, amount: total, reference: input.paymentReference.trim().slice(0, 120) }] : null,
     iva: ivaContained(total, settings.ivaRate),
     paymentMethod: input.paymentMethod,
     status: reserve ? 'reservada' : 'completada',
@@ -347,12 +372,7 @@ async function localCheckout(input: CheckoutInput): Promise<Sale> {
     db.movements.unshift({ id: uid('mov'), productId: p.id, date: sale.at, delta: -i.qty, reason: 'venta', userId: sale.userId ?? undefined, note: `${invoiceLabel(sale)}${sale.test ? ' (prueba)' : ''}` })
   }
   db.sales.unshift(sale)
-  await Promise.all([save('products'), save('movements'), save('sales')])
-  await audit(
-    reserve ? (sale.test ? 'Reserva de prueba' : 'Reserva online') : sale.test ? 'Venta de prueba' : 'Venta',
-    `${invoiceLabel(sale)} · ${sale.channel} · ${formatPrice(sale.total)}${reserve ? ` · ${sale.customer.name}` : ''}`,
-  )
-  return safeSale(sale)
+  return sale
 }
 
 const nextInvoiceNumber = (sales: Sale[], type: InvoiceType, credit = false) =>
@@ -367,7 +387,32 @@ export const invoiceLabel = (s: Pick<Sale, 'invoiceType' | 'number'> & { reserva
     : `${s.creditFor ? `Nota de crédito ${s.invoiceType}` : s.invoiceType === 'X' ? 'Comprobante X' : `Factura ${s.invoiceType}`} 0001-${String(s.number).padStart(8, '0')}`
 
 /** Una reserva vencida (pasó su fecha y sigue sin retirar). */
-export const isExpired = (s: Sale, now = Date.now()) => s.status === 'reservada' && !!s.expiresAt && Date.parse(s.expiresAt) < now
+export const isExpired = (s: Sale, now = Date.now()) => s.status === 'reservada' && !!s.expiresAt && Date.parse(s.expiresAt) <= now
+
+function cancelReservation(db: Tables, sale: Sale, reason: string, actorId?: string) {
+  const at = new Date().toISOString()
+  Object.assign(sale, { status: 'cancelada', voidedAt: at, voidReason: reason })
+  for (const item of sale.items) {
+    const p = db.products.find((x) => x.id === item.productId)
+    if (!p) continue
+    p.stock += item.qty
+    p.updatedAt = at
+    db.movements.unshift({ id: uid('mov'), productId: p.id, date: at, delta: item.qty, reason: 'venta', userId: actorId, note: reservationLabel(sale.reservationCode!) + ' · ' + reason })
+  }
+}
+
+export async function expireLocalReservations(): Promise<number> {
+  if (cloud || !(await loadDb()).sales.some((sale) => isExpired(sale))) return 0
+  return changeLocal([...saleTables, 'audit'], (db) => {
+    const due = db.sales.filter((sale) => isExpired(sale))
+    for (const sale of due) {
+      cancelReservation(db, sale, 'Venció sin retirar')
+      db.audit.unshift({ id: uid('a'), at: sale.voidedAt!, userId: null, userName: 'Sistema', action: 'Reserva vencida', detail: reservationLabel(sale.reservationCode!) })
+    }
+    if (db.audit.length > 5000) db.audit.length = 5000
+    return due.length
+  })
+}
 
 // ── Pedidos de la tienda (reservas) ────────────────────────────────────────────
 export const ordersApi = {
@@ -375,6 +420,7 @@ export const ordersApi = {
   async list(): Promise<Sale[]> {
     if (cloud) return rpc('list_reservations')
     requirePermission('pedidos.gestionar')
+    await expireLocalReservations()
     const from = Date.now() - 60 * 86_400_000
     return (await loadDb()).sales
       .filter((s) => s.reservationCode && (s.status === 'reservada' || Date.parse(s.reservedAt ?? s.at) > from))
@@ -383,31 +429,37 @@ export const ordersApi = {
   },
 
   /** Retiró y pagó: recién ahora es venta, recibe número de comprobante y cuenta en reportes con fecha de hoy. */
-  async complete(id: string, paymentMethod: PaymentMethod, card: string | null = null, installments = 1, registerId: string | null = null): Promise<Sale> {
+  async complete(id: string, paymentMethod: PaymentMethod, card: string | null = null, installments = 1, registerId: string | null = null, payments?: PaymentPart[]): Promise<Sale> {
+    if (cloud && payments) return rpc('reservation_complete_combined', { p_id: id, p_register: registerId, p_payments: payments })
     if (cloud) return rpc('reservation_complete', { p_id: id, p_payment: paymentMethod, p_card: card, p_installments: installments, ...(registerId ? { p_register: registerId } : {}) })
     requirePermission('pedidos.gestionar')
     if (!PAYMENT_IDS.includes(paymentMethod)) throw new ApiError(400, 'Medio de pago inválido')
-    const db = await loadDb()
-    const sale = db.sales.find((s) => s.id === id)
-    if (!sale) throw new ApiError(404, 'La reserva ya no existe')
-    if (sale.status !== 'reservada') throw new ApiError(409, 'Esta reserva ya se resolvió')
-    const pickSess = localSaleSession(db, registerId)
-    sale.registerId = pickSess?.registerId ?? null
-    sale.sessionId = pickSess?.id ?? null
-    // El medio de pago puede cambiar al retirar: el recargo se recalcula sobre el total sin recargo.
-    const q = quote(db.settings[0].cards ?? [], paymentMethod, card, installments, round2(sale.total - (sale.surcharge ?? 0)))
-    if (!q.ok) throw new ApiError(400, q.error)
-    sale.card = card
-    sale.installments = q.installments
-    sale.surcharge = q.surcharge
-    sale.total = q.total
-    sale.iva = ivaContained(q.total, db.settings[0].ivaRate)
-    sale.number = nextInvoiceNumber(db.sales, sale.invoiceType)
-    sale.status = 'completada'
-    sale.at = new Date().toISOString()
-    sale.paymentMethod = paymentMethod
-    sale.userId = currentUser()?.id ?? null
-    await save('sales')
+    const sale = await changeLocal(['sales'], (db) => {
+      const sale = db.sales.find((s) => s.id === id)
+      if (!sale) throw new ApiError(404, 'La reserva ya no existe')
+      if (isExpired(sale)) throw new ApiError(409, 'La reserva venció. Vuelve a consultar el stock.')
+      if (sale.status !== 'reservada') throw new ApiError(409, 'Esta reserva ya se resolvió')
+      const pickSess = localSaleSession(db, registerId)
+      sale.registerId = pickSess?.registerId ?? null
+      sale.sessionId = pickSess?.id ?? null
+      // El medio de pago puede cambiar al retirar: el recargo se recalcula sobre el total sin recargo.
+      const q = quote(db.settings[0].cards ?? [], paymentMethod, card, installments, round2(sale.total - (sale.surcharge ?? 0)))
+      if (!q.ok) throw new ApiError(400, q.error)
+      const split = payments && quotePayments(payments, round2(sale.total - (sale.surcharge ?? 0)), db.settings[0].cards ?? [])
+      if (split && (!split.ok || split.balance !== 0)) throw new ApiError(400, split.ok ? 'Los importes no coinciden con el total' : split.error)
+      sale.payments = split ? split.payments : null
+      sale.card = card
+      sale.installments = q.installments
+      sale.surcharge = split ? split.surcharge : q.surcharge
+      sale.total = split ? split.total : q.total
+      sale.iva = ivaContained(sale.total, db.settings[0].ivaRate)
+      sale.number = nextInvoiceNumber(db.sales, sale.invoiceType)
+      sale.status = 'completada'
+      sale.at = new Date().toISOString()
+      sale.paymentMethod = paymentMethod
+      sale.userId = currentUser()?.id ?? null
+      return sale
+    })
     await audit(sale.test ? 'Reserva de prueba retirada' : 'Reserva retirada', `${reservationLabel(sale.reservationCode!)} → ${invoiceLabel(sale)} · ${formatPrice(sale.total)}`)
     return safeSale(sale)
   },
@@ -417,22 +469,29 @@ export const ordersApi = {
     if (cloud) return rpc('reservation_cancel', { p_id: id, p_reason: reason })
     requirePermission('pedidos.gestionar')
     if (!reason.trim()) throw new ApiError(400, 'Indica por qué se cancela')
-    const db = await loadDb()
-    const sale = db.sales.find((s) => s.id === id)
-    if (!sale) throw new ApiError(404, 'La reserva ya no existe')
-    if (sale.status !== 'reservada') throw new ApiError(409, 'Esta reserva ya se resolvió')
-    sale.status = 'cancelada'
-    sale.voidedAt = new Date().toISOString()
-    sale.voidReason = reason.trim()
-    for (const i of sale.items) {
-      const p = db.products.find((x) => x.id === i.productId)
-      if (!p) continue
-      p.stock += i.qty
-      p.updatedAt = sale.voidedAt
-      db.movements.unshift({ id: uid('mov'), productId: p.id, date: sale.voidedAt, delta: i.qty, reason: 'venta', userId: currentUser()?.id, note: `${reservationLabel(sale.reservationCode!)} cancelada` })
-    }
-    await Promise.all([save('products'), save('movements'), save('sales')])
+    const sale = await changeLocal(saleTables, (db) => {
+      const sale = db.sales.find((s) => s.id === id)
+      if (!sale) throw new ApiError(404, 'La reserva ya no existe')
+      if (sale.status !== 'reservada') throw new ApiError(409, 'Esta reserva ya se resolvió')
+      cancelReservation(db, sale, reason.trim(), currentUser()?.id)
+      return sale
+    })
     await audit('Reserva cancelada', `${reservationLabel(sale.reservationCode!)} · ${sale.customer.name} · Motivo: ${sale.voidReason}`)
+    return safeSale(sale)
+  },
+
+  async extend(id: string, days: number, reason: string): Promise<Sale> {
+    if (cloud) return rpc('reservation_extend', { p_id: id, p_days: days, p_reason: reason })
+    requirePermission('ventas.anular')
+    if (!Number.isInteger(days) || days < 1 || days > 30 || reason.trim().length < 3)
+      throw new ApiError(400, 'Indica los días adicionales (1 a 30) y el motivo.')
+    const sale = await changeLocal(['sales'], (db) => {
+      const sale = db.sales.find((s) => s.id === id)
+      if (!sale?.expiresAt || sale.status !== 'reservada' || isExpired(sale)) throw new ApiError(409, 'Solo se puede extender una reserva vigente.')
+      sale.expiresAt = new Date(Date.parse(sale.expiresAt) + days * 86_400_000).toISOString()
+      return sale
+    })
+    await audit('Reserva extendida', reservationLabel(sale.reservationCode!) + ' · ' + days + ' días · ' + reason.trim())
     return safeSale(sale)
   },
 
@@ -440,9 +499,7 @@ export const ordersApi = {
   async releaseExpired(): Promise<number> {
     if (cloud) return rpc('reservation_release_expired')
     requirePermission('pedidos.gestionar')
-    const expired = (await loadDb()).sales.filter((s) => isExpired(s))
-    for (const s of expired) await ordersApi.cancel(s.id, 'Venció sin retirar')
-    return expired.length
+    return expireLocalReservations()
   },
 }
 
@@ -454,10 +511,11 @@ export async function publicCatalog(): Promise<{
   discounts: Discount[]
 }> {
   if (cloud) return rpc('public_catalog')
+  await expireLocalReservations()
   const db = await loadDb()
   return {
     products: db.products
-      .filter((p) => p.stock > 0)
+      .filter((p) => p.stock > 0 && !p.pricePending)
       .map(({ id, sku, name, categoryId, price, stock, ageMin, batteries, brand, photos, seasons, description, features }) => ({ id, sku, name, categoryId, price, stock, ageMin, batteries, brand, photos, seasons, description: description ?? '', features: features ?? [] })),
     categories: structuredClone(db.categories),
     seasons: structuredClone(db.seasons),
@@ -476,6 +534,8 @@ export interface ExchangeInput {
   /** Lo que se lleva a cambio (vacío = devolución de dinero). */
   items: { productId: string; qty: number }[]
   paymentMethod: PaymentMethod
+  payments?: PaymentPart[]
+  paymentReference?: string
   reason?: string
   /** Identificador de la operación: repetida, devuelve lo ya registrado. */
   requestId?: string
@@ -483,6 +543,7 @@ export interface ExchangeInput {
   registerId?: string | null
   /** Venta de más de 180 días: el dueño la autoriza como excepción (queda registrado). */
   outOfWindow?: boolean
+  authorizationId?: string
 }
 
 export type ReturnCondition = 'apto' | 'danado' | 'defectuoso'
@@ -532,25 +593,33 @@ export const returnsApi = {
 /** Cambio o devolución en la base local. */
 async function localExchange(input: ExchangeInput): Promise<{ credit: Sale; sale: Sale | null }> {
   requirePermission('ventas.devolver')
+  const result = await changeLocal([...saleTables, 'supplierClaims', 'teamRequests'], (db) => recordExchange(db, input))
+  if (result.created) await audit(result.sale ? 'Cambio' : 'Devolución', invoiceLabel(result.credit) + ' · ' + input.reason)
+  return { credit: safeSale(result.credit), sale: result.sale ? safeSale(result.sale) : null }
+}
+
+function recordExchange(db: Tables, input: ExchangeInput) {
   if (input.requestId) {
-    const all = (await loadDb()).sales
+    const all = db.sales
     const done = all.find((s) => s.requestId === input.requestId)
     if (done) {
       const sold = all.find((s) => s.requestId === `${input.requestId}:venta`)
-      return { credit: safeSale(done), sale: sold ? safeSale(sold) : null }
+      return { credit: done, sale: sold ?? null, created: false }
     }
   }
   if (!PAYMENT_IDS.includes(input.paymentMethod)) throw new ApiError(400, 'Medio de pago inválido')
   if (!input.returns.length) throw new ApiError(400, 'Elige qué devuelve el cliente')
-  const db = await loadDb()
   const o = db.sales.find((x) => x.id === input.saleId)
   if (!o) throw new ApiError(404, 'La venta original ya no existe')
   if (o.status !== 'completada' || o.creditFor) throw new ApiError(409, 'Solo se puede devolver de una venta cobrada')
   // Misma regla que la base: motivo obligatorio y, fuera de plazo, solo el dueño la autoriza.
   if (!input.reason?.trim()) throw new ApiError(400, 'Escribe el motivo de la devolución')
   const outOfWindow = Date.parse(o.at) < Date.now() - RETURN_DAYS * 86_400_000
-  if (outOfWindow && !(input.outOfWindow && can(currentUser()?.role, 'devoluciones.excepcion')))
-    throw new ApiError(403, `La venta tiene más de ${RETURN_DAYS} días: solo el dueño puede autorizar esta devolución.`)
+  const authorization = outOfWindow && db.teamRequests.find((r) => r.id === input.authorizationId && r.status === 'aprobada'
+    && r.kind === 'devolucion' && r.targetId === o.id && r.authorId === currentUser()?.id)
+  if (outOfWindow && !authorization && !(input.outOfWindow && can(currentUser()?.role, 'devoluciones.excepcion')))
+    throw new ApiError(403, 'La venta tiene más de 180 días: solicita autorización al dueño.')
+  if (new Set(input.returns.map((line) => line.productId)).size !== input.returns.length) throw new ApiError(400, 'Hay productos repetidos en la devolución')
   const returned = returnedOf(db.sales, o.id)
   const exSess = localSaleSession(db, input.registerId)
   const items: SaleItem[] = []
@@ -561,6 +630,7 @@ async function localExchange(input: ExchangeInput): Promise<{ credit: Sale; sale
     const left = it.qty - (returned[it.productId] ?? 0)
     if (line.qty > left) throw new ApiError(409, `De «${it.name}» se pueden devolver ${left}`)
     const condition: ReturnCondition = line.condition ?? (line.restock ? 'apto' : 'danado')
+    if (!['apto', 'danado', 'defectuoso'].includes(condition)) throw new ApiError(400, 'Estado del producto devuelto inválido')
     const damageNote = condition === 'apto' ? undefined : line.damageNote?.trim().slice(0, 300) || undefined
     items.push({ ...it, qty: -line.qty, restock: condition === 'apto', condition, damageNote, unitCost: condition === 'apto' ? it.unitCost : 0 })
   }
@@ -574,12 +644,6 @@ async function localExchange(input: ExchangeInput): Promise<{ credit: Sale; sale
       if ((l.damageNote ?? '').trim().length < 3) throw new ApiError(400, `Marca qué daño tiene «${p?.name ?? 'el producto'}» para reclamarlo`)
       return { l, p, sp }
     })
-  // Antes de tocar nada, que la venta nueva sea posible (stock): si no, no se hace la devolución.
-  for (const l of input.items) {
-    const p = db.products.find((x) => x.id === l.productId)
-    if (!p) throw new ApiError(404, 'Un producto del cambio ya no existe')
-    if (l.qty > p.stock) throw new ApiError(409, `Solo quedan ${p.stock} de «${p.name}»`)
-  }
   const sub = round2(-items.reduce((a, i) => a + i.unitPrice * i.qty, 0))
   const tot = round2(round2(-items.reduce((a, i) => a + i.unitFinal * i.qty, 0)) * (1 - o.couponPercent / 100))
   const credit: Sale = {
@@ -623,15 +687,19 @@ async function localExchange(input: ExchangeInput): Promise<{ credit: Sale; sale
       status: 'pendiente', resolution: '', createdAt: credit.at, userName: currentUser()?.name ?? 'Usuario', resolvedAt: null, resolvedByName: null,
       receptionId: null, creditSaleId: credit.id,
     })
-  await Promise.all([save('products'), save('movements'), save('sales'), ...(claims.length ? [save('supplierClaims')] : [])])
   const sale = input.items.length
-    ? await salesApi.checkout({ channel: 'mostrador', items: input.items, customer: o.customer, paymentMethod: input.paymentMethod, invoiceType: o.invoiceType, test: o.test, requestId: input.requestId && `${input.requestId}:venta`, registerId: input.registerId })
+    ? recordCheckout(db, { channel: 'mostrador', items: input.items, customer: o.customer, paymentMethod: input.paymentMethod, invoiceType: o.invoiceType, test: o.test, requestId: input.requestId && input.requestId + ':venta', registerId: input.registerId })
     : null
-  await audit(
-    sale ? 'Cambio' : 'Devolución',
-    `${invoiceLabel(credit)} sobre ${invoiceLabel(o)} · ${formatPrice(tot)}${sale ? ` · se lleva ${invoiceLabel(sale)} por ${formatPrice(sale.total)}` : ''}${credit.voidReason ? ` · Motivo: ${credit.voidReason}` : ''}${outOfWindow ? ` · fuera de plazo (autorizada por ${currentUser()?.name ?? 'el dueño'})` : ''}${claims.length ? ` · ${claims.length} reclamo(s) al proveedor` : ''}`,
-  )
-  return { credit: safeSale(credit), sale }
+  const net = round2((sale?.total ?? 0) - tot)
+  if (input.payments || input.paymentReference?.trim()) {
+    const split = input.payments && quotePayments(input.payments, Math.abs(net), [], true)
+    if (split && (!split.ok || split.balance !== 0)) throw new ApiError(400, split.ok ? 'El reparto no coincide con la diferencia' : split.error)
+    const parts = split ? split.payments : [{ method: input.paymentMethod, amount: Math.abs(net), reference: input.paymentReference?.trim().slice(0, 120) }]
+    credit.payments = net < 0 ? parts : []
+    if (sale) sale.payments = net > 0 ? parts : []
+  }
+  if (authorization) Object.assign(authorization, { status: 'resuelta', resolvedAt: credit.at, resolution: (authorization.resolution ?? '') + ' · Utilizada en ' + invoiceLabel(credit) })
+  return { credit, sale, created: true }
 }
 
 // ── Cierre de caja ─────────────────────────────────────────────────────────────
@@ -648,21 +716,29 @@ function localCashStatus(db: Awaited<ReturnType<typeof loadDb>>): CashStatus {
   const inP = (t?: string) => !!t && t >= from && t < to
   const map = new Map<PaymentMethod, CashMethodTotal>()
   const row = (m: PaymentMethod) => map.get(m) ?? (map.set(m, { method: m, amount: 0, sales: 0, refunds: 0, voids: 0 }), map.get(m)!)
+  let salesCount = 0
+  let refundsCount = 0
   for (const x of db.sales) {
     if (x.test) continue
     if (x.status === 'completada' && inP(x.at)) {
-      const r = row(x.paymentMethod)
-      r.amount = round2(r.amount + x.total)
-      if (x.creditFor) r.refunds++
-      else r.sales++
+      if (x.creditFor) refundsCount++
+      else salesCount++
+      for (const part of paymentEntries(x)) {
+        const r = row(part.method)
+        r.amount = round2(r.amount + part.amount)
+        if (x.creditFor) r.refunds++
+        else r.sales++
+      }
     } else if (x.status === 'anulada' && inP(x.voidedAt) && x.at < from) {
-      const r = row(x.paymentMethod)
-      r.amount = round2(r.amount - x.total)
-      r.voids++
+      for (const part of paymentEntries(x)) {
+        const r = row(part.method)
+        r.amount = round2(r.amount - part.amount)
+        r.voids++
+      }
     }
   }
   const byMethod = [...map.values()].sort((a, b) => a.method.localeCompare(b.method))
-  return { from, to, openingCash: last?.keptCash ?? 0, byMethod, cashNet: map.get('efectivo')?.amount ?? 0, lastClosedBy: last?.userName ?? null }
+  return { from, to, salesCount, refundsCount, openingCash: last?.keptCash ?? 0, byMethod, cashNet: map.get('efectivo')?.amount ?? 0, lastClosedBy: last?.userName ?? null }
 }
 
 export const cashApi = {
@@ -694,8 +770,8 @@ export const cashApi = {
       userName: currentUser()?.name ?? 'Usuario',
       openingCash: round2(opening),
       byMethod: st.byMethod,
-      salesCount: st.byMethod.reduce((a, m) => a + m.sales, 0),
-      refundsCount: st.byMethod.reduce((a, m) => a + m.refunds, 0),
+      salesCount: st.salesCount ?? 0,
+      refundsCount: st.refundsCount ?? 0,
       expectedCash: expected,
       countedCash: round2(counted),
       difference: round2(counted - expected),

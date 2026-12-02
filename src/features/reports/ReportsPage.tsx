@@ -9,7 +9,7 @@ import { ask } from '@/lib/ask'
 import { toast } from '@/components/ui/Toaster'
 import { BOARD } from '@/lib/colors'
 import { formatPrice, uid } from '@/lib/format'
-import { balance, breakEven, bucketCount, buckets, bucketsInRange, completed, monthsIn, previousRange, productRanking, type Granularity } from '@/lib/salesStats'
+import { balance, breakEven, bucketCount, buckets, bucketsInRange, commercialEvents, commercialTotals, monthsIn, previousRange, productRanking, type Granularity } from '@/lib/salesStats'
 import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
 import { useChartColors } from './useChartColors'
@@ -17,7 +17,7 @@ import { ReportTabs } from './ReportTabs'
 import { purchasesApi } from '@/services/purchases'
 import { downloadCsv, fileDate } from '@/lib/csv'
 import { invoiceLabel } from '@/services/commerce'
-import { paymentLabel } from '@/features/billing/invoiceHtml'
+import { paymentSummary } from '@/lib/payments'
 
 const G: { id: Granularity; label: string; hint: string }[] = [
   { id: 'dia', label: 'Día', hint: 'últimos 14 días' },
@@ -69,7 +69,7 @@ export default function ReportsPage() {
   const [preset, setPreset] = useState<Preset>('este-mes')
   const [customFrom, setCustomFrom] = useState(() => toInput(new Date(new Date().getFullYear(), new Date().getMonth(), 1)))
   const [customTo, setCustomTo] = useState(() => toInput(new Date()))
-  const [tests, setTests] = useState(true)
+  const [tests, setTests] = useState(false)
   const [table, setTable] = useState(false)
   const c = useChartColors()
 
@@ -91,12 +91,12 @@ export default function ReportsPage() {
   // La agrupación sale sola del período: la más fina que entra en el gráfico.
   const gEff: Granularity = G.map((x) => x.id).find(allowed) ?? 'anio'
 
-  const done = useMemo(() => completed(sales, tests), [sales, tests])
+  const done = useMemo(() => commercialEvents(sales, tests), [sales, tests])
   const series = useMemo(() => (range ? bucketsInRange(done, gEff, range[0], range[1]) : buckets(done, gEff)), [done, gEff, range])
-  const rangeTotal = series.reduce((a, b) => a + b.total, 0)
   const rangeFrom = range ? range[0].getTime() : new Date(series[0]?.key ?? Date.now()).getTime()
   // El final no pasa de hoy: un mes en curso no carga gastos fijos de días que no pasaron.
   const rangeTo = Math.min(range ? range[1].getTime() : Infinity, Date.now() + 1)
+  const totals = commercialTotals(done, rangeFrom, rangeTo)
   const ranking = useMemo(() => productRanking(done, products, rangeFrom, rangeTo), [done, products, rangeFrom, rangeTo])
   const profit = useMemo(() => {
     const from = new Date(rangeFrom)
@@ -136,10 +136,10 @@ export default function ReportsPage() {
   const exportSales = () => {
     const list = done.filter(inRange).sort((a, b) => a.at.localeCompare(b.at))
     downloadCsv(`ventas-${fileDate()}.csv`, [
-      ['Fecha', 'Hora', 'Comprobante', 'Canal', 'Cliente', 'Documento', 'Medio de pago', 'Tarjeta', 'Cuotas', 'Artículos', 'Subtotal', 'Descuentos', 'Recargo', 'Total', 'IVA contenido'],
+      ['Fecha', 'Hora', 'Comprobante', 'Operación', 'Canal', 'Cliente', 'Documento', 'Medio de pago', 'Tarjeta', 'Cuotas', 'Artículos', 'Subtotal', 'Descuentos', 'Recargo', 'Total', 'IVA contenido'],
       ...list.map((x) => [
         new Date(x.at).toLocaleDateString('es-AR'), new Date(x.at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }), invoiceLabel(x),
-        x.channel === 'tienda' ? 'Tienda online' : 'Mostrador', x.customer.name, x.customer.doc, paymentLabel(x.paymentMethod),
+        x.reversal ? 'Anulación' : x.creditFor ? 'Devolución' : 'Venta', x.channel === 'tienda' ? 'Tienda online' : 'Mostrador', x.customer.name, x.customer.doc, paymentSummary(x, settings?.cards),
         x.card ? (settings?.cards?.find((c) => c.id === x.card)?.name ?? x.card) : '', x.installments ?? 1,
         x.items.map((i) => `${i.qty}× ${i.name}`).join(', '), x.subtotal, x.discountTotal, x.surcharge ?? 0, x.total, x.iva,
       ]),
@@ -242,16 +242,16 @@ export default function ReportsPage() {
 
       {/* Lo importante, en tres números */}
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat
-          label="Vendido"
-          value={formatPrice(profit.cur.gross)}
-          change={profit.prev.gross > 0 ? ((profit.cur.gross - profit.prev.gross) / profit.prev.gross) * 100 : null}
-          sub="Sin ventas en el período anterior"
-        />
-        <Stat label="Ganancia" value={formatPrice(profit.cur.margin)} sub="Lo vendido menos lo que costó la mercadería" />
-        <Stat label="Comprado" value={bought === null ? '—' : formatPrice(bought)} sub={bought === null ? 'No disponible' : 'A proveedores. No se resta de la ganancia'} />
-        <Stat label="Ventas" value={String(series.reduce((a, b) => a + b.count, 0))} sub={`Ticket promedio ${formatPrice(series.reduce((a, b) => a + b.count, 0) ? rangeTotal / series.reduce((a, b) => a + b.count, 0) : 0)} · ${series.reduce((a, b) => a + b.units, 0)} juguetes`} />
+        <Stat label="Ventas netas" value={formatPrice(totals.net)} sub="Ventas brutas menos devoluciones y anulaciones" />
+        <Stat label="Ventas brutas" value={formatPrice(totals.gross)} sub={totals.sales + " ventas · " + totals.units + " unidades"} />
+        <Stat label="Devoluciones" value={formatPrice(totals.returned)} sub={totals.refunds + " devoluciones · " + formatPrice(totals.voided) + " en anulaciones"} />
+        <Stat label="Ticket promedio" value={formatPrice(totals.average)} sub="Ventas brutas divididas por la cantidad de ventas" />
+        <Stat label="Costo de mercadería vendida" value={formatPrice(profit.cur.cogs)} />
+        <Stat label="Margen bruto" value={formatPrice(profit.cur.margin)} sub="Sobre unidades vendidas con costo registrado" />
+        <Stat label="Compras encargadas" value={bought === null ? "—" : formatPrice(bought)} sub="Importes registrados en las órdenes" />
+        <Stat label="Resultado económico estimado" value={formatPrice(profit.cur.result)} sub="Margen bruto menos gastos fijos estimados" />
       </section>
+      {profit.cur.salesWithoutCost > 0 && <p role="status" className="rounded-xl bg-sol-wash p-3 text-sm font-bold text-sol-ink">{formatPrice(profit.cur.salesWithoutCost)} en ventas sin costo registrado. El margen excluye esas unidades.</p>}
 
       <section className="flex flex-col gap-4 rounded-3xl bg-surface p-5 shadow-card sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -260,8 +260,8 @@ export default function ReportsPage() {
             <Table2 className="size-4" aria-hidden /> {table ? 'Ver gráfico' : 'Ver tabla'}
           </button>
         </div>
-        {rangeTotal === 0 ? (
-          <Empty text="Todavía no hay ventas en este rango. Las ventas de la tienda y las compras de prueba aparecen acá." />
+        {totals.sales + totals.refunds + totals.voids === 0 ? (
+          <Empty text="Todavía no hay operaciones en este rango." />
         ) : table ? (
           <PeriodTable rows={series} />
         ) : (
