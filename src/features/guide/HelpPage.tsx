@@ -14,6 +14,8 @@ import { SECTION_HELP } from './Guide'
 const TABS: { to: string; label: string; parent: string; perm: Parameters<typeof can>[1] }[] = [
   { to: '/pedidos', label: 'Pedidos (en Mostrador)', parent: '/vender', perm: 'pedidos.gestionar' },
   { to: '/caja', label: 'Caja (en Mostrador)', parent: '/vender', perm: 'caja.cerrar' },
+  { to: '/compras', label: 'Compras (en Proveedores)', parent: '/proveedores', perm: 'compras.gestionar' },
+  { to: '/facturacion', label: 'Comprobantes (en Reportes)', parent: '/reportes', perm: 'facturacion.ver' },
   { to: '/categorias', label: 'Categorías (en Inventario)', parent: '/', perm: 'categorias.ver' },
 ]
 

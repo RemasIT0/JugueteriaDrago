@@ -504,7 +504,8 @@ export const returnsApi = {
     const t = q.trim().toLowerCase()
     const digits = q.replace(/\D/g, '')
     // Un número de ticket puede ser de un solo dígito; un nombre necesita al menos 2 letras.
-    if (!digits && t.length < 2) return []
+    // Sin escribir nada: las últimas ventas de toda la tienda.
+    if (t && !digits && t.length < 2) return []
     const num = digits ? Number(digits.slice(-8)) : NaN
     const limit = Date.now() - RETURN_DAYS * 86_400_000
     const from = can(currentUser()?.role, 'devoluciones.excepcion') ? Date.now() - 3 * 365 * 86_400_000 : limit

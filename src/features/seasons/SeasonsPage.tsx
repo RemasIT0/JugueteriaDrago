@@ -11,6 +11,7 @@ import { BOARD, BOARD_COLORS } from '@/lib/colors'
 import { describeRule, MONTHS, ORDINAL, WEEKDAYS } from '@/lib/defaults'
 import { planSeasons } from '@/lib/forecast'
 import { receptionsApi } from '@/services/receptions'
+import { purchasesApi } from '@/services/purchases'
 import { uid } from '@/lib/format'
 import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
@@ -35,9 +36,11 @@ export default function SeasonsPage() {
   // Lo ya pedido que no llegó (faltantes de recepciones) se descuenta de lo que conviene pedir.
   const [pending, setPending] = useState<Map<string, number>>(new Map())
   useEffect(() => {
-    receptionsApi
-      .pending()
-      .then((list) => setPending(list.reduce((m, x) => m.set(x.productId, (m.get(x.productId) ?? 0) + x.qty), new Map<string, number>())))
+    Promise.all([receptionsApi.pending(), purchasesApi.list().catch(() => [])])
+      .then(([list, buys]) => {
+        const coming = [...list, ...buys.filter((c) => c.status === 'en camino').flatMap((c) => c.items)]
+        setPending(coming.reduce((m, x) => m.set(x.productId, (m.get(x.productId) ?? 0) + x.qty), new Map<string, number>()))
+      })
       .catch(() => setPending(new Map()))
   }, [])
   const plans = useMemo(() => planSeasons(seasons, products, sales, new Date(), pending), [seasons, products, sales, pending])

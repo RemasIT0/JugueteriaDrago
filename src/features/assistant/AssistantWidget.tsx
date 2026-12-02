@@ -22,7 +22,7 @@ let seq = 0
 const HERE = '¿Qué hago en esta pantalla?'
 const HINT_KEY = 'dt-assistant-hint'
 /** Pantallas donde se cobra o se cuenta plata: el asistente no se pone encima de los controles. */
-const WORK_PATHS = ['/vender', '/caja', '/carga']
+const WORK_PATHS = ['/vender', '/caja', '/carga', '/compras']
 
 /** Texto que se escribe palabra por palabra; avisa al terminar para mostrar lo que sigue. */
 function TypeText({ text, onDone }: { text: string; onDone: () => void }) {

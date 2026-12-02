@@ -1,4 +1,4 @@
-import { LuHouse, LuBadgePercent, LuCalendarHeart, LuScanBarcode, LuChartColumn, LuBoxes, LuHistory, LuReceiptText, LuSettings2, LuTruck, LuUsers, LuZap } from 'react-icons/lu'
+import { LuHouse, LuBadgePercent, LuCalendarHeart, LuScanBarcode, LuChartColumn, LuBoxes, LuHistory, LuSettings2, LuTruck, LuUsers, LuZap } from 'react-icons/lu'
 import type { IconType } from 'react-icons'
 import { can, type Permission } from '@/lib/permissions'
 import type { BoardColor, Role } from '@/types'
@@ -9,7 +9,7 @@ export type NavItem = { to: string; label: string; /** Nombre corto para la barr
  * Pantallas que viven dentro de otra sección del menú (se marca esa sección). Las rutas siguen existiendo
  * para no romper enlaces: Pedidos y Caja son pestañas de Mostrador; Categorías, una pestaña de Inventario.
  */
-export const NAV_PARENT: Record<string, string> = { '/caja': '/vender', '/pedidos': '/vender', '/categorias': '/' }
+export const NAV_PARENT: Record<string, string> = { '/caja': '/vender', '/pedidos': '/vender', '/categorias': '/', '/facturacion': '/reportes', '/compras': '/proveedores' }
 
 /**
  * El menú es un tablero: cada sección es una casilla de su color, unidas por un camino.
@@ -23,7 +23,6 @@ export const NAV: NavItem[] = [
   { to: '/proveedores', label: 'Proveedores', icon: LuTruck, perm: 'proveedores.ver', color: 'cielo', group: 'Mercadería' },
   { to: '/temporadas', label: 'Temporadas', icon: LuCalendarHeart, perm: 'temporadas.gestionar', color: 'coral', group: 'Gestión' },
   { to: '/descuentos', label: 'Promociones', icon: LuBadgePercent, perm: 'descuentos.gestionar', color: 'coral', group: 'Gestión' },
-  { to: '/facturacion', label: 'Facturación', icon: LuReceiptText, perm: 'facturacion.ver', color: 'hoja', group: 'Gestión' },
   { to: '/reportes', label: 'Reportes', icon: LuChartColumn, perm: 'reportes.ver', color: 'cielo', group: 'Gestión' },
   { to: '/usuarios', label: 'Usuarios', icon: LuUsers, perm: 'usuarios.gestionar', color: 'lila', group: 'Administración', admin: true },
   { to: '/actividad', label: 'Actividad', icon: LuHistory, perm: 'actividad.ver', color: 'turquesa', group: 'Administración', admin: true },

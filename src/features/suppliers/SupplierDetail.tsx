@@ -13,6 +13,7 @@ import { receptionLabel, receptionsApi } from '@/services/receptions'
 import { openPrintable } from '@/lib/print'
 import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
+import { ResolveClaimForm } from './ResolveClaimForm'
 import { DamagePicker, damageOk, damageText, emptyDamage } from './DamagePicker'
 import type { PendingReception, Reception, Supplier, SupplierClaim, SupplierPurchase } from '@/types'
 
@@ -31,6 +32,8 @@ export function SupplierDetail({ supplier, onClose, onChanged }: { supplier: Sup
   const [receptions, setReceptions] = useState<Reception[] | null>(null)
   const [owed, setOwed] = useState<PendingReception[]>([])
   const [form, setForm] = useState(false)
+  /** Reclamo que se está resolviendo. */
+  const [resolving, setResolving] = useState<string | null>(null)
   const settings = useInventory((s) => s.settings)
   const id = supplier?.id ?? null
 
@@ -53,23 +56,24 @@ export function SupplierDetail({ supplier, onClose, onChanged }: { supplier: Sup
     setReceptions(null)
     setOwed([])
     setForm(false)
+    setResolving(null)
     void reload()
   }, [reload])
 
-  const resolve = async (c: SupplierClaim, status: 'resuelto' | 'rechazado') => {
+  const reject = async (c: SupplierClaim) => {
     const note = await askText({
-      title: status === 'resuelto' ? `¿Llegó el ${c.request}?` : '¿El proveedor rechazó el reclamo?',
+      title: '¿El proveedor rechazó el reclamo?',
       message: `${c.qty}× ${c.productName}. Escribe un detalle para el registro (opcional).`,
       label: 'Detalle',
-      placeholder: status === 'resuelto' ? (c.request === 'cambio' ? 'Ej.: llegaron 2 nuevos el lunes' : 'Ej.: nota de crédito N° 123') : 'Ej.: dice que llegaron bien',
-      confirmLabel: status === 'resuelto' ? 'Marcar resuelto' : 'Marcar rechazado',
+      placeholder: 'Ej.: dice que salieron bien de su depósito',
+      confirmLabel: 'Marcar rechazado',
       maxLength: 300,
       optional: true,
     })
     if (note === null) return
     try {
-      await supplierClaimsApi.resolve(c.id, status, note)
-      toast({ tone: 'ok', text: status === 'resuelto' ? 'Reclamo resuelto' : 'Reclamo marcado como rechazado' })
+      await supplierClaimsApi.resolve(c.id, 'rechazado', note)
+      toast({ tone: 'ok', text: 'Reclamo marcado como rechazado' })
       await reload()
       onChanged()
     } catch (e) {
@@ -165,7 +169,7 @@ table{width:100%;border-collapse:collapse;margin-top:14px}th,td{padding:6px;bord
                         {c.qty}× {c.productName}
                       </span>
                       <span className="block text-xs font-semibold text-ink-soft">
-                        {formatDate(c.createdAt)} · pide {c.request} · {c.userName}
+                        {formatDate(c.createdAt)} · {c.request === 'sin definir' ? 'informado, falta decidir qué pedir' : `pide ${c.request}`} · {c.userName}
                         {c.stockDiscounted && ' · descontado del stock'}
                         {c.note && ` · ${c.note}`}
                       </span>
@@ -178,12 +182,23 @@ table{width:100%;border-collapse:collapse;margin-top:14px}th,td{padding:6px;bord
                     </span>
                     <span className={clsx('shrink-0 rounded-full px-2.5 py-1 text-xs font-black', STATUS[c.status].tone)}>{STATUS[c.status].label}</span>
                   </div>
-                  {c.status === 'pendiente' && canResolve && (
+                  {resolving === c.id && (
+                    <ResolveClaimForm
+                      claim={c}
+                      onCancel={() => setResolving(null)}
+                      onDone={async () => {
+                        setResolving(null)
+                        await reload()
+                        onChanged()
+                      }}
+                    />
+                  )}
+                  {c.status === 'pendiente' && canResolve && resolving !== c.id && (
                     <div className="flex gap-2">
-                      <Button size="sm" variant="secondary" onClick={() => void resolve(c, 'resuelto')}>
-                        {c.request === 'cambio' ? 'Llegó el cambio' : 'Llegó el reembolso'}
+                      <Button size="sm" variant="secondary" onClick={() => setResolving(c.id)}>
+                        Resuelto
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={() => void resolve(c, 'rechazado')}>
+                      <Button size="sm" variant="ghost" onClick={() => void reject(c)}>
                         Rechazado
                       </Button>
                     </div>

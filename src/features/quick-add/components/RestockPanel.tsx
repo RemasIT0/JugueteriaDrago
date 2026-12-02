@@ -12,6 +12,8 @@ import { categoryById, useInventory } from '@/stores/inventory'
 import { useLote } from '@/stores/lote'
 import type { PendingReception, SupplierClaim } from '@/types'
 import { useScannerDetection } from '../hooks/useScannerDetection'
+import { nextRowOnEnter, ProductPicker } from '@/features/suppliers/ProductPicker'
+import { useCan } from '@/stores/auth'
 import { DamagePicker, damageOk, damageText, emptyDamage, type DamageValue } from '@/features/suppliers/DamagePicker'
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
@@ -67,6 +69,9 @@ export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef, onRecei
   const [error, setError] = useState<string | null>(null)
   // Los avisos de cada renglón se muestran recién al intentar confirmar (no mientras se escribe).
   const [tried, setTried] = useState(false)
+  const [picking, setPicking] = useState(false)
+  // Qué pedirle al proveedor lo decide el dueño; el repositor solo informa.
+  const canDecide = useCan('proveedores.gestionar')
   const [pending, setPending] = useState<PendingReception[]>([])
   const search = useRef<HTMLInputElement>(null)
 
@@ -104,6 +109,18 @@ export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef, onRecei
     setQuery('')
     setError(null)
     focusQty(productId)
+  }
+
+  /** Varios a la vez desde la lista con casillas: quedan en la planilla para escribir las cantidades. */
+  const addMany = (ids: string[]) => {
+    setDraft((d) => ({
+      ...d,
+      supplierId: d.supplierId || products.find((x) => x.id === ids[0])?.supplierId || '',
+      lines: [...d.lines, ...ids.filter((id) => !d.lines.some((l) => l.productId === id)).map((productId) => ({ productId, ok: '', damaged: '', pending: '', damage: emptyDamage(), settle: false }))],
+    }))
+    setPicking(false)
+    setError(null)
+    focusQty(ids[0])
   }
 
   const onScan = (code: string) => {
@@ -157,7 +174,7 @@ export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef, onRecei
         supplierId: draft.supplierId,
         reference: draft.reference,
         note: draft.note,
-        request: draft.request,
+        request: canDecide ? draft.request : 'sin definir',
         items: draft.lines.map((l) => ({ productId: l.productId, ok: num(l.ok), damaged: num(l.damaged), pending: num(l.pending), damageNote: damageText(l.damage ?? emptyDamage()), settlePending: l.settle })),
       })
       // Recién confirmada se muestra el resultado y se empieza otra recepción del mismo proveedor.
@@ -233,6 +250,11 @@ export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef, onRecei
         )}
       </form>
 
+      <Button variant="secondary" className="w-fit" onClick={() => setPicking((v) => !v)} aria-expanded={picking}>
+        {picking ? 'Cerrar la lista' : 'Elegir varios de la lista'}
+      </Button>
+      {picking && <ProductPicker supplierId={draft.supplierId || undefined} exclude={draft.lines.map((l) => l.productId)} onAdd={addMany} />}
+
       {query.trim() !== '' && (
         <ul className="flex flex-col gap-2" aria-label="Resultados">
           {results.map((p) => (
@@ -267,13 +289,14 @@ export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef, onRecei
           </p>
         )
       ) : (
-        <ul className="flex flex-col gap-2" aria-label="Productos de la recepción">
+        <ul className="flex flex-col gap-2" aria-label="Productos de la recepción" onKeyDown={nextRowOnEnter}>
           {rows.map(({ l, p }) => {
             const err = tried ? lineError(l) : null
             const owed = pendingOf(l.productId)
             return (
               <li key={l.productId} className={clsx('flex flex-col rounded-2xl', compact ? 'gap-1.5 p-2' : 'gap-2 p-3', num(l.damaged) > 0 ? 'bg-peligro-wash/50' : 'bg-sunken/60')}>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   {!compact && <ProductThumb category={categoryById(categories, p?.categoryId ?? '')} imageUrl={p?.photos[0]} />}
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-extrabold">{p?.name ?? 'Producto eliminado'}</p>
@@ -291,7 +314,7 @@ export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef, onRecei
                     <Trash className="size-4" aria-hidden />
                   </button>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-2 sm:w-72">
                   {(
                     [
                       ['ok', 'Llegaron bien', 'rcp-ok'],
@@ -303,6 +326,7 @@ export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef, onRecei
                       <span className="text-xs font-extrabold text-ink-soft">{label}</span>
                       <input
                         id={`${id}-${l.productId}`}
+                        data-col={k}
                         inputMode="numeric"
                         autoComplete="off"
                         value={l[k]}
@@ -312,6 +336,7 @@ export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef, onRecei
                       />
                     </label>
                   ))}
+                </div>
                 </div>
                 {num(l.damaged) > 0 && <DamagePicker id={`rcp-note-${l.productId}`} value={l.damage ?? emptyDamage()} onChange={(damage) => setLine(l.productId, { damage })} compact />}
                 {owed > 0 && (
@@ -329,7 +354,7 @@ export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef, onRecei
 
       {draft.lines.length > 0 && (
         <div className="flex flex-col gap-3 border-t-2 border-line pt-4">
-          {totals.dmg > 0 && (
+          {totals.dmg > 0 && canDecide && (
             <div className="flex flex-wrap items-center gap-2 text-sm font-bold">
               <span>Por lo dañado pedimos</span>
               <div className="flex gap-2" role="radiogroup" aria-label="Qué pedimos al proveedor por lo dañado">

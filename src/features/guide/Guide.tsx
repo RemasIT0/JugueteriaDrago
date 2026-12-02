@@ -64,6 +64,9 @@ export const SECTION_HELP: Record<string, { body: string; how?: string[] }> = {
   '/descuentos': {
     body: 'Promociones por producto, categoría o temporada, y cupones. Cada una muestra si está vigente y cuánto queda el precio final.',
   },
+  '/compras': {
+    body: 'Lo que le encargaste a cada proveedor. Al repositor le aparece como entrega por recibir y, cuando la recibe, lo que falta se calcula solo.',
+  },
   '/configuracion': {
     body: 'Todo lo que se configura una vez: datos del emisor de comprobantes, tarjetas y cuotas, cajas, días de reserva y copias de seguridad.',
   },

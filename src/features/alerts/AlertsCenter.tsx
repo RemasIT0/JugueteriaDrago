@@ -10,7 +10,7 @@ import { useGuide } from '@/stores/guide'
 import { useAlerts, type Alert } from './useAlerts'
 
 /** Pantallas de trabajo donde el aviso emergente nunca se abre solo. */
-const QUIET_PATHS = ['/vender', '/caja', '/carga', '/pedidos']
+const QUIET_PATHS = ['/vender', '/caja', '/carga', '/pedidos', '/compras']
 const shownKey = (userId: string) => `dragotoy-avisos-mostrados-${userId}`
 function shownThisSession(userId: string) {
   try {

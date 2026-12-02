@@ -34,6 +34,7 @@ const OrdersPage = lazy(() => import('@/features/orders/OrdersPage'))
 const HomePage = lazy(() => import('@/features/home/HomePage'))
 const CashPage = lazy(() => import('@/features/cash/CashPage'))
 const SettingsPage = lazy(() => import('@/features/admin/SettingsPage'))
+const PurchasesPage = lazy(() => import('@/features/suppliers/PurchasesPage'))
 const HelpPage = lazy(() => import('@/features/guide/HelpPage'))
 // La tienda para clientes es un paquete aparte: no carga nada del panel interno.
 const StorePage = lazy(() => import('@/features/store/StorePage'))
@@ -73,6 +74,7 @@ const router = createBrowserRouter([
       { path: '/temporadas', element: <Guard p="temporadas.ver"><SeasonsPage /></Guard> },
       { path: '/descuentos', element: <Guard p="descuentos.gestionar"><DiscountsPage /></Guard> },
       { path: '/facturacion', element: <Guard p="facturacion.ver"><BillingPage /></Guard> },
+      { path: '/compras', element: <Guard p="compras.gestionar"><PurchasesPage /></Guard> },
       { path: '/configuracion', element: <Guard p="ajustes.gestionar"><SettingsPage /></Guard> },
       { path: '/ayuda', element: <Guard p="inventario.ver"><HelpPage /></Guard> },
       { path: '*', element: <Navigate to="/" replace /> },

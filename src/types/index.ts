@@ -69,7 +69,8 @@ export interface SupplierClaim {
   qty: number
   /** Costo unitario al registrar (solo para quien ve costos). */
   unitCost: number | null
-  request: 'reembolso' | 'cambio'
+  /** «sin definir»: lo informó el repositor y el dueño todavía no decidió qué pedir. */
+  request: 'reembolso' | 'cambio' | 'sin definir'
   note: string
   stockDiscounted: boolean
   status: 'pendiente' | 'resuelto' | 'rechazado'
@@ -115,6 +116,22 @@ export interface ReceptionItem {
   pendingNote: string
   damageNote: string
   claimId: string | null
+}
+
+/** Lo que el dueño le encargó a un proveedor. */
+export interface Purchase {
+  id: string
+  number: number
+  supplierId: string | null
+  supplierName: string
+  note: string
+  status: 'en camino' | 'recibida' | 'cancelada'
+  userName: string
+  at: string
+  closedAt: string | null
+  /** cost: null para quien no ve costos. */
+  items: { productId: string; productName: string; sku: string; qty: number; cost: number | null }[]
+  requestId?: string
 }
 
 /** Una entrega de un proveedor (con su remito). */

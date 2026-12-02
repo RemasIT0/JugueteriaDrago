@@ -24,6 +24,8 @@ const MATRIX = {
   'categorias.crear': ['dueno', 'repositor'],
   'categorias.editar': ['dueno'],
   'proveedores.gestionar': ['dueno'],
+  // Encargar mercadería: lo compra el dueño, lo recibe el repositor.
+  'compras.gestionar': ['dueno'],
   'temporadas.ver': ['dueno', 'vendedor', 'repositor'],
   'temporadas.gestionar': ['dueno'],
   'descuentos.gestionar': ['dueno'],

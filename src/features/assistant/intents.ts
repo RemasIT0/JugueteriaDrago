@@ -360,7 +360,7 @@ export const INTENTS: Intent[] = [
       if (!open.length) return { text: 'No hay reclamos pendientes: todo lo que llegó dañado ya se resolvió.', link: { to: '/proveedores', label: 'Ver historial de dañados' } }
       return {
         text: `${plural(open.length, 'reclamo pendiente', 'reclamos pendientes')} con proveedores:`,
-        items: open.slice(0, 8).map((c) => ({ label: `${c.qty}× ${c.productName} · ${c.supplierName}`, value: `pide ${c.request} · ${formatDate(c.createdAt)}` })),
+        items: open.slice(0, 8).map((c) => ({ label: `${c.qty}× ${c.productName} · ${c.supplierName}`, value: `${c.request === 'sin definir' ? 'informado' : `pide ${c.request}`} · ${formatDate(c.createdAt)}` })),
         link: { to: '/proveedores', label: 'Ver en Proveedores' },
       }
     },
