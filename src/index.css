@@ -137,3 +137,15 @@
     filter: drop-shadow(0 1.5px 1px rgb(110 20 10 / 0.55));
   }
 }
+
+/* Casillas del tablero en perspectiva (bienvenida) */
+.iso-square .iso-top {
+  transition: filter 0.2s;
+}
+.iso-square:hover .iso-top {
+  filter: brightness(1.08);
+}
+.iso-square:focus-visible .iso-top {
+  stroke: #fff;
+  stroke-width: 6px;
+}

@@ -4,11 +4,12 @@ import {
   LuArrowDown as ArrowDown,
   LuArrowRight as ArrowRight,
   LuLogIn as LogIn,
+  LuPause as Pause,
+  LuPlay as Play,
   LuPlus as Plus,
   LuRotateCcw as Replay,
   LuSendHorizontal as Send,
   LuSettings2 as Settings,
-  LuSparkles as Sparkles,
   LuStore as Store,
 } from 'react-icons/lu'
 import { SiDragonframe } from 'react-icons/si'
@@ -16,10 +17,13 @@ import { create } from 'zustand'
 import clsx from 'clsx'
 import { NAV, navFor } from '@/components/layout/nav'
 import { Logo } from '@/features/auth/AuthLayout'
+import { MiniScreen } from '@/features/guide/MiniScreen'
+import { SCENES } from '@/features/guide/scenes'
 import { BOARD } from '@/lib/colors'
 import { STORE } from '@/lib/config'
 import { cloud } from '@/services/supabase'
 import type { BoardColor } from '@/types'
+import { IsoBoard, SQUARES } from './IsoBoard'
 
 /** La presentación se muestra cada vez que se abre el sistema; desde el ingreso se puede volver a ella. */
 /** La presentación no se abre sola: el ingreso va primero. Se abre desde el ingreso o desde Ayuda. */
@@ -50,12 +54,12 @@ const TOUR: Stop[] = [
     lead: 'Lo primero que ves al entrar: cómo viene el día y qué necesita tu atención.',
     shot: 'inicio',
     spots: [
-      { x: 9, y: 11.5, title: 'El menú es un tablero', text: 'Cada sección tiene su color. La ficha blanca marca dónde estás.' },
-      { x: 20, y: 13.2, title: 'Vendido hoy', text: 'El total del día, cuántas ventas y el ticket promedio, al momento.' },
-      { x: 87.6, y: 5.6, title: 'Nueva venta', text: 'Un toque y estás en el mostrador, listo para escanear.' },
-      { x: 20, y: 29.8, title: 'Temporadas', text: 'Te avisa con tiempo qué pedir antes de Navidad, Reyes o el Día de las Infancias.' },
-      { x: 20, y: 37.8, title: 'Por retirar', text: 'Quién viene hoy a buscar su reserva, con su código y cuánto paga.' },
-      { x: 59.8, y: 37.8, title: 'Para reponer', text: 'Los juguetes que se están acabando, del más urgente al menos.' },
+      { x: 2, y: 11.6, title: 'El menú es un tablero', text: 'Cada sección tiene su color. La ficha blanca marca dónde estás.' },
+      { x: 22.6, y: 17.1, title: 'Vendido hoy', text: 'El total del día, cuántas ventas y el ticket promedio, al momento.' },
+      { x: 88.2, y: 6.4, title: 'Nueva venta', text: 'Un toque y estás en el mostrador, listo para escanear.' },
+      { x: 24.3, y: 32.4, title: 'Temporadas', text: 'Te avisa con tiempo qué pedir antes de Navidad, Reyes o el Día de las Infancias.' },
+      { x: 23.8, y: 41.1, title: 'Dañados y sin llegar', text: 'Lo que el repositor informó en cada entrega, para reclamarle al proveedor.' },
+      { x: 63.5, y: 41.1, title: 'Para reponer', text: 'Los juguetes que se están acabando, del más urgente al menos.' },
     ],
   },
   {
@@ -65,85 +69,85 @@ const TOUR: Stop[] = [
     lead: 'El mostrador: escaneas, el juguete cae en el ticket y cobras con comprobante.',
     shot: 'vender',
     spots: [
-      { x: 21.4, y: 14.7, title: 'Escanea o escribe', text: 'Con el lector de códigos no hace falta tocar nada: el producto se suma solo.' },
-      { x: 21.2, y: 34.1, title: 'Los más vendidos, a mano', text: 'Antes de buscar ya tienes los juguetes que más salen. Un toque y van al ticket.' },
-      { x: 69, y: 12.8, title: 'El ticket', text: 'Cantidades, cupón y total, siempre a la vista.' },
-      { x: 70.1, y: 64.9, title: 'Cómo paga', text: 'Efectivo, débito, crédito, transferencia o Mercado Pago. Con efectivo te calcula el vuelto.' },
-      { x: 70.3, y: 91.2, title: 'Cobrar', text: 'Descuenta el stock y emite la factura A, B o el comprobante X.' },
+      { x: 22.1, y: 29.9, title: 'Escanea o escribe', text: 'Con el lector de códigos no hace falta tocar nada: el producto se suma solo.' },
+      { x: 22.1, y: 45.9, title: 'Los más vendidos, a mano', text: 'Antes de buscar ya tienes los juguetes que más salen. Un toque y van al ticket.' },
+      { x: 71, y: 29.9, title: 'El ticket', text: 'Cantidades, descuentos y total, siempre a la vista.' },
+      { x: 71, y: 68, title: 'Cómo paga', text: 'Efectivo, débito, crédito, transferencia o Mercado Pago. Con efectivo te calcula el vuelto.' },
+      { x: 84.3, y: 14.2, title: 'Cambio o devolución', text: 'Encuentra la venta y elige qué devuelve el cliente.' },
     ],
   },
   {
     to: '/pedidos',
     color: 'cielo',
     label: 'Pedidos online',
-    lead: 'Las reservas de la tienda online llegan acá. El cliente paga cuando viene a buscarlas.',
+    lead: 'Las reservas de la tienda online. El cliente paga cuando viene a buscarlas.',
     shot: 'pedidos',
     spots: [
-      { x: 21, y: 16.4, title: 'Por retirar', text: 'Las reservas que esperan al cliente. El número rojo del menú te avisa cuántas hay.' },
-      { x: 44.2, y: 16.4, title: 'Búsqueda rápida', text: 'Por el código que tiene el cliente (R-0001), su nombre o su DNI.' },
-      { x: 20, y: 25.8, title: 'Cada reserva', text: 'Quién es, qué se lleva y cuánto paga. Toca «Retiró y pagó» y se convierte en venta.' },
-      { x: 96, y: 26, title: 'Vencimiento', text: 'Si no viene a tiempo, la reserva vence sola y el stock vuelve a estar disponible.' },
+      { x: 22.1, y: 33.8, title: 'Por retirar', text: 'Las reservas que esperan al cliente. El número rojo del menú te avisa cuántas hay.' },
+      { x: 44.9, y: 33.3, title: 'Búsqueda rápida', text: 'Por el código que tiene el cliente (R-0001), su nombre o su DNI.' },
+      { x: 24, y: 42.8, title: 'Cada reserva', text: 'Quién es, qué se lleva y cuánto paga. Al entregarla se convierte en venta.' },
+      { x: 90, y: 46, title: 'Vencimiento', text: 'Si no viene a tiempo, la reserva vence sola y el stock vuelve a estar disponible.' },
     ],
   },
   {
     to: '/carga',
     color: 'sol',
-    label: 'Cargar productos',
-    lead: 'Llegó mercadería: cada juguete guardado avanza una casilla del lote.',
+    label: 'Cargar stock',
+    lead: 'Llegó mercadería: lo bueno entra al stock y lo demás se le informa al dueño.',
     shot: 'carga',
     spots: [
-      { x: 67.2, y: 5.3, title: 'Tres formas de cargar', text: 'De a uno escaneando, pegando una lista o subiendo un Excel.' },
-      { x: 21.4, y: 53, title: 'El código de barras', text: 'Si el juguete ya existe, se suma al stock. Si es nuevo, completas nombre y precio.' },
-      { x: 38.5, y: 47.8, title: 'Con la cámara', text: 'Sin lector, el celular escanea el código.' },
-      { x: 21.4, y: 65.2, title: 'Categoría con un toque', text: 'También con el teclado: Alt + 1, Alt + 2…' },
-      { x: 21.7, y: 87.1, title: 'Guardar y siguiente', text: 'Ctrl + Enter y sigues con el próximo, sin soltar el lector.' },
+      { x: 21, y: 13.8, title: 'Tres formas de cargar', text: 'Recibir una entrega, dar de alta un producto nuevo o importar varios.' },
+      { x: 22.4, y: 26.9, title: 'El proveedor', text: 'De quién es la entrega, para saber a quién reclamarle.' },
+      { x: 22.4, y: 34, title: 'Escanea lo que llegó', text: 'Cada código suma un renglón con su cantidad.' },
+      { x: 57, y: 50, title: 'Dañados y faltantes', text: 'Se anotan en el mismo renglón y le aparecen al dueño en Inicio.' },
+      { x: 74, y: 21.3, title: 'Últimas recepciones', text: 'Qué se recibió, cuándo y quién lo hizo.' },
     ],
   },
   {
     to: '/',
     color: 'turquesa',
     label: 'Inventario',
-    lead: 'Todos los juguetes con su stock, precio y costo. Los que se acaban, marcados.',
+    lead: 'Todos los juguetes con su stock y precio. Los que se acaban, marcados.',
     shot: 'inventario',
     spots: [
-      { x: 21.1, y: 14.2, title: 'Buscar', text: 'Por nombre, código o marca.' },
-      { x: 75.9, y: 14.7, title: 'Stock bajo, medio, alto', text: 'Toca «Bajo» y ves solo lo que hay que reponer.' },
-      { x: 21.1, y: 20.9, title: 'Filtros', text: 'Por categoría o por temporada (Navidad, Reyes, Día de las Infancias).' },
-      { x: 20, y: 40, title: 'Cada juguete', text: 'Tócalo para cambiar el precio, la foto o ver su historial de movimientos.' },
-      { x: 70.4, y: 4.9, title: 'Aumentar precios', text: 'Sube los precios de una categoría entera en un paso.' },
+      { x: 21.8, y: 23.1, title: 'Buscar', text: 'Por nombre, código o marca.' },
+      { x: 76.5, y: 25.6, title: 'Stock bajo, medio, alto', text: 'Toca «Bajo» y ves solo lo que hay que reponer.' },
+      { x: 33, y: 31, title: 'Filtros', text: 'Por categoría, promoción o temporada.' },
+      { x: 21.4, y: 51, title: 'Cada juguete', text: 'Tócalo para ver su ficha y su historial de movimientos.' },
+      { x: 71.1, y: 13.8, title: 'Aumentar precios', text: 'Sube los precios de una categoría entera en un paso.' },
     ],
   },
   {
     to: '/caja',
     color: 'lila',
     label: 'Caja',
-    lead: 'Al terminar el turno cuentas el efectivo y el sistema te dice cuánto debería haber.',
+    lead: 'Cada caja se abre con un fondo y un responsable, y se cierra contando lo que hay.',
     shot: 'caja',
     spots: [
-      { x: 20, y: 14.7, title: 'El turno', text: 'Lo que entró por cada medio de pago desde el último cierre.' },
-      { x: 61, y: 43.8, title: 'Lo que contaste', text: 'Escribes el efectivo del cajón. Si hay diferencia, se ve antes de cerrar.' },
-      { x: 61, y: 70, title: 'Cerrar caja', text: 'Queda registrado quién cerró, cuándo y con qué diferencia.' },
-      { x: 20, y: 79.8, title: 'Cierres anteriores', text: 'El historial, para revisar cualquier día.' },
+      { x: 22.1, y: 25.8, title: 'Cada caja', text: 'Quién la tiene, desde cuándo y con cuánto empezó.' },
+      { x: 23.2, y: 40.2, title: 'Efectivo esperado', text: 'Cuánto debería haber en el cajón en este momento.' },
+      { x: 33.5, y: 45.3, title: 'Movimientos y cierre', text: 'Ingresos, egresos y el conteo final. Si hay diferencia, se ve al cerrar.' },
+      { x: 20.7, y: 53.8, title: 'Cierres anteriores', text: 'El historial, para revisar cualquier día.' },
     ],
   },
   {
     to: '/reportes',
     color: 'cielo',
     label: 'Reportes',
-    lead: 'Cuánto se vendió, cuánto se ganó y qué juguetes conviene volver a comprar.',
+    lead: 'Cuánto vendiste, cuánto ganaste y qué juguetes salen más.',
     shot: 'reportes',
     spots: [
-      { x: 20, y: 12.4, title: 'Elige el período', text: 'Este mes, el pasado, el año o las fechas que quieras.' },
-      { x: 20, y: 22.2, title: 'Los números clave', text: 'Ventas, unidades y ticket promedio de un vistazo.' },
-      { x: 20, y: 37, title: 'Ventas por día', text: 'Para ver qué días se mueve más el local. Con «Ver tabla», los números exactos.' },
-      { x: 20, y: 82, title: 'Ganancias', text: 'Ventas, IVA, costo y lo que realmente queda, comparado con el período anterior.' },
+      { x: 21.8, y: 24, title: 'Elige el período', text: 'Este mes, el pasado, el año o las fechas que quieras.' },
+      { x: 22.1, y: 33.3, title: 'Los números clave', text: 'Vendido, ganancia, comprado y ventas, de un vistazo.' },
+      { x: 22.4, y: 50.4, title: 'Ventas por día', text: 'Para ver qué días se mueve más el local. Con «Ver tabla», los números exactos.' },
+      { x: 22.4, y: 94.7, title: 'Los más vendidos', text: 'Los juguetes que más salen en ese período.' },
     ],
   },
 ]
 
 /** El recorrido de un juguete por el local: una secuencia real, por eso va en casillas numeradas. */
 const DAY: { color: BoardColor; title: string; where: string }[] = [
-  { color: 'sol', title: 'Llega la caja de mercadería', where: 'Cargar productos' },
+  { color: 'sol', title: 'Llega la caja de mercadería', where: 'Cargar stock' },
   { color: 'turquesa', title: 'Los juguetes quedan en stock', where: 'Inventario' },
   { color: 'coral', title: 'Aparecen solos en la tienda online', where: 'Tienda' },
   { color: 'cielo', title: 'Un cliente reserva desde su casa', where: 'Pedidos online' },
@@ -153,9 +157,9 @@ const DAY: { color: BoardColor; title: string; where: string }[] = [
 
 const FAQ = [
   { q: '¿Necesito instalar algo?', a: 'No. Se abre desde el navegador en la computadora del local o en el celular, y se puede agregar a la pantalla de inicio como una app.' },
-  { q: '¿Y si se corta internet?', a: 'La versión conectada necesita internet: si se corta, te avisa y no registra ninguna venta a medias. Para trabajar sin conexión existe la versión de escritorio que guarda todo en esa computadora, pero sus datos no se comparten con las demás ni con la tienda online.' },
-  { q: '¿El vendedor ve cuánto gano?', a: 'No. Cada cuenta ve solo lo que su rol permite: los costos, las ganancias y la caja son del dueño.' },
-  { q: '¿Me perdí, cómo sigo?', a: 'Adentro tienes «Recorrer el sistema», que te lleva por cada pantalla, y el asistente, al que le puedes preguntar con tus palabras.' },
+  { q: '¿Y si se corta internet?', a: 'Puedes seguir vendiendo en el mostrador: las ventas quedan guardadas en ese equipo y se envían solas cuando vuelve la conexión. El resto del sistema espera a que vuelva internet.' },
+  { q: '¿El vendedor ve cuánto gano?', a: 'No. Cada cuenta ve solo lo que su rol permite: los costos y las ganancias son del dueño; el vendedor solo maneja su caja.' },
+  { q: '¿Me perdí, cómo sigo?', a: 'En Ayuda tienes el recorrido de tu rol y una pantallita paso a paso de cada sección. También puedes preguntarle al asistente con tus palabras.' },
 ]
 
 /** Presentación del sistema: qué es y cómo se usa, antes de ingresar. */
@@ -294,7 +298,7 @@ function Lines({ lines, delay = 0, className, id, as: Tag = 'h2', inView = true 
   return (
     <Tag className={className} id={id}>
       {lines.map((l, i) => (
-        <motion.span key={i} className="block overflow-hidden pb-[0.08em]" initial={still ? false : 'hidden'} {...trigger}>
+        <motion.span key={i} className="-mx-[0.06em] block overflow-hidden px-[0.06em] pb-[0.16em] -mb-[0.08em]" initial={still ? false : 'hidden'} {...trigger}>
           <motion.span
             className="block"
             variants={{ hidden: { y: '110%' }, show: { y: '0%' } }}
@@ -308,50 +312,41 @@ function Lines({ lines, delay = 0, className, id, as: Tag = 'h2', inView = true 
   )
 }
 
-/** Sello circular con texto que gira, como un botón de reproducir. */
-function Badge({ text, href, className }: { text: string; href: string; className?: string }) {
-  const still = useReducedMotion()
-  const ring = `${text} · ${text} · `
-  return (
-    <a href={href} className={clsx('group relative grid size-32 place-items-center rounded-full bg-sol text-[#24303a] shadow-[0_20px_40px_-12px_rgb(0_0_0/0.6)] transition-transform hover:scale-105 sm:size-36', className)}>
-      <motion.svg
-        viewBox="0 0 100 100"
-        className="absolute inset-0 size-full"
-        animate={still ? undefined : { rotate: 360 }}
-        transition={{ duration: 16, repeat: Infinity, ease: 'linear' }}
-        aria-hidden
-      >
-        <defs>
-          <path id="badge-circle" d="M50,50 m-37,0 a37,37 0 1,1 74,0 a37,37 0 1,1 -74,0" />
-        </defs>
-        <text className="fill-current text-[9.4px] font-black tracking-[0.06em]">
-          <textPath href="#badge-circle">{ring}</textPath>
-        </text>
-      </motion.svg>
-      <ArrowDown className="relative size-7 transition-transform group-hover:translate-y-1" strokeWidth={2.5} aria-hidden />
-      <span className="sr-only">{text}</span>
-    </a>
-  )
-}
-
 /* ───────────────────────── Portada ───────────────────────── */
 
 function Hero({ setup, enter, close }: { setup: boolean; enter: ReactNode; close: () => void }) {
   const still = useReducedMotion()
-  const after = introShown || still ? 0.15 : 2.6 // la portada entra cuando sube el telón
-  const reel = useRef<HTMLDivElement>(null)
-  const { scrollYProgress } = useScroll({ target: reel, offset: ['start end', 'start 0.15'] })
-  const scale = useTransform(scrollYProgress, [0, 1], [0.78, 1])
-  const radius = useTransform(scrollYProgress, [0, 1], [48, 20])
-  const lift = useTransform(scrollYProgress, [0, 1], [80, 0])
+  const [after] = useState(introShown || still ? 0.15 : 2.4) // la portada entra cuando sube el telón
+  const ref = useRef<HTMLElement>(null)
+  const seen = useInView(ref, { amount: 0.3 })
+  const [at, setAt] = useState(0)
+  const [step, setStep] = useState(0)
+  const [playing, setPlaying] = useState(true)
+  const square = SQUARES[at]
+  const scene = SCENES[square.to]
+  const running = playing && seen && !still
+
+  // En cada casilla se ve su pantalla paso a paso; después la ficha salta a la siguiente.
+  useEffect(() => {
+    if (!running) return
+    const first = at === 0 && step === 0
+    const t = setTimeout(
+      () => {
+        if (step < scene.steps.length - 1) return setStep(step + 1)
+        setStep(0)
+        setAt((at + 1) % SQUARES.length)
+      },
+      first ? (after + 2.6) * 1000 : 1500,
+    )
+    return () => clearTimeout(t)
+  }, [running, at, step, scene, after])
+
+  const pick = (i: number) => (setAt(i), setStep(0))
 
   return (
-    <header className="relative isolate">
-      <div aria-hidden className="pointer-events-none absolute -right-40 top-0 -z-10 size-[46rem] rounded-full bg-[radial-gradient(closest-side,rgb(240_124_107/0.22),transparent)]" />
-      <div aria-hidden className="pointer-events-none absolute -left-60 top-60 -z-10 size-[40rem] rounded-full bg-[radial-gradient(closest-side,rgb(61_180_168/0.16),transparent)]" />
+    <header ref={ref} className="relative isolate flex min-h-dvh flex-col overflow-hidden">
       <Embers />
-
-      <div className="mx-auto max-w-7xl px-4 sm:px-8">
+      <div className="mx-auto flex w-full max-w-[96rem] flex-1 flex-col px-4 sm:px-8">
         <nav className="flex items-center justify-between gap-4 pb-5 pt-6">
           <Logo className="text-xl" />
           <div className="flex items-center gap-1">
@@ -363,43 +358,47 @@ function Hero({ setup, enter, close }: { setup: boolean; enter: ReactNode; close
             </button>
           </div>
         </nav>
-        {/* La línea del encabezado se traza de punta a punta */}
-        <motion.div
-          aria-hidden
-          className="h-px origin-left bg-white/25"
-          initial={still ? false : { scaleX: 0 }}
-          animate={{ scaleX: 1 }}
-          transition={{ duration: 1.2, ease: EASE, delay: after - 0.1 }}
-        />
 
-        <div className="flex flex-col items-center gap-9 pb-16 pt-16 text-center sm:pt-24">
-          <Lines
-            as="h1"
-            inView={false}
-            delay={after}
-            lines={['Toda la juguetería,', 'en un tablero.']}
-            className="text-[3rem] font-black leading-[0.95] tracking-[-0.035em] sm:text-7xl xl:text-[6.5rem]"
-          />
-          <motion.div
-            initial={still ? false : { opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: after + 0.45, duration: 0.6, ease: EASE }}
-            className="flex flex-wrap items-center justify-center gap-3"
-          >
-            {enter}
-          </motion.div>
+        <div className="relative flex flex-1 flex-col gap-2 pb-10 pt-4 lg:grid lg:grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)] lg:items-center lg:gap-4 lg:pb-8 lg:pt-0">
+          <div className="relative z-10 flex flex-col gap-8">
+            <Lines
+              as="h1"
+              inView={false}
+              delay={after}
+              lines={['Toda la', 'juguetería,', 'en un tablero.']}
+              className="text-[clamp(2.9rem,13vw,4.5rem)] font-black leading-[0.94] tracking-[-0.035em] lg:whitespace-nowrap lg:text-[clamp(3.4rem,5.7vw,6rem)]"
+            />
+            <motion.div initial={still ? false : { opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: after + 0.45, duration: 0.6, ease: EASE }} className="flex flex-wrap items-center gap-x-2 gap-y-3">
+              {enter}
+              <a href="#recorrido" className="inline-flex h-14 items-center gap-2 rounded-2xl px-4 font-extrabold text-white transition-colors hover:bg-white/10">
+                Recorre el panel <ArrowDown className="size-5" strokeWidth={2.5} aria-hidden />
+              </a>
+            </motion.div>
+          </div>
+
+          <div className="relative flex flex-col lg:block lg:pt-40 xl:pt-16">
+            <IsoBoard at={at} onPick={pick} delay={after} className="block w-full lg:-ml-[6%] lg:w-[108%]" />
+            {/* La pantalla de la casilla donde está la ficha */}
+            <motion.div
+              initial={still ? false : { opacity: 0, y: 24 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: after + 1.3, duration: 0.6, ease: EASE }}
+              className="mx-auto -mt-2 w-full max-w-[20rem] lg:mt-0 lg:absolute lg:right-0 lg:top-0 lg:w-[17.5rem]"
+            >
+              <div className="overflow-hidden rounded-2xl bg-surface text-ink shadow-[0_30px_60px_-20px_rgb(0_0_0/0.75)]">
+                <MiniScreen scene={scene} step={step} className="!rounded-none !ring-0" />
+                <div className="flex min-h-[3.6rem] items-center gap-2 px-3 py-2">
+                  <p className="flex-1 text-sm font-extrabold leading-snug">{scene.steps[step].say}</p>
+                  {!still && (
+                    <button onClick={() => setPlaying((v) => !v)} aria-label={playing ? 'Pausar el tablero' : 'Mover la ficha'} className="grid size-9 shrink-0 place-items-center rounded-xl bg-ink text-ground">
+                      {playing ? <Pause className="size-4" fill="currentColor" aria-hidden /> : <Play className="size-4" fill="currentColor" aria-hidden />}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          </div>
         </div>
-      </div>
-
-      {/* La captura crece al bajar, como un video de presentación */}
-      <div ref={reel} className="relative mx-auto max-w-7xl px-4 pb-24 sm:px-8">
-        <motion.div style={still ? undefined : { scale, y: lift }} className="relative origin-top">
-          <motion.div style={still ? undefined : { borderRadius: radius }} className="overflow-hidden border-[8px] border-[#06181c] bg-[#06181c] shadow-[0_60px_120px_-40px_rgb(0_0_0/0.85)]">
-            <BrowserBar path="/inicio" />
-            <img src="/presentacion/inicio.webp" alt="La pantalla de Inicio del sistema: lo vendido hoy, las reservas por retirar y lo que hay que reponer" width={1440} height={900} className="block aspect-[16/10] w-full rounded-md object-cover object-top" />
-          </motion.div>
-          <Badge text="Recorre el panel" href="#recorrido" className="absolute -bottom-12 left-1/2 -translate-x-1/2 sm:-bottom-14" />
-        </motion.div>
       </div>
     </header>
   )
@@ -607,7 +606,7 @@ function HotSpot({ n, spot, active, onEnter, onLeave, delay }: { n: number; spot
   return (
     <motion.div
       className={clsx('absolute -translate-x-1/2 -translate-y-1/2', active ? 'z-30' : 'z-10')}
-      style={{ left: `${Math.min(96, Math.max(2.5, spot.x - 1.7))}%`, top: `${Math.min(92, Math.max(4, spot.y - 2.6))}%` }}
+      style={{ left: `${Math.min(96, Math.max(2.5, spot.x - 2.6))}%`, top: `${Math.min(92, Math.max(4, spot.y - 3.2))}%` }}
       initial={{ scale: 0 }}
       animate={{ scale: 1 }}
       transition={{ delay, type: 'spring', stiffness: 500, damping: 20 }}
@@ -819,8 +818,8 @@ function AssistantDemo() {
         <div aria-hidden className="absolute -inset-10 -z-10 rounded-full bg-[radial-gradient(closest-side,rgb(246_201_69/0.18),transparent)]" />
         <div className="overflow-hidden rounded-3xl bg-white text-[#24303a] shadow-[0_50px_90px_-30px_rgb(0_0_0/0.8)]" role="img" aria-label={`Ejemplo: le preguntan «${CHAT.q}» y responde «${CHAT.a}» con una lista de juguetes.`}>
           <div className="flex items-center gap-3 bg-[#1e4d57] px-5 py-4 text-white">
-            <span className="grid size-9 place-items-center rounded-xl bg-sol text-[#24303a]">
-              <Sparkles className="size-5" aria-hidden />
+            <span className="logo-tile grid size-9 place-items-center rounded-xl">
+              <SiDragonframe className="size-5" aria-hidden />
             </span>
             <div className="flex-1">
               <p className="font-black">Asistente</p>
@@ -832,7 +831,7 @@ function AssistantDemo() {
           </div>
           <div className="flex h-[22rem] flex-col gap-3 bg-[#faf7f0] p-4" aria-hidden>
             {phase >= 2 && (
-              <motion.p initial={{ opacity: 0, y: 10, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} className="max-w-[85%] self-end rounded-2xl rounded-br-md bg-[#24303a] px-4 py-2.5 text-sm font-bold text-white">
+              <motion.p initial={{ opacity: 0, y: 10, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} className="max-w-[85%] self-end rounded-2xl rounded-br-md bg-sol px-4 py-2.5 text-sm font-extrabold text-[#24303a]">
                 {CHAT.q}
               </motion.p>
             )}
@@ -870,7 +869,7 @@ function AssistantDemo() {
                 <span className="font-semibold text-[#5a666f]/80">Escribe tu pregunta…</span>
               )}
             </div>
-            <span className="grid size-11 place-items-center rounded-xl bg-[#24303a] text-white">
+            <span className="grid size-11 place-items-center rounded-xl bg-ink text-ground">
               <Send className="size-5" />
             </span>
           </div>
@@ -908,7 +907,7 @@ function Roles() {
             ))}
           </div>
           <p className={clsx('text-sm font-bold', C.soft)} aria-live="polite">
-            {role === 'dueno' ? `Ve las ${allowed.length} secciones.` : `Ve ${allowed.length} de ${NAV.length} secciones.`}
+            {allowed.length === NAV.length ? `Ve las ${allowed.length} secciones.` : `Ve ${allowed.length} de ${NAV.length} secciones.`}
           </p>
         </div>
 

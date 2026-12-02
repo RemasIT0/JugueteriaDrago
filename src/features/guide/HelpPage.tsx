@@ -9,6 +9,7 @@ import { useAuth } from '@/stores/auth'
 import { useGuide } from '@/stores/guide'
 import { useWelcome } from '@/features/welcome/WelcomePage'
 import { SECTION_HELP } from './Guide'
+import { MiniGuide } from './MiniScreen'
 
 /** Pestañas que viven dentro de una sección del menú y también tienen su ayuda. */
 const TABS: { to: string; label: string; parent: string; perm: Parameters<typeof can>[1] }[] = [
@@ -73,7 +74,7 @@ export default function HelpPage() {
         <h2 id="help-sections" className="text-lg font-black">
           Cómo se usa cada sección
         </h2>
-        <ul className="grid gap-3 md:grid-cols-2">
+        <ul className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
           {sections.map((s) => {
             const help = SECTION_HELP[s.to]
             return (
@@ -85,13 +86,7 @@ export default function HelpPage() {
                   </Link>
                 </div>
                 <p className="text-sm font-semibold text-ink-soft">{help.body}</p>
-                {help.how && (
-                  <ol className="ml-5 list-decimal text-sm font-semibold">
-                    {help.how.map((h) => (
-                      <li key={h}>{h}</li>
-                    ))}
-                  </ol>
-                )}
+                <MiniGuide scene={s.to} play={false} />
               </li>
             )
           })}

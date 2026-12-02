@@ -193,7 +193,10 @@ export interface User {
   lastLoginAt?: string
 }
 
-export type PublicUser = Omit<User, 'passwordHash' | 'salt'>
+export type PublicUser = Omit<User, 'passwordHash' | 'salt'> & {
+  /** Admin que conserva todo porque todavía no hay un Dueño activo. */
+  fullAdmin?: boolean
+}
 
 export interface AuditEntry {
   id: string

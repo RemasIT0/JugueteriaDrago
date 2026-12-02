@@ -197,6 +197,8 @@ export async function exportBackup(): Promise<Blob> {
   })
 }
 
+const NEWER = new Set<keyof Tables>(['registers', 'registerSessions', 'cashMovements', 'supplierClaims', 'receptions', 'purchases'])
+
 export async function importBackup(file: File) {
   const data = JSON.parse(await file.text()) as Partial<Tables> & { app?: string }
   if (data.app !== 'dragotoy') throw new Error('El archivo no es una copia de seguridad de DragoToY')
@@ -204,6 +206,8 @@ export async function importBackup(file: File) {
   if (cloud) return void (await rpc('import_backup', { p: data }))
   const db = await loadDb()
   for (const k of Object.keys(EMPTY) as (keyof Tables)[]) {
+    // Las copias de versiones anteriores no traen las tablas nuevas: arrancan vacías.
+    if (data[k] === undefined && NEWER.has(k)) Object.assign(data, { [k]: [] })
     if (!Array.isArray(data[k])) throw new Error(`La copia está incompleta: falta «${k}»`)
   }
   for (const k of Object.keys(EMPTY) as (keyof Tables)[]) {

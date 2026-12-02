@@ -33,7 +33,8 @@ export const NAV: NavItem[] = [
  * El menú de cada rol (los permisos reales los controla la base; esto ordena lo que cada uno usa a diario).
  * · Vendedor: Mostrador (vender, pedidos y caja) e Inventario (con categorías) para consultar precios y disponibilidad.
  * · Repositor: Cargar stock, Inventario y Proveedores.
- * · Dueño y Admin: todo lo que su permiso habilita.
+ * · Dueño: todo lo que su permiso habilita.
+ * · Admin: Usuarios, Actividad y Configuración (o todo, si todavía no hay un Dueño activo).
  */
 export function navFor(role: Role | undefined): NavItem[] {
   const allowed = NAV.filter((n) => can(role, n.perm))

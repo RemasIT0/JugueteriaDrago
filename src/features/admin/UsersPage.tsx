@@ -14,11 +14,19 @@ import { PasswordInput } from '@/features/auth/PasswordInput'
 import { formatDate, formatTime } from '@/lib/format'
 import { ASSIGNABLE_ROLES, ROLE_LABEL, type AssignableRole } from '@/lib/permissions'
 import { audit } from '@/services/audit'
-import { createUser, listUsers, resetPassword, setUserActive, setUserRole, validatePassword } from '@/services/auth'
+import { createUser, listUsers, restoreSession, resetPassword, setUserActive, setUserRole, validatePassword } from '@/services/auth'
 import { exportBackup, importBackup } from '@/services/localDb'
 import { cloud } from '@/services/supabase'
 import { useAuth } from '@/stores/auth'
 import type { PublicUser } from '@/types'
+
+/** Si apareció o se fue el único Dueño, cambia lo que puede el Admin: se recarga con sus permisos nuevos. */
+async function syncAdmin() {
+  const me = useAuth.getState().user
+  if (me?.role !== 'admin') return
+  const now = await restoreSession()
+  if (now && now.fullAdmin !== me.fullAdmin) window.location.assign('/usuarios')
+}
 
 const passwordRule = z.string().superRefine((v, ctx) => {
   const p = validatePassword(v)
@@ -57,6 +65,7 @@ export default function UsersPage() {
       await fn()
       toast({ tone: 'ok', text: ok })
       await refresh()
+      await syncAdmin()
     } catch (e) {
       toast({ tone: 'error', text: errorText(e, 'No se pudo completar.') })
     }
@@ -183,6 +192,7 @@ function NewUserCard({ onDone }: { onDone: () => void }) {
       await createUser(v)
       toast({ tone: 'ok', text: `Usuario ${v.username} creado` })
       onDone()
+      await syncAdmin()
     } catch (e) {
       toast({ tone: 'error', text: errorText(e, 'No se pudo crear el usuario.') })
     }
@@ -265,7 +275,7 @@ function RoleLegend() {
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {(
         [
-          ['admin', 'La cuenta que creó el sistema. Puede todo, y nadie le puede quitar el rol, desactivarla ni cambiarle la contraseña. Hay uno solo.'],
+          ['admin', 'Se encarga del programa: usuarios, actividad y configuración. No maneja el local (mientras no haya un Dueño activo, puede todo). Nadie le puede quitar el rol. Hay uno solo.'],
           ['dueno', 'Todo: inventario, carga, importar archivos, ajustar o borrar stock, reportes, usuarios, actividad y copias de seguridad.'],
           ['vendedor', 'Vende en el mostrador, entrega pedidos online, hace cambios y cierra su caja. No cambia el stock ni ve costos ni reportes.'],
           ['repositor', 'Carga la mercadería: repone stock, da de alta productos nuevos, registra lo que llegó dañado y ve proveedores. No vende ni ve dinero.'],

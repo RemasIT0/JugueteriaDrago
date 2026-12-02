@@ -1,10 +1,15 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { LuArrowRight as ArrowRight, LuMap as MapIcon, LuMessageCircleQuestion as MessageCircleQuestion, LuSendHorizontal as SendHorizontal, LuSparkles as Sparkles, LuX as X } from 'react-icons/lu'
+import { LuArrowRight as ArrowRight, LuEraser as Clear, LuMap as MapIcon, LuMessageCircleQuestion as MessageCircleQuestion, LuSendHorizontal as SendHorizontal, LuX as X } from 'react-icons/lu'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import clsx from 'clsx'
 import { NAV } from '@/components/layout/nav'
 import { SECTION_HELP } from '@/features/guide/Guide'
+import { MiniGuide, MiniScreen } from '@/features/guide/MiniScreen'
+import { SCENES } from '@/features/guide/scenes'
+import { SiDragonframe } from 'react-icons/si'
+import { BOARD } from '@/lib/colors'
+import { look } from './look'
 import { useAuth, useCan } from '@/stores/auth'
 import { useGuide } from '@/stores/guide'
 import { useInventory } from '@/stores/inventory'
@@ -50,17 +55,12 @@ function BotMsg({ m, onItem, onLink }: { m: Msg; onItem: (it: NonNullable<Answer
   const cascade = { hidden: {}, show: { transition: { staggerChildren: 0.05 } } }
   const row = { hidden: { opacity: 0, x: -6 }, show: { opacity: 1, x: 0 } }
   return (
-    <div className="max-w-[88%] rounded-2xl rounded-bl-md bg-sunken px-4 py-2.5 text-sm font-semibold">
+    <div className={clsx('rounded-2xl rounded-tl-md bg-sunken px-4 py-3 text-sm font-semibold leading-relaxed', a?.scene || a?.items?.length || a?.link ? 'w-full' : 'max-w-[92%]')}>
       <TypeText text={m.text} onDone={done} />
-      {typed && a?.steps && (
-        <motion.ol initial="hidden" animate="show" variants={cascade} className="mt-2 flex flex-col gap-1.5">
-          {a.steps.map((s, i) => (
-            <motion.li key={i} variants={row} className="flex gap-2">
-              <span className="num grid size-5 shrink-0 place-items-center rounded-md bg-sol text-2xs font-black text-on-fill">{i + 1}</span>
-              <span>{s}</span>
-            </motion.li>
-          ))}
-        </motion.ol>
+      {typed && a?.scene && (
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mt-3">
+          <MiniGuide scene={a.scene} dense />
+        </motion.div>
       )}
       {typed && a?.items && a.items.length > 0 && (
         <motion.ul initial="hidden" animate="show" variants={cascade} className="mt-2 flex flex-col gap-1">
@@ -79,12 +79,20 @@ function BotMsg({ m, onItem, onLink }: { m: Msg; onItem: (it: NonNullable<Answer
       )}
       {typed && a?.link && (
         <motion.button
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
           onClick={() => onLink(a.link!.to)}
-          className="mt-2 flex items-center gap-1 text-xs font-extrabold text-turquesa-ink underline underline-offset-2"
+          className="group mt-3 flex w-full items-center gap-3 rounded-xl bg-surface p-2 text-left ring-1 ring-line hover:ring-2 hover:ring-sol"
         >
-          {a.link.label} <ArrowRight className="size-3.5" aria-hidden />
+          {!a.scene && SCENES[a.link.to] && (
+            <span className="pointer-events-none block h-14 w-24 shrink-0 overflow-hidden rounded-lg">
+              <span className="block w-[13rem] origin-top-left scale-[0.46]">
+                <MiniScreen scene={SCENES[a.link.to]} step={SCENES[a.link.to].steps.length - 1} pointer={false} />
+              </span>
+            </span>
+          )}
+          <span className="min-w-0 flex-1 text-sm font-extrabold">{a.link.label}</span>
+          <ArrowRight className="size-4 shrink-0 text-turquesa-ink transition-transform group-hover:translate-x-0.5" aria-hidden />
         </motion.button>
       )}
     </div>
@@ -108,6 +116,22 @@ export function AssistantWidget() {
   const input = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
   const { pathname } = useLocation()
+  // Cambia de pantalla: se cierra y empieza de cero (lo que respondió era sobre la pantalla anterior).
+  const screen = useRef(pathname)
+  /** Cambia al limpiar o al cambiar de pantalla: descarta la respuesta que estaba en camino. */
+  const chat = useRef(0)
+  const clear = () => {
+    chat.current++
+    setMsgs([])
+    setText('')
+    setThinking(false)
+  }
+  useEffect(() => {
+    if (screen.current === pathname) return
+    screen.current = pathname
+    setOpen(false)
+    clear()
+  }, [pathname])
   const still = useReducedMotion()
   const questions = intentsFor(role)
   const here = NAV.find((n) => n.to === pathname)
@@ -153,6 +177,7 @@ export function AssistantWidget() {
   const ask = async (question: string) => {
     const q = question.trim()
     if (!q || thinking) return
+    const from = chat.current
     setText('')
     setMsgs((m) => [...m, { id: ++seq, from: 'user', text: q }])
     setThinking(true)
@@ -162,7 +187,7 @@ export function AssistantWidget() {
     if (q === HERE) {
       const help = SECTION_HELP[pathname]
       answer = help
-        ? { text: `Estás en ${here?.label ?? 'esta sección'}. ${help.body}`, steps: help.how }
+        ? { text: `Estás en ${SCENES[pathname]?.title ?? here?.label ?? 'esta sección'}. ${help.body}`, scene: pathname }
         : { text: 'Esta pantalla no tiene ayuda propia todavía. El recorrido guiado te muestra cada sección paso a paso.' }
     } else {
       const intent = questions.find((i) => i.question === q) ?? matchIntent(q, role)
@@ -175,6 +200,8 @@ export function AssistantWidget() {
         answer = { text: e instanceof Error ? e.message : 'No pude calcular la respuesta.' }
       }
     }
+    // Si mientras pensaba se limpió o se cambió de pantalla, la respuesta ya no corresponde.
+    if (chat.current !== from) return
     setThinking(false)
     setMsgs((m) => [...m, { id: ++seq, from: 'bot', text: answer.text, answer }])
   }
@@ -235,18 +262,23 @@ export function AssistantWidget() {
             transition={morph}
             style={{ borderRadius: 24 }}
             aria-label="Asistente"
-            className={clsx('fixed z-40 flex max-h-[min(36rem,calc(100dvh-8rem))] w-[min(26rem,calc(100vw-2rem))] flex-col overflow-hidden bg-surface shadow-lift ring-1 ring-line', side)}
+            className={clsx('fixed z-40 flex max-h-[min(42rem,calc(100dvh-8rem))] w-[min(26rem,calc(100vw-2rem))] flex-col overflow-hidden bg-surface shadow-lift ring-1 ring-line', side)}
           >
             <motion.div className="flex min-h-0 flex-1 flex-col" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ delay: still ? 0 : 0.12, duration: 0.15 }}>
               <header className="flex items-center gap-3 bg-rail px-4 py-3.5 text-white">
-                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-sol text-on-fill">
-                  <Sparkles className="size-5" aria-hidden />
+                <span className="logo-tile grid size-9 shrink-0 place-items-center rounded-xl">
+                  <SiDragonframe className="size-5" aria-hidden />
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="font-black">Asistente</p>
-                  <p className="truncate text-xs font-semibold text-rail-ink">Responde con los datos de la tienda.</p>
+                  <p className="hidden truncate text-xs font-semibold text-rail-ink sm:block">Responde con los datos de la tienda.</p>
                 </div>
-                <button onClick={tour} className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-extrabold text-rail-ink hover:bg-rail-hover hover:text-white" title="Recorrido por cada pantalla">
+                {msgs.length > 0 && (
+                  <button onClick={() => (clear(), input.current?.focus())} className="flex h-9 items-center gap-1 rounded-lg px-1.5 text-xs sm:gap-1.5 sm:px-2.5 font-extrabold text-rail-ink hover:bg-rail-hover hover:text-white" title="Borrar los mensajes y empezar de nuevo">
+                    <Clear className="size-4" aria-hidden /> Limpiar
+                  </button>
+                )}
+                <button onClick={tour} className="flex h-9 items-center gap-1 rounded-lg px-1.5 text-xs sm:gap-1.5 sm:px-2.5 font-extrabold text-rail-ink hover:bg-rail-hover hover:text-white" title="Recorrido por cada pantalla">
                   <MapIcon className="size-4" aria-hidden /> Guía
                 </button>
                 <button onClick={() => setOpen(false)} className="grid size-9 place-items-center rounded-lg text-rail-ink hover:bg-rail-hover hover:text-white" aria-label="Cerrar asistente">
@@ -257,25 +289,35 @@ export function AssistantWidget() {
               <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
                 {msgs.length === 0 && (
                   <div className="flex flex-col gap-3">
-                    <p className="text-sm font-bold">Hola{name ? `, ${name}` : ''}. Toca una pregunta o escribe la tuya.</p>
-                    <div className="flex flex-col gap-2">
-                      {chips.map((q, i) => (
-                        <motion.button
-                          key={q.id}
-                          initial={{ opacity: 0, x: -8 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          transition={{ delay: 0.15 + i * 0.035 }}
-                          onClick={() => void ask(q.question)}
-                          className={clsx(
-                            'flex items-center justify-between gap-2 rounded-2xl px-4 py-2.5 text-left text-sm font-extrabold transition-colors',
-                            q.id === 'here' ? 'bg-sol-wash hover:bg-sol/40' : 'bg-sunken hover:bg-sol-wash',
-                          )}
-                        >
-                          {q.question}
-                          <ArrowRight className="size-4 shrink-0 text-ink-soft" aria-hidden />
-                        </motion.button>
-                      ))}
-                    </div>
+                    <p className="text-lg font-black leading-tight">Hola{name ? `, ${name}` : ''}. ¿En qué te ayudo?</p>
+                    {SECTION_HELP[pathname] && SCENES[pathname] && (
+                      <button onClick={() => void ask(HERE)} className="group flex items-center gap-3 rounded-2xl bg-sol-wash p-2.5 text-left hover:ring-2 hover:ring-sol">
+                        <span className="pointer-events-none block h-[4.6rem] w-32 shrink-0 overflow-hidden rounded-lg">
+                          <span className="block w-[14rem] origin-top-left scale-[0.57]">
+                            <MiniScreen scene={SCENES[pathname]} step={1} pointer={false} />
+                          </span>
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-black leading-tight text-sol-ink">{HERE}</span>
+                          <span className="mt-0.5 block text-xs font-bold text-sol-ink">Te lo muestro paso a paso</span>
+                        </span>
+                      </button>
+                    )}
+                    <ul className="flex flex-col">
+                      {questions.map((q, i) => {
+                        const { Icon, color } = look(q.id)
+                        return (
+                          <motion.li key={q.id} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.12 + i * 0.03 }}>
+                            <button onClick={() => void ask(q.question)} className="group flex w-full items-center gap-3 rounded-xl px-1.5 py-1.5 text-left text-sm font-extrabold hover:bg-sunken">
+                              <span className={clsx('grid size-8 shrink-0 place-items-center rounded-lg text-on-fill transition-transform group-hover:-rotate-6', BOARD[color].fill)}>
+                                <Icon className="size-4" aria-hidden />
+                              </span>
+                              <span className="min-w-0 flex-1 leading-snug">{q.question}</span>
+                            </button>
+                          </motion.li>
+                        )
+                      })}
+                    </ul>
                   </div>
                 )}
                 {msgs.map((m) => (
@@ -288,7 +330,7 @@ export function AssistantWidget() {
                     className={clsx('flex', m.from === 'user' ? 'justify-end' : 'justify-start')}
                   >
                     {m.from === 'user' ? (
-                      <p className="max-w-[88%] rounded-2xl rounded-br-md bg-ink px-4 py-2.5 text-sm font-bold text-ground">{m.text}</p>
+                      <p className="max-w-[88%] rounded-2xl rounded-br-md bg-sol px-4 py-2.5 text-sm font-extrabold text-on-fill">{m.text}</p>
                     ) : (
                       <BotMsg m={m} onItem={onItem} onLink={go} />
                     )}

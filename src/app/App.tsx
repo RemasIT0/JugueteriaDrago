@@ -8,7 +8,7 @@ import SetupPage from '@/features/auth/SetupPage'
 import WelcomePage, { useWelcome } from '@/features/welcome/WelcomePage'
 import InventoryPage from '@/features/inventory/InventoryPage'
 import QuickAddPage from '@/features/quick-add/QuickAddPage'
-import type { Permission } from '@/lib/permissions'
+import { can, type Permission } from '@/lib/permissions'
 import { useAuth, useCan } from '@/stores/auth'
 import type { Role } from '@/types'
 import { useInventory } from '@/stores/inventory'
@@ -61,7 +61,7 @@ const router = createBrowserRouter([
     element: <AppShell />,
     children: [
       { path: '/inicio', element: <Guard p="inventario.ver"><HomePage /></Guard> },
-      { path: '/', element: <InventoryPage /> },
+      { path: '/', element: <Guard p="inventario.ver"><InventoryPage /></Guard> },
       { path: '/carga', element: <Guard p="productos.reponer"><QuickAddPage /></Guard> },
       { path: '/vender', element: <Guard p="ventas.crear"><SellPage /></Guard> },
       { path: '/caja', element: <Guard p="caja.cerrar"><CashPage /></Guard> },
@@ -76,7 +76,7 @@ const router = createBrowserRouter([
       { path: '/facturacion', element: <Guard p="facturacion.ver"><BillingPage /></Guard> },
       { path: '/compras', element: <Guard p="compras.gestionar"><PurchasesPage /></Guard> },
       { path: '/configuracion', element: <Guard p="ajustes.gestionar"><SettingsPage /></Guard> },
-      { path: '/ayuda', element: <Guard p="inventario.ver"><HelpPage /></Guard> },
+      { path: '/ayuda', element: <Suspense fallback={<TableSkeleton rows={4} />}><HelpPage /></Suspense> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
@@ -135,6 +135,7 @@ function Panel() {
   const load = useInventory((s) => s.load)
   const loadSales = useSales((s) => s.load)
   const canSales = useCan('ventas.ver')
+  const canStock = useCan('inventario.ver')
   const canOrders = useCan('pedidos.gestionar')
   const loadOrders = useOrders((s) => s.load)
 
@@ -158,18 +159,22 @@ function Panel() {
     const reloaded = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload'
     if (!justLoggedIn && reloaded) return
     // El vendedor arranca en Vender (su pantalla de trabajo); el dueño, en Inicio.
-    if (window.location.pathname === '/' && !window.location.search) void router.navigate(START[useAuth.getState().user?.role ?? 'dueno'] ?? '/inicio', { replace: true })
+    if (window.location.pathname === '/' && !window.location.search) {
+      const role = useAuth.getState().user?.role ?? 'dueno'
+      // El Admin (que no maneja el local) arranca en Usuarios.
+      void router.navigate(START[role] ?? (can(role, 'inventario.ver') ? '/inicio' : '/usuarios'), { replace: true })
+    }
   }, [phase])
 
   // Si en otra pestaña (la tienda) hubo una venta, se refrescan stock y ventas sin recargar.
   useEffect(() => {
     if (phase !== 'in') return
     return onExternalChange((table) => {
-      if (table === 'products') void useInventory.getState().refreshProducts()
+      if (table === 'products' && canStock) void useInventory.getState().refreshProducts()
       if (table === 'sales' && canSales) void loadSales(true)
       if (table === 'sales' && canOrders) void refreshOrders()
     })
-  }, [phase, canSales, canOrders, loadSales])
+  }, [phase, canStock, canSales, canOrders, loadSales])
 
   // Pedidos de la tienda: el número del menú y el aviso de pedido nuevo, en cualquier sección.
   useEffect(() => {

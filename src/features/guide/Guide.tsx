@@ -12,6 +12,8 @@ import { ROLE_LABEL } from '@/lib/permissions'
 import { useAuth } from '@/stores/auth'
 import { markGuideSeen, useGuide } from '@/stores/guide'
 import type { BoardColor } from '@/types'
+import { MiniGuide } from './MiniScreen'
+import { SCENES, sceneSteps } from './scenes'
 
 type Step = {
   /** Elemento a iluminar: [data-tour="…"]. Sin target, la tarjeta va centrada. */
@@ -26,63 +28,26 @@ type Step = {
   color?: BoardColor
 }
 
-/** Qué hace cada sección y cómo se usa, en las palabras del local. */
-export const SECTION_HELP: Record<string, { body: string; how?: string[] }> = {
-  '/inicio': {
-    body: 'El resumen del día: cuánto se vendió hoy, qué reservas esperan al cliente y qué juguetes hay que reponer.',
-    how: ['«Nueva venta» te lleva directo al mostrador.', 'Toca una reserva o un juguete para abrirlo.', 'Todo se actualiza solo mientras trabajas.'],
-  },
-  '/': {
-    body: 'Todos los juguetes del local con su stock, precio y costo. Los que tienen poco stock se marcan para que sepas qué reponer.',
-    how: ['Busca por nombre o código.', 'Filtra por categoría o por stock bajo.', 'Toca un juguete para editarlo, cambiar su foto o ver sus movimientos.'],
-  },
-  '/vender': {
-    body: 'El mostrador: vender, entregar los pedidos online (pestaña «Pedidos») y la caja (pestaña «Caja»). Los cambios y devoluciones se hacen desde «Cambio o devolución».',
-    how: ['Escanea el código de barras o busca el juguete.', 'Elige cómo paga y el comprobante: A (con CUIT), B (consumidor final) o X.', 'Toca «Cobrar» e imprime el comprobante si el cliente lo pide.', 'Al terminar el turno, pasa a la pestaña «Caja», cuenta el efectivo y cierra.'],
-  },
-  '/pedidos': {
-    body: 'Las reservas que los clientes hacen en la tienda online llegan acá al instante. El número rojo del menú te dice cuántas faltan retirar.',
-    how: ['Cuando el cliente viene, busca su código (R-0001), su nombre o su DNI.', 'Toca «Retiró y pagó»: se cobra, se emite el comprobante y la reserva pasa a venta.', 'Si no vino o cambió de idea, toca «No vino / cancelar»: el stock vuelve solo.'],
-  },
-  '/carga': {
-    body: 'Donde se recibe la mercadería. En «Recibir mercadería» eliges el proveedor y el remito, escaneas lo que llegó y anotas lo dañado o lo que faltó; al confirmar, lo bueno entra al stock y lo dañado queda como reclamo. En «Producto nuevo» das de alta lo que todavía no está.',
-    how: ['Escanea con el lector o con la cámara del celular.', 'Si el código ya existe, se suma stock; si es nuevo, completas nombre y precio.', 'También puedes importar desde Excel o pegar una lista. Atajo: Alt + N.'],
-  },
-  '/temporadas': {
-    body: 'Las fechas fuertes del año (Navidad, Reyes, Día de las Infancias). El sistema te avisa con tiempo para que repongas lo que más se vende.',
-  },
-  '/caja': {
-    body: 'Tu caja: abrirla con el fondo, anotar ingresos y egresos de efectivo y cerrarla contando lo que hay. Al cerrar ves si sobra o falta.',
-    how: ['Abre la caja (el fondo lo fija el dueño).', 'Anota cada ingreso o egreso con su motivo.', 'Al terminar, cuenta billetes y monedas, escribe lo que contaste y confirma.'],
-  },
-  '/reportes': {
-    body: 'Ventas, ganancias, descuentos y productos más vendidos por período, para decidir qué comprar y qué promocionar.',
-  },
-  '/facturacion': {
-    body: 'Todos los comprobantes emitidos: puedes buscarlos y reimprimirlos. Acá también cargas el nombre, CUIT y domicilio que salen en la factura.',
-  },
-  '/descuentos': {
-    body: 'Promociones por producto, categoría o temporada, y cupones. Cada una muestra si está vigente y cuánto queda el precio final.',
-  },
-  '/compras': {
-    body: 'Lo que le encargaste a cada proveedor. Al repositor le aparece como entrega por recibir y, cuando la recibe, lo que falta se calcula solo.',
-  },
-  '/configuracion': {
-    body: 'Todo lo que se configura una vez: datos del emisor de comprobantes, tarjetas y cuotas, cajas, días de reserva y copias de seguridad.',
-  },
-  '/categorias': {
-    body: 'Los tipos de juguete (peluches, juegos de mesa…). Se usan en los filtros, en los reportes y en la tienda.',
-  },
-  '/proveedores': {
-    body: 'Quiénes te venden la mercadería y cómo contactarlos. Al cargar un producto puedes indicar de qué proveedor es.',
-  },
-  '/usuarios': {
-    body: 'Crea las cuentas de los vendedores. Un vendedor puede vender, cargar y entregar pedidos, pero no ve costos ni ganancias.',
-  },
-  '/actividad': {
-    body: 'El registro de quién hizo qué y cuándo: ventas, anulaciones, cambios de precio e ingresos al sistema.',
-  },
+/** Qué hace cada sección; los pasos salen de su pantallita (scenes.ts). */
+const BODY: Record<string, string> = {
+  '/inicio': 'El resumen del día: cuánto se vendió, qué llegó dañado o falta llegar, cómo están las cajas y qué reponer.',
+  '/': 'Todos los juguetes del local con su stock y precio. Los que se están acabando, marcados.',
+  '/vender': 'El mostrador: vendes, entregas los pedidos online (pestaña «Pedidos») y manejas tu caja (pestaña «Caja»).',
+  '/pedidos': 'Las reservas de la tienda online. El cliente paga cuando viene a buscarlas.',
+  '/carga': 'Donde se recibe la mercadería. Lo bueno entra al stock; lo dañado y lo que falta se informa.',
+  '/temporadas': 'Las fechas fuertes del año y qué conviene pedir antes de cada una.',
+  '/caja': 'Tu caja: abrirla, anotar ingresos y egresos, y cerrarla contando lo que hay.',
+  '/reportes': 'Cuánto vendiste, ganaste y compraste, y qué juguetes salen más.',
+  '/facturacion': 'Todos los comprobantes emitidos.',
+  '/descuentos': 'Promociones por juguete, categoría o temporada, y cupones.',
+  '/compras': 'Lo que le encargaste a cada proveedor.',
+  '/configuracion': 'Lo que se configura una vez: emisor, tarjetas, cuotas y reservas.',
+  '/categorias': 'Los tipos de juguete. Se usan en los filtros, los reportes y la tienda.',
+  '/proveedores': 'Quiénes te venden, qué llegó de cada uno y los reclamos.',
+  '/usuarios': 'Las cuentas del equipo y su rol.',
+  '/actividad': 'El registro de quién hizo qué y cuándo.',
 }
+export const SECTION_HELP: Record<string, { body: string; how?: string[] }> = Object.fromEntries(Object.entries(BODY).map(([to, body]) => [to, { body, how: sceneSteps(to) }]))
 
 /**
  * Recorrido corto por rol: solo las pantallas de su trabajo diario (lo demás queda en Ayuda).
@@ -92,7 +57,7 @@ const TOUR: Record<string, string[]> = {
   vendedor: ['/vender', '/'],
   repositor: ['/carga', '/', '/proveedores'],
   dueno: ['/inicio', '/vender', '/', '/carga', '/reportes', '/configuracion'],
-  admin: ['/inicio', '/vender', '/', '/carga', '/reportes', '/configuracion'],
+  admin: ['/inicio', '/vender', '/', '/carga', '/reportes', '/usuarios', '/actividad', '/configuracion'],
 }
 
 function useSteps(): Step[] {
@@ -253,7 +218,7 @@ export function Guide() {
     if (!rect) return centered()
     // Al costado (menú lateral en la compu)
     if (rect.right + GAP + w <= vw - edge) {
-      const top = Math.max(edge, Math.min(rect.top - 24, vh - 480))
+      const top = Math.max(edge, Math.min(rect.top - 24, vh - 620))
       return { left: rect.right + GAP, top, width: w, maxHeight: vh - top - edge }
     }
     // Arriba o abajo del elemento, donde haya más lugar
@@ -314,7 +279,9 @@ export function Guide() {
 
           <div id="guide-body" className="-mx-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-1">
             <p className="text-[0.9375rem] font-semibold leading-relaxed text-ink-soft">{step.body}</p>
-            {step.how && (
+            {step.to && SCENES[step.to] ? (
+              <MiniGuide key={step.to} scene={step.to} />
+            ) : step.how && (
               <ol className="flex flex-col gap-2">
                 {step.how.map((h, n) => (
                   <li key={h} className="flex gap-2.5 text-sm font-bold leading-snug">

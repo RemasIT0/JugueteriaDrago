@@ -60,7 +60,8 @@ export function AppShell() {
   // Sin «Pedidos» en el menú (vendedor), el aviso de reservas va en Vender.
   const badgeTo = items.some((i) => i.to === '/pedidos') ? '/pedidos' : '/vender'
   // En el celular caben 4 secciones; el resto va en «Más».
-  const mobileMain = items.filter((n) => !n.admin).slice(0, 4)
+  const daily = items.filter((n) => !n.admin)
+  const mobileMain = (daily.length ? daily : items).slice(0, 4)
 
   // Atajo global para ir a cargar. En Cargar productos, el formulario usa los mismos atajos para limpiar.
   const goCarga = () => location.pathname !== '/carga' && navigate('/carga')
@@ -200,7 +201,7 @@ export function AppShell() {
         toggleTheme={toggle}
         onGuide={() => (setAccount(false), navigate('/ayuda'))}
       />
-      <AssistantWidget />
+      {can(user?.role, 'inventario.ver') && <AssistantWidget />}
       <Guide />
       <Toaster />
       <Dialogs />

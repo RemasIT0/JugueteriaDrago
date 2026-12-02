@@ -350,5 +350,24 @@ await as(SELLER)
 const last14 = (await one(`select sales_for_return('') r`)).r
 check('14g. Cambio o devolución sin escribir: últimas ventas de la tienda, sin costos', last14.length > 0 && last14.every((x) => x.items.every((i) => i.unitCost == null)), `${last14.length} ventas`)
 
+// 15. El Admin se encarga del programa, no del local
+await as(OWNER)
+const full15 = await call(`select list_sales() r`)
+check('15a. Sin ningún Dueño activo, el Admin conserva todo', full15.ok, full15.error ?? 'ok')
+await call(`select admin_set_role($1, 'dueno')`, [SELLER])
+const deny = []
+for (const q of ['list_sales()', 'list_products()', 'registers_list()', 'purchases_list()', `product_restock('p3', 1)`]) deny.push((await call(`select ${q} r`)).ok)
+const keep = []
+for (const q of ['list_users()', 'list_audit(5)', 'get_settings()']) keep.push((await call(`select ${q} r`)).ok)
+check('15b. Con un Dueño: el Admin ve usuarios, actividad y configuración, y nada del local', deny.every((x) => !x) && keep.every(Boolean), `local ${deny} · administración ${keep}`)
+const last15 = await call(`select admin_set_active($1, false) r`, [SELLER])
+const last15b = await call(`select admin_set_role($1, 'vendedor') r`, [SELLER])
+check('15c. El Admin no puede quitar al último Dueño (para recuperar todo)', !last15.ok && !last15b.ok, last15.error ?? 'lo quitó')
+const me15 = (await one(`select my_profile() r`)).r
+await as(SELLER)
+const own = []
+for (const q of ['list_sales()', 'list_products()', 'registers_list()', 'purchases_list()', 'list_users()', 'get_settings()']) own.push((await call(`select ${q} r`)).ok)
+check('15d. El Dueño tiene todo el local', own.every(Boolean) && me15.fullAdmin === false, `${own} · fullAdmin ${me15.fullAdmin}`)
+
 console.log(`\n${results.filter(Boolean).length}/${results.length} pruebas pasan`)
 process.exit(results.every(Boolean) ? 0 : 1)
