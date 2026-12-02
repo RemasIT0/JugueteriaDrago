@@ -95,7 +95,7 @@ export async function setupOwner(input: { name: string; username: string; passwo
   user.lastLoginAt = new Date().toISOString()
   db.users.push(user)
   await save('users')
-  startSession(user)
+  await startSession(user)
   await audit('Configuración inicial', `Se creó la cuenta del dueño «${user.username}»`)
   return toPublic(user)
 }
@@ -162,13 +162,16 @@ export async function login(username: string, password: string): Promise<PublicU
   writeAttempts(attempts)
   user.lastLoginAt = new Date().toISOString()
   await save('users')
-  startSession(user)
+  await startSession(user)
   await audit('Ingreso', '')
   return toPublic(user)
 }
 
-function startSession(user: User) {
-  setCurrentUser(toPublic(user))
+/** Datos de sesión: un Admin sin Dueño activo conserva todos los permisos. */
+const sessionUser = async (user: User): Promise<PublicUser> => ({ ...toPublic(user), fullAdmin: !(await loadDb()).users.some((u) => u.role === 'dueno' && u.active) })
+
+async function startSession(user: User) {
+  setCurrentUser(await sessionUser(user))
   try {
     localStorage.setItem(SESSION_KEY, JSON.stringify({ userId: user.id, expiresAt: Date.now() + SESSION_HOURS * 3_600_000 }))
   } catch {
@@ -186,8 +189,9 @@ export async function restoreSession(): Promise<PublicUser | null> {
     if (expiresAt < Date.now()) return (localStorage.removeItem(SESSION_KEY), null)
     const user = (await loadDb()).users.find((u) => u.id === userId && u.active)
     if (!user) return (localStorage.removeItem(SESSION_KEY), null)
-    setCurrentUser(toPublic(user))
-    return toPublic(user)
+    const me = await sessionUser(user)
+    setCurrentUser(me)
+    return me
   } catch {
     return null
   }
@@ -235,7 +239,7 @@ export async function createUser(input: { name: string; username: string; passwo
   return toPublic(user)
 }
 
-const activeOwners = (users: User[]) => users.filter((u) => (u.role === 'dueno' || u.role === 'admin') && u.active)
+const activeOwners = (users: User[]) => users.filter((u) => u.role === 'dueno' && u.active)
 
 export async function setUserActive(id: string, active: boolean) {
   requirePermission('usuarios.gestionar')

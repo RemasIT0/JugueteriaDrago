@@ -2,14 +2,9 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { useEffect, useState, type ReactNode } from 'react'
 import { SiDragonframe } from 'react-icons/si'
 import clsx from 'clsx'
-import { BOARD } from '@/lib/colors'
 import { STORE } from '@/lib/config'
-import type { BoardColor } from '@/types'
 import { cloud } from '@/services/supabase'
-
-const PATH: BoardColor[] = ['sol', 'coral', 'turquesa', 'lila', 'hoja', 'cielo', 'cielo', 'hoja', 'lila', 'turquesa', 'coral', 'sol']
-// Recorrido en zigzag: la fila de abajo se lee de derecha a izquierda.
-const ORDER = [0, 1, 2, 3, 4, 5, 11, 10, 9, 8, 7, 6]
+import { IsoBoard, SQUARES } from '@/features/welcome/IsoBoard'
 
 export function Logo({ className }: { className?: string }) {
   return (
@@ -22,38 +17,16 @@ export function Logo({ className }: { className?: string }) {
   )
 }
 
-/** La ficha recorre el tablero en loop, casilla por casilla, con un salto. */
+/** La ficha recorre el tablero de secciones en loop. */
 function HoppingBoard() {
   const still = useReducedMotion()
-  const [step, setStep] = useState(0)
+  const [at, setAt] = useState(0)
   useEffect(() => {
     if (still) return
-    const t = setInterval(() => setStep((s) => (s + 1) % PATH.length), 650)
+    const t = setInterval(() => setAt((s) => (s + 1) % SQUARES.length), 1700)
     return () => clearInterval(t)
   }, [still])
-  const at = ORDER[step]
-
-  return (
-    <ol className="grid max-w-md grid-cols-6 gap-2" aria-hidden>
-      {PATH.map((c, i) => (
-        <motion.li
-          key={i}
-          className={clsx('relative h-12 rounded-xl', BOARD[c].fill)}
-          initial={{ scale: 0.4, opacity: 0, y: 20 }}
-          animate={{ scale: 1, opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 + i * 0.05, type: 'spring', stiffness: 420, damping: 16 }}
-        >
-          {i === at && (
-            <motion.span
-              layoutId="login-pawn"
-              className="absolute inset-0 m-auto size-6 rounded-full bg-ink ring-[3px] ring-white shadow-[0_4px_0_rgb(0_0_0/0.3)]"
-              transition={{ type: 'spring', stiffness: 520, damping: 17 }}
-            />
-          )}
-        </motion.li>
-      ))}
-    </ol>
-  )
+  return <IsoBoard at={at} delay={0.2} className="block w-full max-w-[44rem]" />
 }
 
 /** Marco de las pantallas de ingreso: panel animado con el dragón y el tablero, formulario a la derecha. */
@@ -75,30 +48,11 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
         ))}
         <Logo className="relative text-2xl" />
 
-        <div className="relative flex flex-col gap-8">
-          <motion.div
-            className="relative grid size-36 place-items-center logo-tile rounded-[2.2rem] !shadow-[0_10px_0_rgb(110_25_15/0.35)]"
-            initial={{ scale: 0, rotate: -25 }}
-            animate={still ? { scale: 1, rotate: 0 } : { scale: 1, rotate: [0, -4, 4, 0], y: [0, -10, 0] }}
-            transition={{ scale: { type: 'spring', stiffness: 260, damping: 14 }, rotate: { duration: 6, repeat: Infinity }, y: { duration: 4, repeat: Infinity, ease: 'easeInOut' } }}
-            aria-hidden
-          >
-            <motion.span
-              className="absolute -inset-4 rounded-[2.8rem] bg-coral/40 blur-xl"
-              animate={still ? undefined : { opacity: [0.3, 0.8, 0.3], scale: [0.95, 1.08, 0.95] }}
-              transition={{ duration: 2.6, repeat: Infinity }}
-            />
-            <SiDragonframe className="relative size-24" />
-          </motion.div>
-          <motion.p
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 0.4, type: 'spring', stiffness: 120 }}
-            className="max-w-sm text-3xl font-black leading-tight tracking-tight"
-          >
-            Cada lote, una partida.
-            <span className="block text-rail-ink">Cargar, vender y controlar la juguetería en un solo lugar.</span>
-          </motion.p>
+        <div className="relative flex flex-col gap-6">
+          <p className="text-[clamp(2.4rem,3.9vw,4.2rem)] font-black leading-[0.96] tracking-[-0.035em]">
+            Toda la juguetería,
+            <span className="block">en un tablero.</span>
+          </p>
           <HoppingBoard />
         </div>
         <p className="relative text-sm font-semibold text-rail-ink">{cloud ? 'Los datos se guardan en la nube y se comparten entre tus equipos.' : 'Los datos se guardan en este equipo.'}</p>

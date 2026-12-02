@@ -65,13 +65,24 @@ export const supplierClaimsApi = {
     return view(c)
   },
 
-  async resolve(id: string, status: 'resuelto' | 'rechazado', resolution: string): Promise<SupplierClaim> {
-    if (cloud) return rpc('supplier_claim_resolve', { p_id: id, p_status: status, p_resolution: resolution })
+  /** restock: unidades nuevas que mandó el proveedor; entran al stock en la misma operación (0015). */
+  async resolve(id: string, status: 'resuelto' | 'rechazado', resolution: string, restock = 0): Promise<SupplierClaim> {
+    if (cloud) return rpc('supplier_claim_resolve', { p_id: id, p_status: status, p_resolution: resolution, ...(restock ? { p_restock: restock } : {}) })
     requirePermission('proveedores.gestionar')
     const db = await loadDb()
     const c = db.supplierClaims.find((x) => x.id === id)
     if (!c) throw new ApiError(404, 'El reclamo ya no existe')
     if (c.status !== 'pendiente') throw new ApiError(409, 'Ese reclamo ya estaba cerrado')
+    if (!Number.isInteger(restock) || restock < 0 || restock > c.qty || (restock > 0 && status !== 'resuelto')) throw new ApiError(400, `Pueden entrar al stock entre 0 y ${c.qty} unidades`)
+    if (restock) {
+      const p = db.products.find((x) => x.id === c.productId)
+      if (!p) throw new ApiError(404, 'El producto ya no existe: no se puede sumar al stock')
+      const at = new Date().toISOString()
+      p.stock += restock
+      p.updatedAt = at
+      db.movements.unshift({ id: uid('mov'), productId: p.id, date: at, delta: restock, reason: 'ingreso', userId: currentUser()?.id, note: `Cambio de ${c.supplierName} por dañados` })
+      await Promise.all([save('products'), save('movements')])
+    }
     Object.assign(c, { status, resolution: resolution.trim().slice(0, 300), resolvedAt: new Date().toISOString(), resolvedByName: currentUser()?.name ?? 'Usuario' })
     await save('supplierClaims')
     await audit(`Reclamo ${status}`, `${c.supplierName} · ${c.qty}× ${c.productName}${c.resolution ? ` · ${c.resolution}` : ''}`)

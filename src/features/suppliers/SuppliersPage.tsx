@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { LuLoaderCircle as Loader2, LuMail as Mail, LuPackageX as PackageX, LuPencil as Pencil, LuPhone as Phone, LuPlus as Plus, LuTruck as Truck, LuUserRound as UserRound } from 'react-icons/lu'
 import { useCallback, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
 import { Field, Input } from '@/components/ui/Field'
 import { Shimmer } from '@/components/ui/Skeleton'
@@ -14,6 +15,7 @@ import { onExternalChange } from '@/services/localDb'
 import { supplierClaimsApi } from '@/services/suppliers'
 import type { SupplierClaim } from '@/types'
 import { SupplierDetail } from './SupplierDetail'
+import { SupplierTabs } from './PurchasesPage'
 
 const EMPTY: SupplierInput = { name: '', contact: '', phone: '', email: '' }
 
@@ -22,7 +24,9 @@ export default function SuppliersPage() {
   const canManage = useCan('proveedores.gestionar')
   const canSeeCosts = useCan('costos.ver')
   const [editing, setEditing] = useState<string | 'new' | null>(null)
-  const [detail, setDetail] = useState<string | null>(null)
+  // Desde Inicio: /proveedores?proveedor=<id> abre ese proveedor.
+  const [params] = useSearchParams()
+  const [detail, setDetail] = useState<string | null>(() => params.get('proveedor'))
   const [claims, setClaims] = useState<SupplierClaim[]>([])
   const loadClaims = useCallback(() => {
     supplierClaimsApi.list().then(setClaims).catch(() => setClaims([]))
@@ -46,6 +50,7 @@ export default function SuppliersPage() {
 
   return (
     <div className="flex flex-col gap-5">
+      <SupplierTabs />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Proveedores</h1>
@@ -214,7 +219,7 @@ function DamageHistory({ claims, onOpen }: { claims: SupplierClaim[]; onOpen: (s
                   {c.qty}× {c.productName} · {c.supplierName}
                 </span>
                 <span className="block truncate text-xs font-semibold text-ink-soft">
-                  {formatDate(c.createdAt)} · {c.note || 'sin detalle'} · pide {c.request} · {c.userName}
+                  {formatDate(c.createdAt)} · {c.note || 'sin detalle'} · {c.request === 'sin definir' ? 'informado, falta decidir qué pedir' : `pide ${c.request}`} · {c.userName}
                   {c.resolution && ` · ${c.resolution}`}
                 </span>
               </span>

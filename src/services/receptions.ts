@@ -44,7 +44,7 @@ export const receptionsApi = {
     if (done) return structuredClone(done)
     const sp = db.suppliers.find((s) => s.id === input.supplierId)
     if (!sp) throw new ApiError(400, 'Elige de qué proveedor es la entrega')
-    if (input.request !== 'cambio' && input.request !== 'reembolso') throw new ApiError(400, 'Elige si pides cambio o reembolso por lo dañado')
+    if (input.request !== 'cambio' && input.request !== 'reembolso' && input.request !== 'sin definir') throw new ApiError(400, 'Elige si pides cambio o reembolso por lo dañado')
     if (!input.items.length) throw new ApiError(400, 'Agrega al menos un producto a la recepción')
 
     // Primero se valida todo; recién después se toca algo (todo o nada, como en la base).

@@ -17,6 +17,7 @@ import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
 import type { Sale } from '@/types'
 import { paymentLabel, printInvoice } from './invoiceHtml'
+import { ReportTabs } from '@/features/reports/ReportTabs'
 import { RegisterPicker, useDeviceRegister } from '@/features/cash/RegisterPicker'
 
 type Filter = 'todas' | 'A' | 'B' | 'X' | 'notas' | 'anuladas' | 'prueba'
@@ -55,9 +56,10 @@ export default function BillingPage() {
 
   return (
     <div className="flex flex-col gap-5">
+      <ReportTabs />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Facturación</h1>
+          <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Comprobantes</h1>
           <p className="mt-1 text-sm font-semibold text-ink-soft">Comprobantes de cada venta: ver, imprimir o anular. La anulación devuelve el stock y queda registrada.</p>
         </div>
         <div className="flex flex-wrap gap-2">

@@ -11,6 +11,7 @@ import { QuickAddForm } from './components/QuickAddForm'
 import { RecentStack } from './components/RecentStack'
 import { RestockPanel } from './components/RestockPanel'
 import { RecentReceptions } from './components/RecentReceptions'
+import { IncomingDeliveries } from './components/IncomingDeliveries'
 import { MOD } from '@/hooks/useHotkeys'
 
 type Mode = 'reponer' | 'nuevo' | 'importar'
@@ -24,6 +25,8 @@ export default function QuickAddPage() {
   const [prefill, setPrefill] = useState<{ sku?: string; name?: string } | undefined>()
   const [importFrom, setImportFrom] = useState<'lista' | 'archivo'>('lista')
   const undoRef = useRef<() => void>(() => {})
+  // Con una entrega abierta, solo se ve su lista.
+  const [receiving, setReceiving] = useState(false)
   const [receivedTick, setReceivedTick] = useState(0)
 
   // La cámara usa el mismo camino que el lector USB.
@@ -105,7 +108,8 @@ export default function QuickAddPage() {
       ) : (
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="flex min-w-0 flex-col gap-3">
-            {mode === 'reponer' ? (
+            {mode === 'reponer' && <IncomingDeliveries onOpenChange={setReceiving} onReceived={() => setReceivedTick((n) => n + 1)} />}
+            {mode === 'reponer' && receiving ? null : mode === 'reponer' ? (
               <RestockPanel
                 undoRef={undoRef}
                 scanRef={scanRef}

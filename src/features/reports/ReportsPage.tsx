@@ -13,6 +13,8 @@ import { balance, breakEven, bucketCount, buckets, bucketsInRange, completed, mo
 import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
 import { useChartColors } from './useChartColors'
+import { ReportTabs } from './ReportTabs'
+import { purchasesApi } from '@/services/purchases'
 import { downloadCsv, fileDate } from '@/lib/csv'
 import { invoiceLabel } from '@/services/commerce'
 import { paymentLabel } from '@/features/billing/invoiceHtml'
@@ -108,6 +110,19 @@ export default function ReportsPage() {
     const prev = balance(done, settings, pFrom.getTime(), prevTo, monthsIn(pFrom.getTime(), prevTo))
     return { cur, prev, label: rangeText(from, shownTo), prevLabel: rangeText(pFrom, pTo) }
   }, [done, settings, rangeFrom, rangeTo, range])
+  // Lo comprado a proveedores (no se resta de la ganancia: esa ya descuenta el costo de lo vendido).
+  const [bought, setBought] = useState<number | null>(null)
+  const toMinute = Math.floor(rangeTo / 60_000) * 60_000 + 60_000
+  useEffect(() => {
+    let alive = true
+    purchasesApi
+      .total(rangeFrom, toMinute)
+      .then((n) => alive && setBought(n))
+      .catch(() => alive && setBought(null))
+    return () => {
+      alive = false
+    }
+  }, [rangeFrom, toMinute])
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime()
   const month = useMemo(() => balance(done, settings, monthStart, Date.now() + 1, 1), [done, settings, monthStart])
   const be = useMemo(() => breakEven(done, products, settings), [done, products, settings])
@@ -156,6 +171,7 @@ export default function ReportsPage() {
 
   return (
     <div className="flex flex-col gap-5">
+      <ReportTabs />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Reportes</h1>
@@ -225,7 +241,7 @@ export default function ReportsPage() {
       </section>
 
       {/* Lo importante, en tres números */}
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat
           label="Vendido"
           value={formatPrice(profit.cur.gross)}
@@ -233,6 +249,7 @@ export default function ReportsPage() {
           sub="Sin ventas en el período anterior"
         />
         <Stat label="Ganancia" value={formatPrice(profit.cur.margin)} sub="Lo vendido menos lo que costó la mercadería" />
+        <Stat label="Comprado" value={bought === null ? '—' : formatPrice(bought)} sub={bought === null ? 'No disponible' : 'A proveedores. No se resta de la ganancia'} />
         <Stat label="Ventas" value={String(series.reduce((a, b) => a + b.count, 0))} sub={`Ticket promedio ${formatPrice(series.reduce((a, b) => a + b.count, 0) ? rangeTotal / series.reduce((a, b) => a + b.count, 0) : 0)} · ${series.reduce((a, b) => a + b.units, 0)} juguetes`} />
       </section>
 

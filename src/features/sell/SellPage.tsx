@@ -946,7 +946,8 @@ function FindOriginal({ onPick, onClose }: { onPick: (s: Sale) => void; onClose:
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    if (!/\d/.test(q) && q.trim().length < 2) return setList(null)
+    // Sin escribir nada se ven las últimas ventas de la tienda.
+    if (q.trim() && !/\d/.test(q) && q.trim().length < 2) return setList(null)
     let alive = true
     setBusy(true)
     const t = setTimeout(() => {
@@ -989,9 +990,10 @@ function FindOriginal({ onPick, onClose }: { onPick: (s: Sale) => void; onClose:
           />
           {busy && <Loader2 className="absolute right-3.5 top-1/2 size-5 -translate-y-1/2 animate-spin text-ink-soft" />}
         </label>
+        {list && list.length > 0 && !q.trim() && <p className="text-xs font-extrabold text-ink-soft">Últimas ventas de la tienda</p>}
         {list &&
           (list.length === 0 ? (
-            <p className="rounded-2xl bg-sunken px-4 py-6 text-center text-sm font-semibold text-ink-soft">No hay ventas cobradas de los últimos 6 meses con «{q}».</p>
+            <p className="rounded-2xl bg-sunken px-4 py-6 text-center text-sm font-semibold text-ink-soft">{q.trim() ? `No hay ventas cobradas de los últimos 6 meses con «${q}».` : 'Todavía no hay ventas cobradas.'}</p>
           ) : (
             <ul className="flex flex-col divide-y divide-line rounded-2xl border-2 border-line">
               {list.map((s) => (

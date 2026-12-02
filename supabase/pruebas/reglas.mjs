@@ -307,5 +307,67 @@ await as(OWNER)
 const dOld = await call(`select discount_create($1::jsonb) r`, [JSON.stringify({ name: 'Vieja', kind: 'cupon', code: 'VIEJA', percent: 10, targetId: null, startsAt: null, endsAt: '2020-01-01T00:00:00Z', active: true })])
 check('12f. Promoción con fecha de fin pasada: se rechaza', !dOld.ok && /vencida/.test(dOld.error), dOld.error ?? 'se creó')
 
+// 13. Resolver un reclamo: lo que manda el proveedor entra al stock una sola vez
+await as(OWNER)
+const rcl = (await one(`select supplier_claim_create($1::jsonb) r`, [JSON.stringify({ supplierId: 'sup_sur', productId: 'p3', qty: 2, request: 'cambio', note: 'Roto', discountStock: true })])).r.id
+const s13 = (await one(`select stock from products where id = 'p3'`)).stock
+const many = await call(`select supplier_claim_resolve($1, 'resuelto', '', 3) r`, [rcl])
+const rej = await call(`select supplier_claim_resolve($1, 'rechazado', '', 1) r`, [rcl])
+const fin = await call(`select supplier_claim_resolve($1, 'resuelto', 'Cambio', 2) r`, [rcl])
+const twice = await call(`select supplier_claim_resolve($1, 'resuelto', 'Cambio', 2) r`, [rcl])
+const s13b = (await one(`select stock from products where id = 'p3'`)).stock
+check('13a. El cambio entra al stock una sola vez y no más de lo reclamado', !many.ok && !rej.ok && fin.ok && !twice.ok && s13b === s13 + 2, fin.error ?? `stock ${s13} → ${s13b}`)
+
+// 14. Compras: el dueño encarga, el repositor recibe y lo que falta se calcula solo
+await as(REPO)
+const buy = { requestId: 'com-1', supplierId: 'sup_sur', note: '', items: [{ productId: 'p3', qty: 20, cost: 13000 }, { productId: 'p1', qty: 5, cost: 6000 }] }
+const c0 = await call(`select purchase_create($1::jsonb) r`, [JSON.stringify(buy)])
+check('14a. El repositor no registra compras', !c0.ok && /permiso/.test(c0.error), c0.error ?? 'la registró')
+await as(OWNER)
+const cA = (await one(`select purchase_create($1::jsonb) r`, [JSON.stringify(buy)])).r
+const cB = (await one(`select purchase_create($1::jsonb) r`, [JSON.stringify(buy)])).r
+const cost14 = Number((await one(`select cost from products where id = 'p3'`)).cost)
+const tot14 = Number((await one(`select purchases_total(now() - interval '1 day', now() + interval '1 day') t`)).t)
+check('14b. Compra sin duplicar; actualiza el costo y suma en lo comprado', cA.id === cB.id && cost14 === 13000 && tot14 === 290000, `costo ${cost14} · total ${tot14}`)
+await as(SELLER)
+const c1x = await call(`select purchases_list() r`)
+check('14c. El vendedor no ve las compras', !c1x.ok, c1x.error ?? 'las vio')
+await as(REPO)
+const seen14 = (await one(`select purchases_list() r`)).r[0]
+check('14d. El repositor ve la entrega en camino, sin costos', seen14.status === 'en camino' && seen14.items.every((x) => x.cost === null), JSON.stringify(seen14.items))
+const st14 = (await one(`select stock from products where id = 'p3'`)).stock
+const over = await call(`select purchase_receive($1::jsonb) r`, [JSON.stringify({ requestId: 'rc-0', purchaseId: cA.id, items: [{ productId: 'p3', arrived: 2, damaged: 3, damageNote: 'Roto' }] })])
+const inP = { requestId: 'rc-1', purchaseId: cA.id, items: [{ productId: 'p3', arrived: 19, damaged: 2, damageNote: 'Roto' }] }
+const r14 = await call(`select purchase_receive($1::jsonb) r`, [JSON.stringify(inP)])
+const r14b = await call(`select purchase_receive($1::jsonb) r`, [JSON.stringify(inP)])
+const r14c = await call(`select purchase_receive($1::jsonb) r`, [JSON.stringify({ ...inP, requestId: 'rc-2' })])
+const st14b = (await one(`select stock from products where id = 'p3'`)).stock
+const owed14 = (await one(`select reception_pending('sup_sur') r`)).r
+const cl14 = await one(`select request, qty from supplier_claims where reception_id = $1`, [r14.rows?.[0]?.r.id])
+check('14e. Llegan 19 de 20 (2 dañados): +17 al stock, falta 1, y lo no anotado falta entero', !over.ok && r14.ok && st14b === st14 + 17 && owed14.find((x) => x.productId === 'p3')?.qty === 1 && owed14.find((x) => x.productId === 'p1')?.qty === 5 && cl14.request === 'sin definir' && cl14.qty === 2, r14.error ?? `stock ${st14} → ${st14b} · ${JSON.stringify(owed14.map((x) => x.qty))}`)
+check('14f. Recibir dos veces no duplica', r14b.ok && r14b.rows[0].r.id === r14.rows[0].r.id && !r14c.ok, r14c.error ?? 'duplicó')
+await as(SELLER)
+const last14 = (await one(`select sales_for_return('') r`)).r
+check('14g. Cambio o devolución sin escribir: últimas ventas de la tienda, sin costos', last14.length > 0 && last14.every((x) => x.items.every((i) => i.unitCost == null)), `${last14.length} ventas`)
+
+// 15. El Admin se encarga del programa, no del local
+await as(OWNER)
+const full15 = await call(`select list_sales() r`)
+check('15a. Sin ningún Dueño activo, el Admin conserva todo', full15.ok, full15.error ?? 'ok')
+await call(`select admin_set_role($1, 'dueno')`, [SELLER])
+const deny = []
+for (const q of ['list_sales()', 'list_products()', 'registers_list()', 'purchases_list()', `product_restock('p3', 1)`]) deny.push((await call(`select ${q} r`)).ok)
+const keep = []
+for (const q of ['list_users()', 'list_audit(5)', 'get_settings()']) keep.push((await call(`select ${q} r`)).ok)
+check('15b. Con un Dueño: el Admin ve usuarios, actividad y configuración, y nada del local', deny.every((x) => !x) && keep.every(Boolean), `local ${deny} · administración ${keep}`)
+const last15 = await call(`select admin_set_active($1, false) r`, [SELLER])
+const last15b = await call(`select admin_set_role($1, 'vendedor') r`, [SELLER])
+check('15c. El Admin no puede quitar al último Dueño (para recuperar todo)', !last15.ok && !last15b.ok, last15.error ?? 'lo quitó')
+const me15 = (await one(`select my_profile() r`)).r
+await as(SELLER)
+const own = []
+for (const q of ['list_sales()', 'list_products()', 'registers_list()', 'purchases_list()', 'list_users()', 'get_settings()']) own.push((await call(`select ${q} r`)).ok)
+check('15d. El Dueño tiene todo el local', own.every(Boolean) && me15.fullAdmin === false, `${own} · fullAdmin ${me15.fullAdmin}`)
+
 console.log(`\n${results.filter(Boolean).length}/${results.length} pruebas pasan`)
 process.exit(results.every(Boolean) ? 0 : 1)

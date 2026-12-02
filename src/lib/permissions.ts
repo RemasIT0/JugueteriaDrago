@@ -24,6 +24,8 @@ const MATRIX = {
   'categorias.crear': ['dueno', 'repositor'],
   'categorias.editar': ['dueno'],
   'proveedores.gestionar': ['dueno'],
+  // Encargar mercadería: lo compra el dueño, lo recibe el repositor.
+  'compras.gestionar': ['dueno'],
   'temporadas.ver': ['dueno', 'vendedor', 'repositor'],
   'temporadas.gestionar': ['dueno'],
   'descuentos.gestionar': ['dueno'],
@@ -51,8 +53,17 @@ const MATRIX = {
 
 export type Permission = keyof typeof MATRIX
 
-/** El Admin puede todo; el resto, lo que diga la matriz. */
-export const can = (role: Role | undefined, p: Permission) => role === 'admin' || (!!role && (MATRIX[p] as readonly Role[]).includes(role))
+/** El Admin se encarga del programa, no del local (misma lista que can() en la base, 0017). */
+const ADMIN: readonly Permission[] = ['usuarios.gestionar', 'actividad.ver', 'ajustes.gestionar']
+/** Sin ningún Dueño activo, el Admin conserva todo: nadie queda afuera. Lo fija la sesión (services/session). */
+let adminFull = true
+export const setAdminFull = (v: boolean) => {
+  adminFull = v
+}
+
+/** El Admin, lo suyo (o todo si no hay Dueño); el resto, lo que diga la matriz. */
+export const can = (role: Role | undefined, p: Permission) =>
+  role === 'admin' ? adminFull || ADMIN.includes(p) : !!role && (MATRIX[p] as readonly Role[]).includes(role)
 
 export const ROLE_LABEL: Record<Role, string> = { admin: 'Admin', dueno: 'Dueño', vendedor: 'Vendedor', repositor: 'Repositor' }
 

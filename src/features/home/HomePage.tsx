@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion'
 import { LuArrowRight as ArrowRight, LuCalendarHeart as CalendarHeart, LuCircleCheck as CircleCheck, LuScanBarcode as ScanBarcode, LuZap as Zap } from 'react-icons/lu'
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import clsx from 'clsx'
 import { useAlerts } from '@/features/alerts/useAlerts'
@@ -10,10 +10,11 @@ import { formatPrice, stockLevel } from '@/lib/format'
 import { completed } from '@/lib/salesStats'
 import { useAuth, useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
-import { usePendingOrders } from '@/stores/orders'
 import { useSales } from '@/stores/sales'
 import type { BoardColor } from '@/types'
 import { onExternalChange } from '@/services/localDb'
+import { receptionLabel, receptionsApi } from '@/services/receptions'
+import { supplierClaimsApi } from '@/services/suppliers'
 import { usesRegisters, useRegisters } from '@/stores/registers'
 
 const greeting = () => {
@@ -21,30 +22,18 @@ const greeting = () => {
   return h < 13 ? 'Buen día' : h < 20 ? 'Buenas tardes' : 'Buenas noches'
 }
 
-const code = (n?: number | null) => (n ? `R-${String(n).padStart(4, '0')}` : '')
-
-function expires(at?: string | null) {
-  if (!at) return ''
-  const ms = Date.parse(at) - Date.now()
-  if (ms < 0) return 'Vencida'
-  const days = Math.floor(ms / 86_400_000)
-  return days < 1 ? 'Vence hoy' : `Vence en ${days} día${days > 1 ? 's' : ''}`
-}
-
 /**
  * Inicio: el resumen del día. No repite el menú: muestra solo lo que pide atención hoy
- * (lo vendido, quién viene a retirar y qué reponer), cada cosa una sola vez.
+ * (lo vendido, lo dañado o sin llegar, las cajas y qué reponer), cada cosa una sola vez.
  */
 export default function HomePage() {
   const user = useAuth((s) => s.user)
   const canSell = useCan('ventas.crear')
   const canSales = useCan('ventas.ver')
-  const canOrders = useCan('pedidos.gestionar')
   const canLoad = useCan('productos.crear')
   const products = useInventory((s) => s.products)
   const categories = useInventory((s) => s.categories)
   const sales = useSales((s) => s.sales)
-  const pending = usePendingOrders()
   const { alerts } = useAlerts()
 
   const dayStart = new Date(new Date().setHours(0, 0, 0, 0)).getTime()
@@ -115,35 +104,9 @@ export default function HomePage() {
         </Link>
       ))}
 
-      <div className={clsx('grid items-start gap-6', canOrders && 'lg:grid-cols-2')}>
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-2">
         <div className="flex flex-col gap-6">
-          {canOrders && (
-            <Panel
-              title="Por retirar"
-              count={pending.length}
-              color="cielo"
-              more={{ to: '/pedidos', label: 'Ir a pedidos' }}
-              empty="Ninguna reserva esperando. Las nuevas de la tienda online aparecen acá."
-            >
-              {pending.slice(0, 5).map((o) => (
-                <li key={o.id}>
-                  <Link to="/pedidos" className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-sunken/70">
-                    <span className="num shrink-0 rounded-lg bg-cielo-wash px-2 py-1 text-xs font-black text-cielo-ink">{code(o.reservationCode)}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-extrabold">{o.customer.name}</span>
-                      <span className="block truncate text-xs font-semibold text-ink-soft">{o.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}</span>
-                    </span>
-                    <span className="shrink-0 text-right">
-                      <span className="num block text-sm font-black">{formatPrice(o.total)}</span>
-                      <span className={clsx('block text-xs font-bold', expires(o.expiresAt) === 'Vencida' ? 'text-peligro' : 'text-ink-soft')}>{expires(o.expiresAt)}</span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </Panel>
-          )}
-
-          {/* Debajo de «Por retirar» */}
+          <ProblemsPanel />
           <RegistersPanel />
         </div>
 
@@ -163,6 +126,44 @@ export default function HomePage() {
         </Panel>
       </div>
     </div>
+  )
+}
+
+/** Dañados y sin llegar (dueño): lo que informó el repositor y falta resolver con el proveedor. */
+function ProblemsPanel() {
+  const canSee = useCan('proveedores.gestionar')
+  const [rows, setRows] = useState<{ key: string; kind: 'Dañado' | 'Sin llegar'; text: string; detail: string; supplierId: string | null; at: string }[]>([])
+  useEffect(() => {
+    if (!canSee) return
+    const load = () =>
+      Promise.all([supplierClaimsApi.list(), receptionsApi.pending()])
+        .then(([claims, owed]) =>
+          setRows(
+            [
+              ...claims.filter((c) => c.status === 'pendiente').map((c) => ({ key: c.id, kind: 'Dañado' as const, text: `${c.qty}× ${c.productName}`, detail: `${c.supplierName} · ${c.note}`, supplierId: c.supplierId, at: c.createdAt })),
+              ...owed.map((o) => ({ key: `f${o.itemId}`, kind: 'Sin llegar' as const, text: `${o.qty}× ${o.productName}`, detail: `${o.supplierName} · ${receptionLabel(o.receptionNumber)}`, supplierId: o.supplierId, at: o.at })),
+            ].sort((a, b) => b.at.localeCompare(a.at)),
+          ),
+        )
+        .catch(() => setRows([]))
+    void load()
+    return onExternalChange((t) => (t === 'supplierClaims' || t === 'receptions') && void load())
+  }, [canSee])
+  if (!canSee) return null
+  return (
+    <Panel title="Dañados y sin llegar" count={rows.length} color="sol" more={{ to: '/proveedores', label: 'Ir a proveedores' }} empty="Todo lo que se recibió llegó completo y sano.">
+      {rows.slice(0, 5).map((r) => (
+        <li key={r.key}>
+          <Link to={r.supplierId ? `/proveedores?proveedor=${r.supplierId}` : '/proveedores'} className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-sunken/70">
+            <span className={clsx('shrink-0 rounded-lg px-2 py-1 text-xs font-black', r.kind === 'Dañado' ? 'bg-peligro-wash text-peligro' : 'bg-sol-wash text-sol-ink')}>{r.kind}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-extrabold">{r.text}</span>
+              <span className="block truncate text-xs font-semibold text-ink-soft">{r.detail}</span>
+            </span>
+          </Link>
+        </li>
+      ))}
+    </Panel>
   )
 }
 

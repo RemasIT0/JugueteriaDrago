@@ -26,6 +26,8 @@ export interface Answer {
   link?: { to: string; label: string }
   /** Pasos numerados (por ejemplo, cómo se usa una pantalla). */
   steps?: string[]
+  /** Pantallita que muestra cómo se hace (reemplaza a los pasos escritos). */
+  scene?: string
 }
 
 export interface Ctx {
@@ -296,7 +298,7 @@ export const INTENTS: Intent[] = [
     roles: ['vendedor'],
     answer: () => ({
       text: 'En Vender, con el ticket armado:',
-      steps: ['Elige «Crédito» (o «Débito») como medio de pago.', 'Elige la tarjeta y la cantidad de cuotas: el recargo se suma solo y se ve en el total.', 'Toca «Cobrar» e imprime el comprobante si el cliente lo pide.'],
+      scene: 'cuotas',
       link: { to: '/vender', label: 'Ir a Vender' },
     }),
   },
@@ -308,7 +310,7 @@ export const INTENTS: Intent[] = [
     roles: ['vendedor'],
     answer: () => ({
       text: 'En Vender, arriba a la derecha:',
-      steps: ['Toca «Cambio o devolución» y busca la venta (número de comprobante o nombre).', 'Marca qué devuelve el cliente.', 'Si se lleva otra cosa, agrégala al ticket: se cobra o se devuelve solo la diferencia.'],
+      scene: 'cambio',
       link: { to: '/vender', label: 'Ir a Vender' },
     }),
   },
@@ -320,7 +322,7 @@ export const INTENTS: Intent[] = [
     roles: ['vendedor'],
     answer: () => ({
       text: 'Al terminar tu turno, en la pestaña «Caja» de Mostrador:',
-      steps: ['Cuenta los billetes y monedas del cajón.', 'Escribe lo que contaste y cuánto queda de fondo.', 'Si la diferencia es grande, explica el motivo en la nota y confirma el cierre.'],
+      scene: '/caja',
       link: { to: '/caja', label: 'Ir a Caja' },
     }),
   },
@@ -333,7 +335,7 @@ export const INTENTS: Intent[] = [
     roles: ['repositor'],
     answer: () => ({
       text: 'En Cargar stock, pestaña «Recibir mercadería»:',
-      steps: ['Elige el proveedor y, si hay, el número de remito.', 'Escanea cada juguete (escanear de nuevo suma una unidad) y ajusta cuántos llegaron bien, dañados o faltaron.', 'Confirma la recepción. Si un código no existe, toca «Cargar como producto nuevo».'],
+      scene: '/carga',
       link: { to: '/carga', label: 'Ir a Cargar stock' },
     }),
   },
@@ -345,7 +347,7 @@ export const INTENTS: Intent[] = [
     roles: ['repositor'],
     answer: () => ({
       text: 'Se anota al reponer, así queda el reclamo al proveedor:',
-      steps: ['En «Recibir mercadería», elige el proveedor y escanea el juguete.', 'En su renglón anota cuántos llegaron bien, cuántos dañados (con el daño) y cuántos faltaron.', 'Confirma la recepción: lo bueno entra al stock y lo dañado queda como reclamo en Proveedores.'],
+      scene: 'danado',
       link: { to: '/carga', label: 'Ir a Cargar stock' },
     }),
   },
@@ -360,7 +362,7 @@ export const INTENTS: Intent[] = [
       if (!open.length) return { text: 'No hay reclamos pendientes: todo lo que llegó dañado ya se resolvió.', link: { to: '/proveedores', label: 'Ver historial de dañados' } }
       return {
         text: `${plural(open.length, 'reclamo pendiente', 'reclamos pendientes')} con proveedores:`,
-        items: open.slice(0, 8).map((c) => ({ label: `${c.qty}× ${c.productName} · ${c.supplierName}`, value: `pide ${c.request} · ${formatDate(c.createdAt)}` })),
+        items: open.slice(0, 8).map((c) => ({ label: `${c.qty}× ${c.productName} · ${c.supplierName}`, value: `${c.request === 'sin definir' ? 'informado' : `pide ${c.request}`} · ${formatDate(c.createdAt)}` })),
         link: { to: '/proveedores', label: 'Ver en Proveedores' },
       }
     },
@@ -373,7 +375,7 @@ export const INTENTS: Intent[] = [
     roles: ['repositor'],
     answer: () => ({
       text: 'En Cargar stock, pestaña «Producto nuevo»:',
-      steps: ['Elige la categoría y el proveedor arriba: la edad, las baterías y el aviso de stock se completan solos.', 'Escanea el código y escribe el nombre, el precio y la cantidad.', 'Ctrl + Enter guarda y deja todo listo para el siguiente.'],
+      scene: 'nuevo',
       link: { to: '/carga', label: 'Ir a Cargar stock' },
     }),
   },

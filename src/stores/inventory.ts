@@ -1,3 +1,5 @@
+import { can } from '@/lib/permissions'
+import { currentUser } from '@/services/session'
 import { create } from 'zustand'
 import { catalogApi, productsApi } from '@/services/api'
 import { categoriesApi, discountsApi, seasonsApi, settingsApi, suppliersApi, type CategoryInput, type DiscountInput, type SupplierInput } from '@/services/commerce'
@@ -88,6 +90,8 @@ export const useInventory = create<InventoryState>((set, get) => {
       if (get().status === 'loading' || get().status === 'ready') return
       set({ status: 'loading', error: null })
       try {
+        // El Admin no maneja el local: solo necesita la configuración.
+        if (!can(currentUser()?.role, 'inventario.ver')) return set({ settings: await settingsApi.get(), status: 'ready' })
         const [products, categories, suppliers, seasons, discounts, settings] = await Promise.all([
           productsApi.list(),
           catalogApi.categories(),
