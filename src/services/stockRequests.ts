@@ -44,6 +44,8 @@ export const stockRequestsApi = {
         id, productId: current.id, productName: current.name, authorId: me.id, authorName: me.name,
         counted, observedStock: current.stock, stockVersion, reason: reason.trim().slice(0, 300), status: 'pendiente', createdAt: new Date().toISOString(),
       }
+      // Volver a contar responde el pedido de revisión.
+      for (const r of db.stockRequests) if (r.productId === row.productId && r.status === 'revisión') Object.assign(r, { status: 'rechazada', resolution: (r.resolution ? r.resolution + ' · ' : '') + 'Se volvió a contar' })
       db.stockRequests.unshift(row)
       return row
     })
@@ -57,19 +59,35 @@ export const stockRequestsApi = {
     if (!['aprobada', 'rechazada', 'revisión'].includes(status) || (status !== 'aprobada' && note.trim().length < 3))
       throw new ApiError(400, 'Indica el motivo de la decisión.')
     const me = currentUser()!
-    const result = await changeLocal(['stockRequests', 'products', 'movements'], (db) => {
+    const result = await changeLocal(['stockRequests', 'products', 'movements', 'supplierClaims'], (db) => {
       const row = db.stockRequests.find((r) => r.id === id)
       if (!row) throw new ApiError(404, 'La solicitud no existe')
       if (row.status === status) return { row, changed: false }
       if (row.status !== 'pendiente') throw new ApiError(409, 'La solicitud ya fue resuelta')
       const at = new Date().toISOString()
-      if (status === 'aprobada') {
+      if (row.claimId) {
+        // Dañados ya apartados: aprobar confirma; rechazar devuelve las unidades y cierra el reclamo.
+        if (status === 'revisión') throw new ApiError(400, 'Los dañados se aprueban o se rechazan.')
+        if (status === 'rechazada') {
+          const back = row.observedStock - row.counted
+          const product = db.products.find((p) => p.id === row.productId)
+          if (product) {
+            product.stock += back
+            product.updatedAt = at
+            db.movements.unshift({ id: uid('mov'), productId: product.id, date: at, delta: back, reason: 'ajuste', userId: me.id, note: 'No estaba dañado · vuelve al stock' })
+          }
+          const claim = db.supplierClaims.find((c) => c.id === row.claimId && c.status === 'pendiente')
+          if (claim) Object.assign(claim, { status: 'rechazado', resolution: `El dueño no confirmó el daño: ${note.trim()}`.slice(0, 300), stockDiscounted: false, resolvedAt: at, resolvedByName: me.name })
+        }
+      } else if (status === 'aprobada') {
         const product = db.products.find((p) => p.id === row.productId)
-        if (!product || product.stock !== row.observedStock || version(db, product.id) !== row.stockVersion)
+        const delta = row.counted - row.observedStock
+        // Vender mientras espera no cambia la diferencia encontrada. Un ingreso u otro ajuste sí: hay que contar de nuevo.
+        if (!product || product.stock + delta < 0 || (!row.id.startsWith('dmg') && db.movements.some((m) => m.productId === row.productId && m.reason !== 'venta' && m.date > row.createdAt)))
           throw new ApiError(409, 'El stock cambió desde el recuento. Solicita una nueva revisión.')
-        if (product.stock !== row.counted) {
-          db.movements.unshift({ id: uid('mov'), productId: product.id, date: at, delta: row.counted - product.stock, reason: 'ajuste', userId: me.id, note: 'Solicitud ' + row.id + ' · ' + row.reason })
-          product.stock = row.counted
+        if (delta) {
+          db.movements.unshift({ id: uid('mov'), productId: product.id, date: at, delta, reason: 'ajuste', userId: me.id, note: 'Solicitud ' + row.id + ' · ' + row.reason })
+          product.stock += delta
           product.updatedAt = at
         }
       }

@@ -15,7 +15,6 @@ import { onExternalChange } from '@/services/localDb'
 import { supplierClaimsApi } from '@/services/suppliers'
 import type { SupplierClaim } from '@/types'
 import { SupplierDetail } from './SupplierDetail'
-import { SupplierTabs } from './PurchasesPage'
 
 const EMPTY: SupplierInput = { name: '', contact: '', phone: '', email: '' }
 
@@ -50,11 +49,9 @@ export default function SuppliersPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <SupplierTabs />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Proveedores</h1>
-          <p className="mt-1 text-sm font-semibold text-ink-soft">Qué le compramos a cada uno (por sus entregas), lo que falta recibir y lo que llegó dañado, para pedir el reembolso o el cambio.</p>
         </div>
         {canManage && editing !== 'new' && (
           <Button variant="accent" size="lg" onClick={() => setEditing('new')}>

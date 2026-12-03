@@ -46,6 +46,7 @@ import { useSales } from '@/stores/sales'
 import type { InvoiceType, PaymentMethod, Sale } from '@/types'
 import { RegisterPicker, useDeviceRegister } from '@/features/cash/RegisterPicker'
 import { SellTabs } from './SellTabs'
+import { ApiError } from '@/services/http'
 import { cloud } from '@/services/supabase'
 import { isNetworkError, useOfflineSales } from '@/services/offlineSales'
 import { DamagePicker, damageOk, damageText, emptyDamage, type DamageValue } from '@/features/suppliers/DamagePicker'
@@ -199,6 +200,8 @@ export default function SellPage() {
     }
     setReturnMode(null)
     setSplit(false)
+    // Se devuelve por donde se pagó.
+    setPay(sale.payments?.[0]?.method ?? sale.paymentMethod)
     setPaymentRows(startCombined())
     setPaymentReference('')
     setOriginal(sale)
@@ -207,6 +210,15 @@ export default function SellPage() {
     setCoupon(null)
     setDone(null)
     setError(null)
+  }
+  const askOwner = async (sale: Sale) => {
+    try {
+      await teamRequestsApi.create('devolucion', sale.id, `${reason.trim()} · ${error ?? ''}`)
+      toast({ tone: 'ok', text: 'Pedido enviado al dueño. Cuando lo autorice, continúa la devolución desde Tareas.' })
+      setError(null)
+    } catch (e) {
+      toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudo enviar la solicitud.' })
+    }
   }
   const exitExchange = () => {
     setOriginal(null)
@@ -488,6 +500,8 @@ export default function SellPage() {
         setDone({ docs: [res.credit, ...(res.sale ? [res.sale] : [])], change, net })
         reset()
       } catch (e) {
+        // Rechazada por una regla: no quedó nada pendiente de conciliar.
+        if (savedEvidence && e instanceof ApiError && e.status === 403) { clearExchangeEvidence(userId); setPendingExchange(null) }
         setError(e instanceof Error ? e.message : 'No se pudo registrar. Intenta de nuevo.')
       } finally {
         setBusy(false)
@@ -1133,6 +1147,11 @@ export default function SellPage() {
                   {error}
                 </p>
               )}
+              {error && original && /autorización/.test(error) && (
+                <Button variant="secondary" onClick={() => void askOwner(original)}>
+                  Pedir autorización al dueño
+                </Button>
+              )}
 
               <div ref={chargeRef} className="flex flex-col">
                 <Button variant={exchange && net < 0 ? 'danger' : 'primary'} className="h-14 text-lg lg:h-12" disabled={busy || !splitOk || (exchange && (!returningUnits || (returnMode === 'cambio' && !rows.length)))} onClick={() => void charge()}>
@@ -1291,7 +1310,7 @@ function FindOriginal({ onPick, onClose }: { onPick: (s: Sale) => void; onClose:
         {list && list.length > 0 && !q.trim() && <p className="text-xs font-extrabold text-ink-soft">Últimas ventas de la tienda</p>}
         {list &&
           (list.length === 0 ? (
-            <p className="rounded-2xl bg-sunken px-4 py-6 text-center text-sm font-semibold text-ink-soft">{q.trim() ? `No hay ventas cobradas de los últimos 6 meses con «${q}».` : 'Todavía no hay ventas cobradas.'}</p>
+            <p className="rounded-2xl bg-sunken px-4 py-6 text-center text-sm font-semibold text-ink-soft">{q.trim() ? `No hay ventas cobradas de los últimos 6 meses con «${q}».` : 'Escribe el número del ticket, o el nombre o DNI del cliente.'}</p>
           ) : (
             <ul className="flex flex-col divide-y divide-line rounded-2xl border-2 border-line">
               {list.map((s) => (

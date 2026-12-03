@@ -132,6 +132,8 @@ export interface Purchase {
   userName: string
   at: string
   closedAt: string | null
+  /** Cuándo se espera (AAAA-MM-DD); undefined si la base todavía no lo guarda (0023). */
+  expectedOn?: string | null
   /** cost: null para quien no ve costos. */
   items: { productId: string; productName: string; sku: string; qty: number; cost: number | null; arrived?: number; damaged?: number }[]
   receptions?: Pick<Reception, 'id' | 'number' | 'reference' | 'at'>[]
@@ -193,6 +195,8 @@ export interface StockAdjustmentRequest {
   resolvedAt?: string | null
   resolvedBy?: string | null
   resolution?: string | null
+  /** Dañados ya apartados: el reclamo al que pertenecen. */
+  claimId?: string | null
 }
 
 // ── Usuarios, permisos y auditoría ──────────────────────────────────────────────
@@ -277,6 +281,9 @@ export interface Discount {
   /** Solo cupones: código que escribe el cliente. */
   code: string | null
   percent: number
+  /** Solo cupones: cuántas veces se puede usar (vacío: sin tope) y cuántas se usó. */
+  maxUses?: number | null
+  uses?: number
   startsAt: string | null
   endsAt: string | null
   active: boolean
@@ -373,6 +380,8 @@ export interface Sale {
   sessionId?: string | null
   /** Sesión desde la que se devolvió la plata al anular (puede ser otro turno u otra caja). */
   voidSessionId?: string | null
+  /** La devolución usó una autorización del dueño: no cuenta para el límite. */
+  refundAuthorized?: boolean
   creditForLabel?: string | null
   /** Solo al buscar una venta para devolver: unidades ya devueltas por producto. */
   returned?: Record<string, number>
@@ -403,7 +412,8 @@ export interface CashStatus {
   /** Lo que se dejó en caja en el último cierre (fondo para este turno). */
   openingCash: number
   byMethod: CashMethodTotal[]
-  cashNet: number
+  /** null: quien cierra cuenta a ciegas. */
+  cashNet: number | null
   lastClosedBy?: string | null
 }
 
@@ -459,7 +469,7 @@ export interface CashMovement {
 export interface SessionDetail extends RegisterSession {
   registerName: string
   movements: CashMovement[]
-  sales: { id: string; label: string; at: string; total: number; paymentMethod: PaymentMethod; payments?: SalePayment[] | null; status: Sale['status']; userName: string; voidedHere?: boolean; voidedAt?: string | null }[]
+  sales: { id: string; label: string; at: string; /** null mientras se cuenta a ciegas. */ total: number | null; paymentMethod: PaymentMethod; payments?: SalePayment[] | null; status: Sale['status']; userName: string; voidedHere?: boolean; voidedAt?: string | null }[]
 }
 
 export interface CashClosing {
@@ -490,6 +500,8 @@ export interface Settings {
   business: { name: string; cuit: string; address: string; ivaCondition: string }
   /** Días que se guarda una reserva de la tienda online antes de vencer (lo define la dueña). */
   reservationDays: number
+  /** Monto desde el que una devolución o un egreso necesita al dueño. Falta si la base no tiene la 0024. */
+  approvalLimit?: number
   /** Tarjetas aceptadas y sus planes de cuotas con recargo. */
   cards: CardPlan[]
 }

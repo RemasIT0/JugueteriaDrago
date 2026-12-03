@@ -37,11 +37,11 @@ export function ResolveClaimForm({ claim, onCancel, onDone }: { claim: SupplierC
   const submit = async () => {
     if (!valid || busy) return
     setBusy(true)
-    const what = outcome === 'cambio' ? `Cambio: entraron ${n} de ${claim.qty} al stock` : outcome === 'reembolso' ? `Reembolso de ${formatPrice(paid)}` : ''
+    const what = outcome === 'cambio' ? `Cambio: entraron ${n} al stock` : outcome === 'reembolso' ? `Reembolso de ${formatPrice(paid)}` : ''
     try {
       await supplierClaimsApi.resolve(claim.id, 'resuelto', [what, detail.trim()].filter(Boolean).join(' · '), outcome === 'cambio' ? n : 0)
       if (outcome === 'cambio') void useInventory.getState().refreshProducts()
-      toast({ tone: 'ok', text: `Reclamo resuelto${outcome === 'cambio' ? ` · +${n} al stock` : ''}` })
+      toast({ tone: 'ok', text: outcome === 'cambio' && n < claim.qty ? `+${n} al stock · faltan ${claim.qty - n}` : `Reclamo resuelto${outcome === 'cambio' ? ` · +${n} al stock` : ''}` })
       await onDone()
     } catch (e) {
       toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudo resolver el reclamo.' })
@@ -67,7 +67,7 @@ export function ResolveClaimForm({ claim, onCancel, onDone }: { claim: SupplierC
         ))}
       </div>
       {outcome === 'cambio' && (
-        <Field label={`Cuántos llegaron (de ${claim.qty})`} htmlFor="rc-units" error={valid ? undefined : `Entre 1 y ${claim.qty}`} hint="Entran al stock para vender">
+        <Field label={`Cuántos llegaron (de ${claim.qty})`} htmlFor="rc-units" error={valid ? undefined : `Entre 1 y ${claim.qty}`} hint={valid && n < claim.qty ? `Entran al stock; los ${claim.qty - n} que faltan siguen pendientes` : 'Entran al stock para vender'}>
           <Input id="rc-units" inputMode="numeric" className="num" value={units} onChange={(e) => setUnits(e.target.value.replace(/\D/g, ''))} />
         </Field>
       )}

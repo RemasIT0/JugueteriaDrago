@@ -25,7 +25,6 @@ const schema = z
       if (p) ctx.addIssue({ code: 'custom', message: p })
     }),
     confirm: z.string(),
-    demo: z.boolean(),
   })
   .refine((v) => v.password === v.confirm, { path: ['confirm'], error: 'Las contraseñas no coinciden' })
 type Values = z.infer<typeof schema>
@@ -38,13 +37,13 @@ export default function SetupPage() {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { name: '', username: '', password: '', confirm: '', demo: false } })
+  } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { name: '', username: '', password: '', confirm: '' } })
 
-  const submit = handleSubmit(async ({ name, username, password, demo }) => {
+  const submit = handleSubmit(async ({ name, username, password }) => {
     setError(null)
     try {
       const user = await setupOwner({ name, username, password })
-      await initializeLocalData({ demo })
+      await initializeLocalData({ demo: false })
       setupDone(user)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo completar la configuración.')
@@ -52,7 +51,7 @@ export default function SetupPage() {
   })
 
   return (
-    <AuthLayout title="Configurar la tienda" subtitle="Crea la cuenta Admin, la principal de la tienda: puede todo y nadie se la puede quitar. Con ella das de alta a los dueños y vendedores.">
+    <AuthLayout title="Configurar la tienda" subtitle="Crea la cuenta Admin, la principal de la tienda.">
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         {error && (
           <p role="alert" className="flex items-start gap-2 rounded-2xl bg-peligro-wash px-4 py-3 text-sm font-bold text-peligro">
@@ -72,13 +71,6 @@ export default function SetupPage() {
         <Field label="Repite la contraseña" htmlFor="setup-confirm" error={errors.confirm?.message}>
           <PasswordInput id="setup-confirm" autoComplete="new-password" aria-invalid={!!errors.confirm} {...register('confirm')} />
         </Field>
-        <label className="flex cursor-pointer items-start gap-3 rounded-2xl bg-sunken p-4">
-          <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-[rgb(var(--turquesa))]" {...register('demo')} />
-          <span className="text-sm">
-            <span className="block font-extrabold">Cargar productos de ejemplo</span>
-            <span className="font-semibold text-ink-soft">Para probar el sistema. Quedan marcados como «(ejemplo)» y los puedes borrar después.</span>
-          </span>
-        </label>
         <Button type="submit" variant="primary" size="lg" disabled={isSubmitting} className="mt-2 w-full">
           {isSubmitting ? <Loader2 className="size-5 animate-spin" /> : <Rocket className="size-5" strokeWidth={2.5} />}
           Crear cuenta y empezar

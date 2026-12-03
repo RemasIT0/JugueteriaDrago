@@ -248,7 +248,11 @@ export const productsApi = {
     const db = await loadDb()
     const p = db.products.find((x) => x.id === id)
     if (!p) throw new ApiError(404, 'El producto ya no existe')
-    p.stock = Math.max(0, p.stock - qty)
+    const mine = db.movements.filter((m) => m.productId === id && m.userId === currentUser()?.id && Date.parse(m.date) > Date.now() - 30 * 60_000)
+    const count = (note: string, delta: number) => mine.filter((m) => m.note === note && m.delta === delta).length
+    if (!(qty > 0) || count('Reposición', qty) <= count('Reposición deshecha', -qty)) throw new ApiError(409, 'Solo se deshace una reposición tuya de los últimos 30 minutos.')
+    if (p.stock < qty) throw new ApiError(409, 'Ya no quedan esas unidades: pide un ajuste al dueño.')
+    p.stock -= qty
     p.updatedAt = new Date().toISOString()
     db.movements.unshift(movement(id, -qty, 'ingreso', 'Reposición deshecha'))
     await Promise.all([save('products'), save('movements')])

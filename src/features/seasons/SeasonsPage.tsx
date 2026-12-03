@@ -1,3 +1,4 @@
+import { SettingsTabs } from '@/features/admin/SettingsTabs'
 import { AnimatePresence, motion } from 'framer-motion'
 import { LuCalendarClock as CalendarClock, LuCheck as Check, LuLoaderCircle as Loader2, LuPackageCheck as PackageCheck, LuPencil as Pencil, LuPlus as Plus } from 'react-icons/lu'
 import { useEffect, useMemo, useState } from 'react'
@@ -10,10 +11,9 @@ import { toast } from '@/components/ui/Toaster'
 import { BOARD, BOARD_COLORS } from '@/lib/colors'
 import { describeRule, MONTHS, ORDINAL, WEEKDAYS } from '@/lib/defaults'
 import { planSeasons } from '@/lib/forecast'
-import { receptionsApi } from '@/services/receptions'
-import { purchaseOpen, purchaseRemaining, purchasesApi } from '@/services/purchases'
 import { uid } from '@/lib/format'
 import { useCan } from '@/stores/auth'
+import { useIncoming } from '@/stores/incoming'
 import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
 import type { Season } from '@/types'
@@ -34,16 +34,7 @@ export default function SeasonsPage() {
   }, [canSales, loadSales])
 
   // Lo ya pedido que no llegó (faltantes de recepciones) se descuenta de lo que conviene pedir.
-  const [pending, setPending] = useState<Map<string, number>>(new Map())
-  useEffect(() => {
-    Promise.all([receptionsApi.pending(), purchasesApi.list().catch(() => [])])
-      .then(([list, buys]) => {
-        const open = buys.filter(purchaseOpen)
-        const coming = [...list.filter((i) => !open.some((c) => c.id === i.purchaseId)), ...open.flatMap((c) => c.items.map((i) => ({ productId: i.productId, qty: purchaseRemaining(i) })))]
-        setPending(coming.reduce((m, x) => m.set(x.productId, (m.get(x.productId) ?? 0) + x.qty), new Map<string, number>()))
-      })
-      .catch(() => setPending(new Map()))
-  }, [])
+  const pending = useIncoming().incoming
   const plans = useMemo(() => planSeasons(seasons, products, sales, new Date(), pending), [seasons, products, sales, pending])
 
   const save = async (s: Season) => {
@@ -58,12 +49,10 @@ export default function SeasonsPage() {
 
   return (
     <div className="flex flex-col gap-5">
+      <SettingsTabs />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Temporadas</h1>
-          <p className="mt-1 max-w-2xl text-sm font-semibold text-ink-soft">
-            Las fechas fuertes del año y qué conviene pedir antes. Marca los productos de cada temporada al cargarlos o desde el inventario.
-          </p>
         </div>
         {canManage && editing !== 'new' && (
           <Button variant="accent" size="lg" onClick={() => setEditing('new')}>

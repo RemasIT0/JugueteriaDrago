@@ -30,7 +30,7 @@ function HoppingBoard() {
 }
 
 /** Marco de las pantallas de ingreso: panel animado con el dragón y el tablero, formulario a la derecha. */
-export function AuthLayout({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
+export function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   const still = useReducedMotion()
   return (
     <div className="grid min-h-dvh lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
@@ -67,7 +67,7 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
         >
           <Logo className="mb-10 text-2xl lg:hidden" />
           <h1 className="text-3xl font-black tracking-tight">{title}</h1>
-          <p className="mb-8 mt-2 text-[0.9375rem] font-semibold text-ink-soft">{subtitle}</p>
+          {subtitle ? <p className="mb-8 mt-2 text-[0.9375rem] font-semibold text-ink-soft">{subtitle}</p> : <div className="mb-8" />}
           <motion.div initial="hidden" animate="show" variants={{ show: { transition: { staggerChildren: 0.07, delayChildren: 0.25 } } }}>
             {children}
           </motion.div>

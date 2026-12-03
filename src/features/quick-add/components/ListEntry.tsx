@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/Field'
 import { toast } from '@/components/ui/Toaster'
 import { uid } from '@/lib/format'
 import { MOD } from '@/hooks/useHotkeys'
+import { confirmOutsidePurchase } from '@/stores/incoming'
 import { useInventory } from '@/stores/inventory'
 import { useLote } from '@/stores/lote'
 import type { ProductRow } from '@/types'
@@ -53,6 +54,7 @@ export function ListEntry() {
 
   const confirm = async () => {
     if (!rows || pending || !ready.length) return
+    if (!(await confirmOutsidePurchase(ready.map((r) => r.product!.id)))) return
     setBusy(true)
     let done = 0
     try {

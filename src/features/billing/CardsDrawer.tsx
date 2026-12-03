@@ -69,10 +69,6 @@ export function CardsDrawer({ open, onClose }: { open: boolean; onClose: () => v
       <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-5 pt-16 sm:p-6 sm:pt-16">
         <div>
           <h2 className="text-2xl font-black">Tarjetas y cuotas</h2>
-          <p className="mt-1 text-sm font-semibold text-ink-soft">
-            Qué tarjetas aceptas y en cuántas cuotas. El recargo se suma al total cuando el cliente elige ese plan, en el mostrador, en la tienda online y al retirar una reserva. Los
-            porcentajes iniciales son un punto de partida: ajústalos a lo que te cobra tu procesador de pagos.
-          </p>
         </div>
 
         <ul className="flex flex-col gap-3">

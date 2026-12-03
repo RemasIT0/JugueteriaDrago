@@ -1,5 +1,6 @@
 import { LuCamera as Camera, LuLoaderCircle as Loader2, LuPackagePlus as PackagePlus, LuSearch as Search, LuTrash2 as Trash, LuTriangleAlert as Alert } from 'react-icons/lu'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
 import { Select } from '@/components/ui/Field'
@@ -14,6 +15,8 @@ import type { PendingReception, SupplierClaim } from '@/types'
 import { useScannerDetection } from '../hooks/useScannerDetection'
 import { nextRowOnEnter, ProductPicker } from '@/features/suppliers/ProductPicker'
 import { useCan } from '@/stores/auth'
+import { confirmOutsidePurchase, useIncoming } from '@/stores/incoming'
+import { purchaseLabel } from '@/services/purchases'
 import { DamagePicker, damageOk, damageText, emptyDamage, type DamageValue } from '@/features/suppliers/DamagePicker'
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
@@ -73,6 +76,7 @@ export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef, onRecei
   // Qué pedirle al proveedor lo decide el dueño; el repositor solo informa.
   const canDecide = useCan('proveedores.gestionar')
   const [pending, setPending] = useState<PendingReception[]>([])
+  const supplierPurchases = useIncoming().open.filter((c) => c.supplierId === draft.supplierId)
   const search = useRef<HTMLInputElement>(null)
 
   // Faltantes anteriores del proveedor elegido: se avisan en cada renglón para completarlos.
@@ -166,6 +170,7 @@ export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef, onRecei
   const confirm = async () => {
     if (busy || !draft.lines.length) return
     if (blocker) return (setTried(true), setError(blocker))
+    if (!(await confirmOutsidePurchase(draft.lines.filter((l) => num(l.ok) + num(l.damaged) > 0).map((l) => l.productId), draft.supplierId))) return
     setBusy(true)
     setError(null)
     try {
@@ -226,6 +231,17 @@ export function RestockPanel({ onCreate, onOpenCamera, undoRef, scanRef, onRecei
           />
         </label>
       </div>
+
+      {supplierPurchases.length > 0 && (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-sol-wash px-4 py-3 text-sm font-bold text-sol-ink">
+          Hay una entrega encargada a este proveedor. Si es esa, recíbela desde su lista:
+          {supplierPurchases.map((c) => (
+            <Link key={c.id} to={`/carga?compra=${encodeURIComponent(c.id)}`} className="font-black underline">
+              {purchaseLabel(c.number)}
+            </Link>
+          ))}
+        </p>
+      )}
 
       <form onSubmit={(e) => (e.preventDefault(), submitSearch())} className="flex gap-2">
         <label className="relative flex-1">

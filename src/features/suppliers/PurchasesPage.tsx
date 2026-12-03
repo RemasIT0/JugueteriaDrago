@@ -1,9 +1,8 @@
-import { LuLoaderCircle as Loader2, LuPlus as Plus, LuShoppingCart as Cart, LuTrash2 as Trash, LuTruck as Truck } from 'react-icons/lu'
+import { LuLoaderCircle as Loader2, LuPlus as Plus, LuTrash2 as Trash } from 'react-icons/lu'
 import { useCallback, useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
 import { Field, Input, Select } from '@/components/ui/Field'
-import { SectionTabs } from '@/components/ui/SectionTabs'
 import { Shimmer } from '@/components/ui/Skeleton'
 import { toast } from '@/components/ui/Toaster'
 import { askText } from '@/lib/ask'
@@ -11,26 +10,12 @@ import { money } from '@/lib/cash'
 import { formatDate, formatPrice, uid } from '@/lib/format'
 import { useSessionState } from '@/hooks/useSessionState'
 import { onExternalChange } from '@/services/localDb'
-import { purchaseLabel, purchaseOpen, purchaseRemaining, purchasesApi } from '@/services/purchases'
-import { useCan } from '@/stores/auth'
+import { purchaseLabel, purchaseLate, purchaseOpen, purchaseRemaining, purchasesApi, purchaseTotal } from '@/services/purchases'
+import { productsApi } from '@/services/api'
+import { useIncomingStore } from '@/stores/incoming'
 import { useInventory } from '@/stores/inventory'
 import type { Purchase } from '@/types'
 import { nextRowOnEnter, ProductPicker } from './ProductPicker'
-
-/** Proveedores | Compras (las compras son del dueño). */
-export function SupplierTabs() {
-  const canBuy = useCan('compras.gestionar')
-  if (!canBuy) return null
-  return (
-    <SectionTabs
-      label="Proveedores"
-      tabs={[
-        { to: '/proveedores', label: 'Proveedores', Icon: Truck },
-        { to: '/compras', label: 'Compras', Icon: Cart },
-      ]}
-    />
-  )
-}
 
 const TONE: Record<Purchase['status'], string> = {
   'en camino': 'bg-sol-wash text-sol-ink',
@@ -38,15 +23,16 @@ const TONE: Record<Purchase['status'], string> = {
   recibida: 'bg-turquesa-wash text-turquesa-ink',
   cancelada: 'bg-sunken text-ink-soft',
 }
-const total = (c: Purchase) => c.items.reduce((a, i) => a + i.qty * (i.cost ?? 0), 0)
 
 /** Compras: lo que se encargó a cada proveedor. «En camino» le aparece al repositor como entrega por recibir. */
 export default function PurchasesPage() {
   const [list, setList] = useState<Purchase[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [editing, setEditing] = useState<string | null>(null)
 
   const load = useCallback(() => {
+    void useIncomingStore.getState().load()
     purchasesApi
       .list()
       .then((l) => (setList(l), setError(null)))
@@ -58,11 +44,11 @@ export default function PurchasesPage() {
   }, [load])
 
   const cancel = async (c: Purchase) => {
-    const reason = await askText({ title: `¿Cancelar la compra ${purchaseLabel(c.number)}?`, message: 'Deja de aparecerle al repositor. No cambia el stock.', label: 'Por qué', placeholder: 'Ej.: el proveedor no tiene stock', confirmLabel: 'Cancelar la compra', cancelLabel: 'Volver', maxLength: 200 })
+    const reason = await askText({ title: c.status === 'parcial' ? `¿Cancelar lo que falta de ${purchaseLabel(c.number)}?` : `¿Cancelar la compra ${purchaseLabel(c.number)}?`, message: c.status === 'parcial' ? 'Lo que ya llegó queda como comprado. Lo que falta deja de esperarse.' : 'Deja de aparecerle al repositor. No cambia el stock.', label: 'Por qué', placeholder: 'Ej.: el proveedor no tiene stock', confirmLabel: c.status === 'parcial' ? 'Cancelar el saldo' : 'Cancelar la compra', cancelLabel: 'Volver', maxLength: 200 })
     if (!reason) return
     try {
       await purchasesApi.cancel(c.id, reason)
-      toast({ tone: 'ok', text: 'Compra cancelada' })
+      toast({ tone: 'ok', text: c.status === 'parcial' ? 'Saldo cancelado' : 'Compra cancelada' })
       load()
     } catch (e) {
       toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudo cancelar.' })
@@ -71,11 +57,9 @@ export default function PurchasesPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <SupplierTabs />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Compras</h1>
-          <p className="mt-1 max-w-2xl text-sm font-semibold text-ink-soft">Registra lo que encargaste. Al repositor le aparece como entrega por recibir y lo que falte se calcula solo.</p>
         </div>
         {!creating && (
           <Button variant="accent" size="lg" onClick={() => setCreating(true)}>
@@ -99,7 +83,11 @@ export default function PurchasesPage() {
         !creating && <p className="rounded-3xl bg-surface px-6 py-12 text-center text-sm font-semibold text-ink-soft shadow-card">Todavía no registraste compras.</p>
       ) : (
         <ul className="flex flex-col gap-3">
-          {list.map((c) => (
+          {list.map((c) => editing === c.id && c.status === 'en camino' ? (
+            <li key={c.id}>
+              <PurchaseForm editing={c} open={list.filter((x) => purchaseOpen(x) && x.id !== c.id)} onCancel={() => setEditing(null)} onSaved={() => (setEditing(null), load())} />
+            </li>
+          ) : (
             <li key={c.id} className="flex flex-col gap-2 rounded-3xl bg-surface p-5 shadow-card">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-black">
@@ -115,16 +103,22 @@ export default function PurchasesPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="num text-xs font-semibold text-ink-soft">
                   {formatDate(c.at)} · {c.userName}
+                  {purchaseOpen(c) && c.expectedOn && <span className={clsx(purchaseLate(c) && 'font-black text-peligro')}> · {purchaseLate(c) ? 'debía llegar' : 'llega'} el {formatDate(c.expectedOn + 'T12:00')}</span>}
                   {c.closedAt && ` · cerrada el ${formatDate(c.closedAt)}`}
                   {c.note && ` · ${c.note}`}
                 </p>
                 <span className="flex items-center gap-2">
+                  {c.status === 'en camino' && (
+                    <Button size="sm" variant="secondary" onClick={() => (setCreating(false), setEditing(c.id))}>
+                      Editar
+                    </Button>
+                  )}
                   {purchaseOpen(c) && (
                     <Button size="sm" variant="ghost" onClick={() => void cancel(c)}>
                       {c.status === 'parcial' ? 'Cancelar saldo pendiente' : 'Cancelar compra'}
                     </Button>
                   )}
-                  <span className="num text-lg font-black">{formatPrice(total(c))}</span>
+                  <span className="num text-lg font-black">{formatPrice(purchaseTotal(c))}</span>
                 </span>
               </div>
             </li>
@@ -144,15 +138,24 @@ interface Draft {
   requestId: string
   supplierId: string
   note: string
+  expectedOn?: string
   rows: Row[]
 }
 const fresh = (): Draft => ({ requestId: uid('cmp'), supplierId: '', note: '', rows: [] })
 
-function PurchaseForm({ open, onCancel, onSaved }: { open: Purchase[]; onCancel: () => void; onSaved: () => void }) {
+function PurchaseForm({ editing, open, onCancel, onSaved }: { editing?: Purchase; open: Purchase[]; onCancel: () => void; onSaved: () => void }) {
   const products = useInventory((s) => s.products)
   const suppliers = useInventory((s) => s.suppliers)
   const refreshProducts = useInventory((s) => s.refreshProducts)
-  const [d, setD] = useSessionState<Draft>('dragotoy-compra', fresh())
+  const draftKey = editing ? `dragotoy-compra-${editing.id}` : 'dragotoy-compra'
+  const dropDraft = () => {
+    try { sessionStorage.removeItem(draftKey) } catch { /* El borrador solo vive en memoria. */ }
+  }
+  const [d, setD] = useSessionState<Draft>(draftKey, editing ? {
+    requestId: editing.id, supplierId: editing.supplierId ?? '', note: editing.note, expectedOn: editing.expectedOn ?? '',
+    rows: editing.items.map((i) => ({ productId: i.productId, qty: String(i.qty), cost: i.cost === null ? '' : String(i.cost).replace('.', ',') })),
+  } : fresh())
+  const [newToy, setNewToy] = useState(false)
   const [busy, setBusy] = useState(false)
   const [tried, setTried] = useState(false)
 
@@ -185,9 +188,11 @@ function PurchaseForm({ open, onCancel, onSaved }: { open: Purchase[]; onCancel:
     if (problem) return
     setBusy(true)
     try {
-      const c = await purchasesApi.create({ requestId: d.requestId, supplierId: d.supplierId, note: d.note, items: d.rows.map((r) => ({ productId: r.productId, qty: Number(r.qty), cost: r.cost.trim() ? money(r.cost) : null })) })
-      toast({ tone: 'ok', text: `Compra ${purchaseLabel(c.number)} registrada: el repositor ya la ve` })
-      try { sessionStorage.removeItem('dragotoy-compra') } catch { /* El borrador solo vive en memoria. */ }
+      const data = { note: d.note, expectedOn: d.expectedOn || null, items: d.rows.map((r) => ({ productId: r.productId, qty: Number(r.qty), cost: r.cost.trim() ? money(r.cost) : null })) }
+      const c = editing ? await purchasesApi.update(editing.id, data) : await purchasesApi.create({ requestId: d.requestId, supplierId: d.supplierId, ...data })
+      toast({ tone: 'ok', text: editing ? `Compra ${purchaseLabel(c.number)} corregida` : `Compra ${purchaseLabel(c.number)} registrada: el repositor ya la ve` })
+      if (data.expectedOn && c.expectedOn === undefined) toast({ tone: 'error', text: 'La fecha de llegada no se guardó: falta aplicar la última migración en Supabase.' })
+      dropDraft()
       void refreshProducts()
       onSaved()
     } catch (e) {
@@ -199,9 +204,9 @@ function PurchaseForm({ open, onCancel, onSaved }: { open: Purchase[]; onCancel:
 
   const cell = (bad: boolean) => clsx('num h-10 w-full rounded-lg border-2 bg-surface px-2 text-right font-black focus:border-turquesa focus:shadow-focus focus:outline-none', bad ? 'border-peligro' : 'border-line')
   return (
-    <section aria-label="Nueva compra" className="flex flex-col gap-4 rounded-3xl bg-surface p-4 shadow-card sm:p-6">
+    <section aria-label={editing ? `Editar ${purchaseLabel(editing.number)}` : 'Nueva compra'} className="flex flex-col gap-4 rounded-3xl bg-surface p-4 shadow-card sm:p-6">
       <Field label="Proveedor" htmlFor="pc-supplier">
-        <Select id="pc-supplier" value={d.supplierId} onChange={(e) => setD((x) => ({ ...x, supplierId: e.target.value }))} className="h-11">
+        <Select id="pc-supplier" disabled={!!editing} value={d.supplierId} onChange={(e) => setD((x) => ({ ...x, supplierId: e.target.value }))} className="h-11">
           <option value="">Elegir proveedor…</option>
           {suppliers.map((s) => (
             <option key={s.id} value={s.id}>
@@ -211,6 +216,21 @@ function PurchaseForm({ open, onCancel, onSaved }: { open: Purchase[]; onCancel:
         </Select>
       </Field>
       <ProductPicker supplierId={d.supplierId || undefined} exclude={d.rows.map((r) => r.productId)} onAdd={add} />
+      {newToy ? (
+        <NewToyForm
+          supplierId={d.supplierId}
+          onCancel={() => setNewToy(false)}
+          onCreated={async (id) => {
+            await refreshProducts()
+            setD((x) => ({ ...x, rows: [...x.rows, { productId: id, qty: '', cost: '' }] }))
+            setNewToy(false)
+          }}
+        />
+      ) : (
+        <Button variant="secondary" className="w-fit" onClick={() => setNewToy(true)}>
+          <Plus className="size-4" aria-hidden /> Juguete que todavía no vendo
+        </Button>
+      )}
       {d.rows.length > 0 && (
         <div className="overflow-x-auto" onKeyDown={nextRowOnEnter}>
           <table className="w-full min-w-[28rem] text-sm" aria-label="Planilla de la compra">
@@ -253,8 +273,11 @@ function PurchaseForm({ open, onCancel, onSaved }: { open: Purchase[]; onCancel:
           </table>
         </div>
       )}
+      <Field label="Cuándo llega (opcional)" htmlFor="pc-date">
+        <Input id="pc-date" type="date" value={d.expectedOn ?? ''} onChange={(e) => setD((x) => ({ ...x, expectedOn: e.target.value }))} className="sm:w-56" />
+      </Field>
       <Field label="Nota (opcional)" htmlFor="pc-note">
-        <Input id="pc-note" maxLength={200} value={d.note} onChange={(e) => setD((x) => ({ ...x, note: e.target.value }))} placeholder="Ej.: llega el viernes" />
+        <Input id="pc-note" maxLength={200} value={d.note} onChange={(e) => setD((x) => ({ ...x, note: e.target.value }))} placeholder="Ej.: lo traen por la mañana" />
       </Field>
       {tried && problem && (
         <p role="alert" className="rounded-xl bg-peligro-wash px-3 py-2 text-sm font-bold text-peligro">
@@ -263,14 +286,67 @@ function PurchaseForm({ open, onCancel, onSaved }: { open: Purchase[]; onCancel:
       )}
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="primary" size="lg" disabled={busy} onClick={() => void submit()}>
-          {busy && <Loader2 className="size-5 animate-spin" />} Registrar compra
+          {busy && <Loader2 className="size-5 animate-spin" />} {editing ? 'Guardar cambios' : 'Registrar compra'}
         </Button>
-        <Button variant="ghost" onClick={onCancel} disabled={busy}>
+        <Button variant="ghost" onClick={() => (editing && dropDraft(), onCancel())} disabled={busy}>
           Cerrar
         </Button>
         <span className="num ml-auto text-xl font-black">{formatPrice(sum)}</span>
       </div>
       <p className="text-xs font-semibold text-ink-soft">En la planilla, Enter baja a la fila siguiente y Tab cambia de columna. El costo se actualiza al recibir unidades aptas. Deja el importe vacío si todavía no lo conoces.</p>
     </section>
+  )
+}
+
+/** Juguete nuevo dentro de una compra: se crea sin stock y con el precio pendiente; las unidades entran al recibirlo. */
+function NewToyForm({ supplierId, onCancel, onCreated }: { supplierId: string; onCancel: () => void; onCreated: (id: string) => Promise<void> }) {
+  const categories = useInventory((s) => s.categories)
+  const [name, setName] = useState('')
+  const [categoryId, setCategoryId] = useState('')
+  const [sku, setSku] = useState('')
+  const [busy, setBusy] = useState(false)
+  const create = async () => {
+    const category = categories.find((c) => c.id === categoryId)
+    if (busy || !name.trim() || !category) return
+    setBusy(true)
+    try {
+      const p = await productsApi.create({
+        sku: sku.trim(), internalCode: !sku.trim(), name: name.trim(), categoryId, supplierId: supplierId || null, price: 0, pricePending: true, cost: null,
+        stock: 0, minStock: category.defaults.minStock ?? 0, ageMin: category.defaults.ageMin ?? 0, batteries: category.defaults.batteries ?? false, brand: '', seasons: [], loteId: null,
+      })
+      toast({ tone: 'ok', text: `${p.name} agregado a la compra` })
+      await onCreated(p.id)
+    } catch (e) {
+      toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudo crear el juguete.' })
+      setBusy(false)
+    }
+  }
+  return (
+    <form onSubmit={(e) => (e.preventDefault(), void create())} aria-label="Juguete nuevo" className="grid gap-3 rounded-2xl bg-sunken p-4 sm:grid-cols-3">
+      <Field label="Nombre" htmlFor="nt-name">
+        <Input id="nt-name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      <Field label="Categoría" htmlFor="nt-cat">
+        <Select id="nt-cat" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+          <option value="">Elegir…</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Código de barras (opcional)" htmlFor="nt-sku" hint="Vacío: se genera uno interno">
+        <Input id="nt-sku" maxLength={40} value={sku} onChange={(e) => setSku(e.target.value)} />
+      </Field>
+      <div className="flex gap-2 sm:col-span-3">
+        <Button type="submit" variant="primary" disabled={busy || !name.trim() || !categoryId}>
+          {busy && <Loader2 className="size-4 animate-spin" />} Agregar a la compra
+        </Button>
+        <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>
+          Cancelar
+        </Button>
+      </div>
+    </form>
   )
 }

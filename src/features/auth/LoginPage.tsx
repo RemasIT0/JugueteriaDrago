@@ -40,7 +40,7 @@ export default function LoginPage() {
   })
 
   return (
-    <AuthLayout title="Ingresar" subtitle="Usa el usuario que te dio el dueño de la tienda.">
+    <AuthLayout title="Ingresar">
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
         <AnimatePresence>
           {error && (

@@ -51,6 +51,7 @@ const errorText = (e: unknown, fallback: string) => (e instanceof Error ? e.mess
 export default function UsersPage() {
   const me = useAuth((s) => s.user)
   const [users, setUsers] = useState<PublicUser[] | null>(null)
+  const limited = me?.role === 'admin' && me.fullAdmin === false
   const [creating, setCreating] = useState(false)
   const [resetFor, setResetFor] = useState<string | null>(null)
 
@@ -76,7 +77,6 @@ export default function UsersPage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Usuarios</h1>
-          <p className="mt-1 text-sm font-semibold text-ink-soft">Quién puede ingresar y qué puede hacer cada uno.</p>
         </div>
         {!creating && (
           <Button variant="accent" size="lg" onClick={() => setCreating(true)}>
@@ -123,12 +123,12 @@ export default function UsersPage() {
                       Rol
                       <Select
                         value={u.role}
-                        disabled={u.id === me?.id}
+                        disabled={u.id === me?.id || (limited && u.role === 'dueno')}
                         onChange={(e) => void run(() => setUserRole(u.id, e.target.value as AssignableRole), 'Rol actualizado')}
                         className="h-10 w-36 text-sm"
-                        title={u.id === me?.id ? 'No puedes cambiar tu propio rol' : undefined}
+                        title={u.id === me?.id ? 'No puedes cambiar tu propio rol' : limited && u.role === 'dueno' ? 'Las cuentas de dueño las maneja un dueño' : undefined}
                       >
-                        {ASSIGNABLE_ROLES.map((r) => (
+                        {ASSIGNABLE_ROLES.filter((r) => !limited || r !== 'dueno' || u.role === 'dueno').map((r) => (
                           <option key={r} value={r}>
                             {ROLE_LABEL[r]}
                           </option>
@@ -143,6 +143,7 @@ export default function UsersPage() {
                   )}
                   {u.id !== me?.id &&
                     u.role !== 'admin' &&
+                    !(limited && u.role === 'dueno') &&
                     (u.active ? (
                       <Button
                         size="sm"
@@ -187,6 +188,7 @@ function NewUserCard({ onDone }: { onDone: () => void }) {
     formState: { errors, isSubmitting },
   } = useForm<NewUser>({ resolver: zodResolver(newUserSchema), defaultValues: { name: '', username: '', password: '', role: 'vendedor' } })
 
+  const limited = useAuth((s) => s.user?.role === 'admin' && s.user.fullAdmin === false)
   const submit = handleSubmit(async (v) => {
     try {
       await createUser(v)
@@ -220,7 +222,7 @@ function NewUserCard({ onDone }: { onDone: () => void }) {
         </Field>
         <Field label="Rol" htmlFor="nu-role">
           <Select id="nu-role" {...register('role')}>
-            {ASSIGNABLE_ROLES.map((r) => (
+            {ASSIGNABLE_ROLES.filter((r) => !limited || r !== 'dueno').map((r) => (
               <option key={r} value={r}>
                 {ROLE_LABEL[r]}
               </option>

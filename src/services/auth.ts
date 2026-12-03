@@ -232,6 +232,7 @@ export async function createUser(input: { name: string; username: string; passwo
   const db = await loadDb()
   if (db.users.some((u) => u.username === normalize(input.username))) throw new ApiError(409, 'Ya existe un usuario con ese nombre de ingreso.')
   if (input.role === 'admin') throw new ApiError(400, 'El rol Admin no se puede asignar.')
+  guardOwner(db.users, input.role === 'dueno')
   const user = await buildUser(input)
   db.users.push(user)
   await save('users')
@@ -239,6 +240,10 @@ export async function createUser(input: { name: string; username: string; passwo
   return toPublic(user)
 }
 
+/** Las cuentas de dueño las maneja un dueño: el Admin solo mientras no haya ninguno activo. */
+const guardOwner = (users: User[], touches: boolean) => {
+  if (touches && currentUser()?.role === 'admin' && activeOwners(users).length) throw new ApiError(403, 'Las cuentas de dueño las maneja un dueño.')
+}
 const activeOwners = (users: User[]) => users.filter((u) => u.role === 'dueno' && u.active)
 
 export async function setUserActive(id: string, active: boolean) {
@@ -249,6 +254,7 @@ export async function setUserActive(id: string, active: boolean) {
   if (!user) throw new ApiError(404, 'El usuario ya no existe')
   if (user.id === currentUser()?.id) throw new ApiError(400, 'No puedes desactivar tu propio usuario.')
   if (user.role === 'admin') throw new ApiError(400, 'El Admin no se puede desactivar.')
+  guardOwner(db.users, user.role === 'dueno')
   if (!active && user.role === 'dueno' && activeOwners(db.users).length <= 1) throw new ApiError(400, 'Debe quedar al menos un dueño activo.')
   user.active = active
   await save('users')
@@ -263,6 +269,7 @@ export async function setUserRole(id: string, role: Role) {
   if (!user) throw new ApiError(404, 'El usuario ya no existe')
   if (user.role === 'admin') throw new ApiError(400, 'Al Admin no se le puede cambiar el rol.')
   if (role === 'admin') throw new ApiError(400, 'El rol Admin no se puede asignar.')
+  guardOwner(db.users, user.role === 'dueno' || role === 'dueno')
   if (user.role === 'dueno' && role !== 'dueno' && activeOwners(db.users).length <= 1) throw new ApiError(400, 'Debe quedar al menos un dueño activo.')
   user.role = role
   await save('users')
@@ -281,6 +288,10 @@ export async function resetPassword(id: string, password: string) {
   const user = db.users.find((u) => u.id === id)
   if (!user) throw new ApiError(404, 'El usuario ya no existe')
   if (user.role === 'admin' && me?.id !== id) throw new ApiError(403, 'La contraseña del Admin solo la puede cambiar el Admin.')
+  // Recuperar sí; entrar en lugar de un dueño que está usando el sistema, no.
+  const recent = (at?: string | null) => !!at && Date.parse(at) > Date.now() - 3 * 86_400_000
+  if (user.role === 'dueno' && me?.role === 'admin' && activeOwners(db.users).length && (recent(user.lastLoginAt) || db.audit.some((a) => a.userId === user.id && recent(a.at))))
+    throw new ApiError(403, 'Ese dueño usó el sistema en los últimos 3 días: puede cambiarla esa persona u otro dueño. Si la olvidó, vuelve a intentar cuando pasen 3 días sin uso.')
   const problem = validatePassword(password)
   if (problem) throw new ApiError(400, problem)
   user.salt = newSalt()

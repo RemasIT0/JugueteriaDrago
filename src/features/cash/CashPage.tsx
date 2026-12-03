@@ -15,7 +15,7 @@ import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
 import type { CashClosing, CashStatus } from '@/types'
 import { openPrintable } from '@/lib/print'
-import { ask } from '@/lib/ask'
+import { ask, askText } from '@/lib/ask'
 import { CASH_NOTE_THRESHOLD, cashNoteProblem, diffText, diffTone, money } from '@/lib/cash'
 import { usesRegisters, useRegisters } from '@/stores/registers'
 import { RegistersAdmin, RegistersView } from './RegistersView'
@@ -84,7 +84,8 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
   const op = money(opening)
   const co = money(counted)
   const ke = money(kept)
-  const expected = status && !Number.isNaN(op) ? round2(op + status.cashNet) : null
+  const blind = !!status && status.cashNet === null
+  const expected = status && status.cashNet !== null && !Number.isNaN(op) ? round2(op + status.cashNet) : null
   const diff = expected !== null && !Number.isNaN(co) ? round2(co - expected) : null
   const withdraw = !Number.isNaN(co) && !Number.isNaN(ke) ? round2(co - ke) : null
   const total = status ? round2(status.byMethod.reduce((a, m) => a + m.amount, 0)) : 0
@@ -93,8 +94,8 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
   const noteRequired = diff !== null && Math.abs(diff) > CASH_NOTE_THRESHOLD
 
   const close = async () => {
-    if (!valid || diff === null || withdraw === null || closing.current) return
-    const problem = cashNoteProblem(diff, note)
+    if (!valid || (diff === null && !blind) || withdraw === null || closing.current) return
+    const problem = diff !== null && cashNoteProblem(diff, note)
     if (problem) {
       setNoteError(problem)
       document.getElementById('cj-note')?.focus()
@@ -103,11 +104,11 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
     closing.current = true
     // Cerrar no se puede deshacer: se confirma con el resumen a la vista.
     const ok = await ask({
-      title: Math.abs(diff) < 0.005 ? '¿Cerrar la caja? No hay diferencia' : `¿Cerrar la caja? ${diffText(diff)}`,
-      message: `Debería haber ${formatPrice(expected!)} y contaste ${formatPrice(co)}. Se retiran ${formatPrice(withdraw)} y quedan ${formatPrice(ke)} de fondo para el próximo turno.${note.trim() ? ` Nota: «${note.trim()}».` : ''} El cierre queda registrado y no se puede deshacer.`,
+      title: diff === null ? '¿Cerrar la caja?' : Math.abs(diff) < 0.005 ? '¿Cerrar la caja? No hay diferencia' : `¿Cerrar la caja? ${diffText(diff)}`,
+      message: `${diff === null ? 'Contaste' : `Debería haber ${formatPrice(expected!)} y contaste`} ${formatPrice(co)}. Se retiran ${formatPrice(withdraw)} y quedan ${formatPrice(ke)} de fondo para el próximo turno.${note.trim() ? ` Nota: «${note.trim()}».` : ''} El cierre queda registrado y no se puede deshacer.`,
       confirmLabel: 'Sí, cerrar la caja',
       cancelLabel: 'Revisar',
-      tone: Math.abs(diff) < 0.005 ? 'default' : 'danger',
+      tone: Math.abs(diff ?? 0) < 0.005 ? 'default' : 'danger',
     })
     if (!ok) {
       closing.current = false
@@ -134,6 +135,17 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
     }
   }
 
+  const explain = async (c: CashClosing) => {
+    const text = await askText({ title: '¿Qué pasó con la diferencia?', label: 'Explicación', placeholder: 'Ej.: vuelto mal dado', maxLength: 200 })
+    if (!text) return
+    try {
+      setClosed(await cashApi.explain(c.id, text))
+      toast({ tone: 'ok', text: 'Explicación guardada' })
+    } catch (e) {
+      toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudo guardar la explicación.' })
+    }
+  }
+
   const print = (c: CashClosing) => {
     if (!openPrintable(closingHtml(c, settings?.business.name || 'DragoToY'), 'width=560,height=760'))
       toast({
@@ -147,9 +159,6 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Caja</h1>
-          <p className="mt-1 max-w-2xl text-sm font-semibold text-ink-soft">
-            Lo que entró y salió por cada medio de pago desde el último cierre. Cuenta el efectivo del cajón y el sistema te dice si sobra o falta.
-          </p>
         </div>
         <div className="flex gap-2">
           <Button variant="secondary" size="sm" onClick={() => void load()}>
@@ -177,6 +186,11 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
               Caja cerrada a las {formatTime(closed.closedAt)} · {diffText(closed.difference)} · retiras {formatPrice(round2(closed.countedCash - closed.keptCash))} y quedan{' '}
               {formatPrice(closed.keptCash)} de fondo.
             </p>
+            {blind && !closed.note && cashNoteProblem(closed.difference, '') && (
+              <Button size="sm" variant="primary" onClick={() => void explain(closed)}>
+                Explicar la diferencia
+              </Button>
+            )}
             <Button size="sm" variant="secondary" onClick={() => print(closed)}>
               <Printer className="size-4" aria-hidden /> Imprimir cierre
             </Button>
@@ -211,7 +225,9 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
               </p>
             </div>
             {status.salesCount !== undefined && <p className="text-sm font-bold">{status.salesCount} ventas · {status.refundsCount ?? 0} devoluciones del turno</p>}
-            {status.byMethod.length === 0 ? (
+            {blind ? (
+              <p className="rounded-2xl bg-sunken px-4 py-8 text-center text-sm font-semibold text-ink-soft">Conteo a ciegas: los importes los ve el dueño.</p>
+            ) : status.byMethod.length === 0 ? (
               <p className="rounded-2xl bg-sunken px-4 py-8 text-center text-sm font-semibold text-ink-soft">Todavía no hubo movimientos en este turno.</p>
             ) : (
               <table className="w-full text-sm">
@@ -243,19 +259,19 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
                 </tfoot>
               </table>
             )}
-            <p className="text-xs font-semibold text-ink-soft">Débito, crédito, transferencia y Mercado Pago se controlan contra el resumen de cada uno. Las compras de prueba quedan fuera del arqueo. Un pago combinado figura en cada medio utilizado.</p>
+            <p className="text-xs font-semibold text-ink-soft">Débito, crédito, transferencia y Mercado Pago se controlan contra el resumen de cada uno. Un pago combinado figura en cada medio utilizado.</p>
           </section>
 
           <form onSubmit={(e) => (e.preventDefault(), void close())} className="flex flex-col gap-4 rounded-3xl bg-surface p-5 shadow-card" aria-labelledby="arqueo">
             <h2 id="arqueo" className="font-black">
               Arqueo del efectivo
             </h2>
-            <Field label="Fondo con el que abrió la caja" htmlFor="cj-open" hint="Lo que se dejó en el último cierre">
-              <Input id="cj-open" inputMode="decimal" className="num" value={opening} onChange={(e) => setOpening(e.target.value)} />
+            <Field label="Fondo con el que abrió la caja" htmlFor="cj-open" hint={blind ? 'Es lo que dejó el último cierre' : 'Lo que se dejó en el último cierre'}>
+              <Input id="cj-open" inputMode="decimal" className="num" readOnly={blind && !!status.lastClosedBy} value={opening} onChange={(e) => setOpening(e.target.value)} />
             </Field>
             <div className="flex items-baseline justify-between rounded-2xl bg-sunken px-4 py-3">
               <span className="text-sm font-extrabold text-ink-soft">Debería haber en el cajón</span>
-              <span className="num text-2xl font-black">{expected !== null ? formatPrice(expected) : '—'}</span>
+              <span className="num text-2xl font-black">{blind ? 'A ciegas' : expected !== null ? formatPrice(expected) : '—'}</span>
             </div>
             <Field label="Efectivo contado" htmlFor="cj-count">
               <Input id="cj-count" inputMode="decimal" className="num" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Cuenta billetes y monedas" />

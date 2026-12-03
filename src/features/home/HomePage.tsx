@@ -9,6 +9,8 @@ import { BOARD } from '@/lib/colors'
 import { formatPrice, stockLevel } from '@/lib/format'
 import { commercialEvents, commercialTotals } from '@/lib/salesStats'
 import { useAuth, useCan } from '@/stores/auth'
+import { useIncoming } from '@/stores/incoming'
+import { realMargin } from '@/lib/pricing'
 import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
 import type { BoardColor } from '@/types'
@@ -36,6 +38,15 @@ export default function HomePage() {
   const categories = useInventory((s) => s.categories)
   const sales = useSales((s) => s.sales)
   const { alerts } = useAlerts()
+  const { incoming } = useIncoming()
+  const canPrice = useCan('precios.editar')
+  // Al recibir, el costo se actualiza y el precio no: quedan a la vista los que ya casi no dejan ganancia.
+  const thin = canPrice
+    ? products.flatMap((p) => {
+        const margin = p.syncState || p.pricePending ? null : realMargin(p.price, p.cost)
+        return margin !== null && margin < 15 ? [{ p, margin }] : []
+      }).sort((a, b) => a.margin - b.margin)
+    : []
 
   const dayStart = new Date(new Date().setHours(0, 0, 0, 0)).getTime()
   const today = commercialTotals(commercialEvents(sales), dayStart, Date.now() + 1)
@@ -109,6 +120,21 @@ export default function HomePage() {
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-2">
         <div className="flex flex-col gap-6">
           <ProblemsPanel />
+          {thin.length > 0 && (
+            <Panel title="Revisar precios" count={thin.length} color="sol" more={{ to: '/', label: 'Ir al inventario' }} empty="">
+              {thin.slice(0, 5).map(({ p, margin }) => (
+                <li key={p.id}>
+                  <Link to={`/?producto=${p.id}`} className="flex items-center gap-3 px-5 py-2.5 transition-colors hover:bg-sunken/70">
+                    <span className="min-w-0 flex-1 truncate text-sm font-extrabold">{p.name}</span>
+                    <span className="num shrink-0 text-right text-xs font-bold text-ink-soft">
+                      <span className={clsx('block text-sm font-black', margin < 0 ? 'text-peligro' : 'text-sol-ink')}>{margin < 0 ? 'Se vende a pérdida' : `Deja ${margin.toFixed(0)}%`}</span>
+                      costo {formatPrice(p.cost ?? 0)} · precio {formatPrice(p.price)}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </Panel>
+          )}
           <RegistersPanel />
         </div>
 
@@ -121,6 +147,7 @@ export default function HomePage() {
                 <span className="shrink-0 text-right text-xs font-bold text-ink-soft">
                   <span className={clsx('num block text-sm font-black', p.stock === 0 ? 'text-peligro' : 'text-ink')}>{p.stock === 0 ? 'Agotado' : `Quedan ${p.stock}`}</span>
                   mínimo {p.minStock}
+                  {!!incoming.get(p.id) && <span className="num block text-turquesa-ink">{incoming.get(p.id)} en camino</span>}
                 </span>
               </Link>
             </li>

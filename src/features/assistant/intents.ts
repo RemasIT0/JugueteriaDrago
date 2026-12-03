@@ -15,6 +15,7 @@ import { listAudit } from '@/services/audit'
 import { userNames } from '@/services/auth'
 import { cloud } from '@/services/supabase'
 import { useAuth } from '@/stores/auth'
+import { useIncomingStore } from '@/stores/incoming'
 import { useOrders } from '@/stores/orders'
 import { reservationLabel } from '@/services/commerce'
 import { supplierClaimsApi } from '@/services/suppliers'
@@ -179,9 +180,8 @@ export const INTENTS: Intent[] = [
       const m0 = new Date(today.getFullYear(), today.getMonth(), 1).getTime()
       const day = done.filter((s) => new Date(s.at).getTime() >= d0)
       const month = done.filter((s) => new Date(s.at).getTime() >= m0)
-      const tests = sales.filter((s) => s.test && s.status === 'completada').length
       return {
-        text: `Hoy: ${formatPrice(day.reduce((a, s) => a + s.total, 0))} en ${plural(day.length, 'venta')}. Este mes: ${formatPrice(month.reduce((a, s) => a + s.total, 0))} en ${plural(month.length, 'venta')}.${tests ? ` (Sin contar ${plural(tests, 'compra de prueba', 'compras de prueba')}.)` : ''}`,
+        text: `Hoy: ${formatPrice(day.reduce((a, s) => a + s.total, 0))} en ${plural(day.length, 'venta')}. Este mes: ${formatPrice(month.reduce((a, s) => a + s.total, 0))} en ${plural(month.length, 'venta')}.`,
         link: { to: '/reportes', label: 'Ver gráficos de ventas' },
       }
     },
@@ -216,8 +216,9 @@ export const INTENTS: Intent[] = [
     question: '¿Qué reponer para la próxima temporada?',
     keywords: ['temporada', 'navidad', 'reyes', 'infancias', 'dia del niño', 'dia del nino', 'fecha'],
     perm: 'temporadas.ver',
-    answer({ seasons, products, sales }) {
-      const next = planSeasons(seasons, products, sales)[0]
+    async answer({ seasons, products, sales }) {
+      await useIncomingStore.getState().load()
+      const next = planSeasons(seasons, products, sales, new Date(), useIncomingStore.getState().incoming)[0]
       if (!next) return { text: 'No hay temporadas configuradas.' }
       if (!next.items.length) return { text: `${next.season.name} es en ${plural(next.days, 'día')} y con el stock actual alcanza.`, link: { to: '/temporadas', label: 'Ver temporadas' } }
       return {

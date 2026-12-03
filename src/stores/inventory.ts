@@ -32,8 +32,9 @@ interface InventoryState {
   /**
    * Alta optimista: el producto aparece al instante y se guarda en segundo plano.
    * Devuelve el id temporal para que la UI pueda seguirlo.
+   * afterSave recibe el id definitivo (por ejemplo, para subir la foto).
    */
-  addOptimistic: (input: ProductInput) => string
+  addOptimistic: (input: ProductInput, afterSave?: (id: string) => void) => string
   retry: (id: string) => void
   bulkAdd: (inputs: ProductInput[]) => Promise<number>
   /** Reposición: suma unidades recibidas y deja el movimiento de ingreso. */
@@ -55,19 +56,20 @@ interface InventoryState {
   skuExists: (sku: string) => boolean
 }
 
-const pending = new Map<string, ProductInput>()
+const pending = new Map<string, { input: ProductInput; afterSave?: (id: string) => void }>()
 /** Altas que se pidieron deshacer mientras todavía se estaban guardando. */
 const cancelAfterSave = new Set<string>()
 
 export const useInventory = create<InventoryState>((set, get) => {
-  const persist = (tempId: string, input: ProductInput) => {
-    pending.set(tempId, input)
+  const persist = (tempId: string, input: ProductInput, afterSave?: (id: string) => void) => {
+    pending.set(tempId, { input, afterSave })
     productsApi
       .create(input)
       .then((saved) => {
         pending.delete(tempId)
         if (cancelAfterSave.delete(tempId)) return void productsApi.undoCreate(saved.id)
         set((s) => ({ products: s.products.map((p) => (p.id === tempId ? saved : p)) }))
+        afterSave?.(saved.id)
       })
       .catch(() => {
         set((s) => ({
@@ -106,20 +108,20 @@ export const useInventory = create<InventoryState>((set, get) => {
       }
     },
 
-    addOptimistic(input) {
+    addOptimistic(input, afterSave) {
       const id = uid('tmp')
       const at = new Date().toISOString()
       const row: ProductRow = { photos: [], ...input, id, createdAt: at, updatedAt: at, syncState: 'saving' }
       set((s) => ({ products: [row, ...s.products] }))
-      persist(id, input)
+      persist(id, input, afterSave)
       return id
     },
 
     retry(id) {
-      const input = pending.get(id)
-      if (!input) return
+      const item = pending.get(id)
+      if (!item) return
       set((s) => ({ products: s.products.map((p) => (p.id === id ? { ...p, syncState: 'saving' } : p)) }))
-      persist(id, input)
+      persist(id, item.input, item.afterSave)
     },
 
     async bulkAdd(inputs) {

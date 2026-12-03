@@ -41,8 +41,9 @@ const HelpPage = lazy(() => import('@/features/guide/HelpPage'))
 const StorePage = lazy(() => import('@/features/store/StorePage'))
 
 /** Muestra la sección solo si el rol tiene el permiso; si no, explica por qué. */
-function Guard({ p, children }: { p: Permission; children: React.ReactNode }) {
+function Guard({ p, else: to, children }: { p: Permission; else?: string; children: React.ReactNode }) {
   const allowed = useCan(p)
+  if (!allowed && to) return <Navigate to={to} replace />
   if (!allowed)
     return (
       <div className="flex flex-col items-center gap-3 px-6 py-24 text-center">
@@ -62,7 +63,7 @@ const router = createBrowserRouter([
     element: <AppShell />,
     children: [
       { path: '/inicio', element: <Guard p="inventario.ver"><HomePage /></Guard> },
-      { path: '/', element: <Guard p="inventario.ver"><InventoryPage /></Guard> },
+      { path: '/', element: <Guard p="inventario.ver" else="/usuarios"><InventoryPage /></Guard> },
       { path: '/carga', element: <Guard p="productos.reponer"><QuickAddPage /></Guard> },
       { path: '/vender', element: <Guard p="ventas.crear"><SellPage /></Guard> },
       { path: '/caja', element: <Guard p="caja.cerrar"><CashPage /></Guard> },

@@ -81,7 +81,7 @@ export default function OrdersPage() {
     const t = q.trim().toLowerCase().replace(/^r-?/, '')
     const want = tab === 'pendientes' ? 'reservada' : tab === 'retirados' ? 'completada' : null
     return orders
-      .filter((o) => (want ? o.status === want || (tab === 'retirados' && o.status === 'anulada') : o.status === 'cancelada'))
+      .filter((o) => (!o.test || tab === 'pendientes') && (want ? o.status === want || (tab === 'retirados' && o.status === 'anulada') : o.status === 'cancelada'))
       .filter(
         (o) =>
           !t ||
@@ -99,9 +99,6 @@ export default function OrdersPage() {
       <SellTabs />
       <header>
         <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Pedidos online</h1>
-        <p className="mt-1 max-w-2xl text-sm font-semibold text-ink-soft">
-          Reservas hechas en la tienda online. El stock queda separado; recién cuando el cliente retira y paga se emite el comprobante y cuenta como venta.
-        </p>
         <ReservationDays />
       </header>
 
@@ -173,7 +170,6 @@ export default function OrdersPage() {
                     <span className="num row-span-2 grid h-12 min-w-16 place-items-center rounded-xl bg-sunken px-2 text-sm font-black">R-{String(o.reservationCode).padStart(4, '0')}</span>
                     <span className="truncate font-extrabold">
                       {o.customer.name}
-                      {o.test && <span className="ml-2 rounded-full bg-sol-wash px-2 py-0.5 text-2xs font-black text-sol-ink">Prueba</span>}
                     </span>
                     <span className="num text-right font-black">
                       {formatPrice(o.total)}
@@ -319,7 +315,6 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
               {order.status === 'anulada' ? `Retirado y luego anulado (${invoiceLabel(order)}).` : `Retirado y cobrado el ${formatDate(order.at)}: ${invoiceLabel(order)}.`}
             </p>
           )}
-          {order.test && <p className="rounded-2xl bg-sol-wash px-4 py-3 text-sm font-bold text-sol-ink">Pedido de prueba.</p>}
 
           <div className="rounded-2xl bg-sunken p-4 text-sm">
             <p className="text-base font-extrabold">{order.customer.name}</p>

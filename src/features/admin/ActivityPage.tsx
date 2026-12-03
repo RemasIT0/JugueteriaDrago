@@ -29,7 +29,6 @@ export default function ActivityPage() {
     <div className="flex flex-col gap-5">
       <header>
         <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Actividad</h1>
-        <p className="mt-1 text-sm font-semibold text-ink-soft">Quién hizo qué y cuándo: ingresos, ajustes de stock, cambios de precio, borrados y usuarios.</p>
       </header>
 
       <div className="flex flex-col gap-3 rounded-3xl bg-surface p-3 shadow-card sm:flex-row sm:items-center sm:p-4">

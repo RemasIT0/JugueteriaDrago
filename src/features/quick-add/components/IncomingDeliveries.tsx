@@ -1,4 +1,4 @@
-import { LuChevronRight as ChevronRight, LuLoaderCircle as Loader2, LuTruck as Truck } from 'react-icons/lu'
+import { LuCamera as Camera, LuChevronRight as ChevronRight, LuLoaderCircle as Loader2, LuTruck as Truck } from 'react-icons/lu'
 import { useCallback, useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { useSearchParams } from 'react-router-dom'
@@ -8,15 +8,22 @@ import { ask } from '@/lib/ask'
 import { formatDate, uid } from '@/lib/format'
 import { useSessionState } from '@/hooks/useSessionState'
 import { onExternalChange } from '@/services/localDb'
-import { purchaseLabel, purchaseOpen, purchaseRemaining, purchasesApi } from '@/services/purchases'
+import { purchaseLabel, purchaseLate, purchaseOpen, purchaseRemaining, purchasesApi } from '@/services/purchases'
 import { receptionLabel } from '@/services/receptions'
 import { useInventory } from '@/stores/inventory'
 import { DamagePicker, damageOk, damageText, emptyDamage, type DamageValue } from '@/features/suppliers/DamagePicker'
 import { nextRowOnEnter } from '@/features/suppliers/ProductPicker'
+import { useIncomingStore } from '@/stores/incoming'
 import type { Purchase } from '@/types'
+import { useScannerDetection } from '../hooks/useScannerDetection'
+
+interface ScanProps {
+  scanRef: React.MutableRefObject<(code: string) => void>
+  onOpenCamera?: () => void
+}
 
 /** Entregas que el dueño encargó y todavía no llegaron. Al elegir una se abre su lista para anotar lo que llegó. */
-export function IncomingDeliveries({ onReceived, onOpenChange }: { onReceived: () => void; onOpenChange: (open: boolean) => void }) {
+export function IncomingDeliveries({ onReceived, onOpenChange, ...scan }: ScanProps & { onReceived: () => void; onOpenChange: (open: boolean) => void }) {
   const [list, setList] = useState<Purchase[]>([])
   const [params, setParams] = useSearchParams()
   const [openId, setOpenId] = useState<string | null>(null)
@@ -28,6 +35,7 @@ export function IncomingDeliveries({ onReceived, onOpenChange }: { onReceived: (
   }, [params, setParams])
   const load = useCallback(() => {
     // Si la base todavía no tiene compras (falta la 0016), se trabaja sin entregas encargadas.
+    void useIncomingStore.getState().load()
     purchasesApi
       .list()
       .then((l) => setList(l.filter(purchaseOpen)))
@@ -44,7 +52,7 @@ export function IncomingDeliveries({ onReceived, onOpenChange }: { onReceived: (
     onOpenChange(isOpen)
     return () => onOpenChange(false)
   }, [isOpen, onOpenChange])
-  if (open) return <ReceiveSheet key={open.id} purchase={open} onClose={() => setOpenId(null)} onDone={() => (setOpenId(null), load(), onReceived())} />
+  if (open) return <ReceiveSheet key={open.id} {...scan} purchase={open} onClose={() => setOpenId(null)} onDone={() => (setOpenId(null), load(), onReceived())} />
   if (!list.length) return null
   return (
     <section aria-labelledby="inc-t" className="flex flex-col gap-3 rounded-3xl bg-surface p-4 shadow-card sm:p-5">
@@ -62,6 +70,7 @@ export function IncomingDeliveries({ onReceived, onOpenChange }: { onReceived: (
                 </span>
                 <span className="block truncate text-xs font-semibold text-ink-soft">
                   Encargada el {formatDate(c.at)} · {c.items.length} producto{c.items.length === 1 ? '' : 's'}, {c.items.reduce((a, i) => a + purchaseRemaining(i), 0)} unidades pendientes
+                  {c.expectedOn && <span className={clsx(purchaseLate(c) && 'font-black text-peligro')}> · {purchaseLate(c) ? 'debía llegar' : 'llega'} el {formatDate(c.expectedOn + 'T12:00')}</span>}
                   {c.note && ` · ${c.note}`}
                 </span>
               </span>
@@ -91,7 +100,7 @@ interface Draft {
 const emptyLine = (): Line => ({ arrived: '', isDamaged: false, damaged: '', damage: emptyDamage() })
 
 /** La lista de la entrega: cuántos llegaron de cada uno, si hay dañados y por qué. Lo que falta se calcula solo. */
-function ReceiveSheet({ purchase, onClose, onDone }: { purchase: Purchase; onClose: () => void; onDone: () => void }) {
+function ReceiveSheet({ purchase, onClose, onDone, scanRef, onOpenCamera }: ScanProps & { purchase: Purchase; onClose: () => void; onDone: () => void }) {
   const refreshProducts = useInventory((s) => s.refreshProducts)
   const draftKey = `dragotoy-entrega-${purchase.id}`
   const [d, setD] = useSessionState<Draft>(draftKey, { requestId: uid('ent'), reference: '', note: '', lines: {} })
@@ -100,22 +109,35 @@ function ReceiveSheet({ purchase, onClose, onDone }: { purchase: Purchase; onClo
   const line = (id: string) => d.lines[id] ?? emptyLine()
   const setLine = (id: string, patch: Partial<Line>) => setD((x) => ({ ...x, lines: { ...x.lines, [id]: { ...(x.lines[id] ?? emptyLine()), ...patch } } }))
 
+  /** Cada lectura suma una unidad de ese juguete (lector o cámara). */
+  const onScan = (code: string) => {
+    const item = purchase.items.find((i) => i.sku === code)
+    if (!item || purchaseRemaining(item) === 0) return toast({ tone: 'error', text: item ? `${item.productName} ya estaba completo en esta compra.` : `El código ${code} no está en esta compra.` })
+    setD((x) => {
+      const l = x.lines[item.productId] ?? emptyLine()
+      return { ...x, lines: { ...x.lines, [item.productId]: { ...l, arrived: String(Number(l.arrived) + 1) } } }
+    })
+    document.getElementById(`inc-${item.productId}`)?.scrollIntoView({ block: 'nearest' })
+  }
+  scanRef.current = onScan
+  useScannerDetection({ onScan })
+
   const rows = purchase.items.filter((i) => purchaseRemaining(i) > 0).map((i) => {
     const l = line(i.productId)
     const arrived = Number(l.arrived)
     const damaged = l.isDamaged ? Number(l.damaged) : 0
     const remaining = purchaseRemaining(i)
-    const error = arrived > remaining
-      ? 'Como máximo pueden llegar ' + remaining
+    const error = arrived > 9999
+      ? 'Como máximo 9.999'
       : l.isDamaged && (damaged < 1 || damaged > arrived)
         ? `Dañados: entre 1 y ${arrived}`
         : l.isDamaged && !damageOk(l.damage)
           ? 'Di por qué está dañado'
           : null
-    return { i, l, arrived, damaged, error, missing: Math.max(0, remaining - arrived) }
+    return { i, l, arrived, damaged, error, missing: Math.max(0, remaining - arrived), extra: Math.max(0, arrived - remaining) }
   })
   const bad = rows.filter((r) => r.error).length
-  const sum = rows.reduce((a, r) => ({ ok: a.ok + r.arrived - r.damaged, dmg: a.dmg + r.damaged, miss: a.miss + (r.missing ?? 0) }), { ok: 0, dmg: 0, miss: 0 })
+  const sum = rows.reduce((a, r) => ({ ok: a.ok + r.arrived - r.damaged, dmg: a.dmg + r.damaged, miss: a.miss + r.missing, extra: a.extra + r.extra }), { ok: 0, dmg: 0, miss: 0, extra: 0 })
 
   const submit = async () => {
     if (busy) return
@@ -123,7 +145,7 @@ function ReceiveSheet({ purchase, onClose, onDone }: { purchase: Purchase; onClo
     if (bad || sum.ok + sum.dmg === 0) return
     const yes = await ask({
       title: `¿Confirmar la entrega de ${purchase.supplierName}?`,
-      message: `Entran ${sum.ok} al stock${sum.dmg ? `, ${sum.dmg} dañados se informan al dueño` : ''}${sum.miss ? ` y faltan ${sum.miss}` : ''}. No se puede deshacer.`,
+      message: `Entran ${sum.ok} al stock${sum.dmg ? `, ${sum.dmg} dañados se informan al dueño` : ''}${sum.miss ? ` y faltan ${sum.miss}` : ''}.${sum.extra ? ` Llegaron ${sum.extra} más de lo pedido: se suman a la compra y el dueño lo ve.` : ''} No se puede deshacer.`,
       confirmLabel: 'Confirmar entrega',
       cancelLabel: 'Revisar',
     })
@@ -135,6 +157,7 @@ function ReceiveSheet({ purchase, onClose, onDone }: { purchase: Purchase; onClo
         purchaseId: purchase.id,
         reference: d.reference,
         note: d.note,
+        ...(sum.extra ? { acceptExtra: true } : {}),
         items: rows.map((r) => ({ productId: r.i.productId, arrived: r.arrived, damaged: r.damaged, damageNote: r.damaged ? damageText(r.l.damage) : '' })),
       })
       const recorded = rec.items.reduce((a, i) => ({ ok: a.ok + i.ok, dmg: a.dmg + i.damaged, miss: a.miss + i.pending }), { ok: 0, dmg: 0, miss: 0 })
@@ -156,14 +179,21 @@ function ReceiveSheet({ purchase, onClose, onDone }: { purchase: Purchase; onClo
           <h2 className="text-lg font-black">
             {purchase.supplierName} · {purchaseLabel(purchase.number)}
           </h2>
-          <p className="text-sm font-semibold text-ink-soft">Cuenta lo que llegó de cada juguete. Enter pasa al siguiente.</p>
+          <p className="text-sm font-semibold text-ink-soft">Cuenta lo que llegó de cada juguete o escanea cada unidad. Enter pasa al siguiente.</p>
         </div>
-        <Button size="sm" variant="ghost" onClick={onClose}>
-          Volver
-        </Button>
+        <span className="flex gap-2">
+          {onOpenCamera && (
+            <Button size="sm" variant="secondary" onClick={onOpenCamera}>
+              <Camera className="size-4" aria-hidden /> Cámara
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={onClose}>
+            Volver
+          </Button>
+        </span>
       </header>
       <ul className="flex flex-col divide-y divide-line" onKeyDown={nextRowOnEnter}>
-        {rows.map(({ i, l, missing, error }) => (
+        {rows.map(({ i, l, missing, extra, error }) => (
           <li key={i.productId} className={clsx('flex flex-col gap-2 py-3', l.isDamaged && 'rounded-2xl bg-peligro-wash/50 px-3')}>
             <div className="grid grid-cols-[minmax(0,1fr)_6rem] items-center gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,1fr)_7rem_9rem_6rem]">
               <div className="min-w-0">
@@ -187,7 +217,7 @@ function ReceiveSheet({ purchase, onClose, onDone }: { purchase: Purchase; onClo
                 <input type="checkbox" className="size-5" checked={l.isDamaged} onChange={(e) => setLine(i.productId, { isDamaged: e.target.checked, damaged: e.target.checked ? l.damaged || '1' : '' })} />
                 Hay dañados
               </label>
-              <span className={clsx('num text-right text-sm font-black', missing ? 'text-peligro' : 'text-turquesa-ink')}>{missing ? `Faltan ${missing}` : 'Completo'}</span>
+              <span className={clsx('num text-right text-sm font-black', missing ? 'text-peligro' : extra ? 'text-sol-ink' : 'text-turquesa-ink')}>{missing ? `Faltan ${missing}` : extra ? `${extra} de más` : 'Completo'}</span>
             </div>
             {l.isDamaged && (
               <div className="grid gap-2 sm:grid-cols-[7rem_minmax(0,1fr)]">

@@ -51,9 +51,6 @@ export function RegistersView({ onAdmin }: { onAdmin?: () => void }) {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Cajas</h1>
-          <p className="mt-1 max-w-2xl text-sm font-semibold text-ink-soft">
-            Cada caja se abre con un fondo y un responsable. Las ventas en efectivo, ingresos y egresos suman al cajón; tarjeta, transferencia y Mercado Pago no.
-          </p>
         </div>
         <div className="flex gap-2">
           <Button variant="secondary" size="sm" onClick={() => void refresh()}>
@@ -196,6 +193,7 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
   const [counted, setCounted] = useState('')
   const [kept, setKept] = useState('')
   const [note, setNote] = useState('')
+  const [explained, setExplained] = useState(false)
   const [noteError, setNoteError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const closing = useRef(false)
@@ -215,11 +213,16 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
     setKept('')
     setNote('')
     setNoteError(null)
+    setExplained(false)
     if (sessionId) {
       setClosed(null)
       void reload()
     }
   }, [sessionId, reload])
+
+  const mayClose = !!register?.session && (register.session.responsibleId === meId || canManage)
+  /** Sacar plata del cajón es del responsable del turno o del dueño. */
+  const moveKind = mayClose ? kind : 'ingreso'
 
   const addMovement = async () => {
     const a = money(amount)
@@ -227,12 +230,12 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
     if (!reason.trim()) return toast({ tone: 'error', text: 'Escribe el motivo.' })
     setBusy(true)
     try {
-      await registersApi.addMovement(sessionId, kind, a, reason)
+      await registersApi.addMovement(sessionId, moveKind, a, reason)
       setAmount('')
       setReason('')
       toast({
         tone: 'ok',
-        text: `${kind === 'ingreso' ? 'Ingreso' : 'Egreso'} de ${formatPrice(a)} registrado`,
+        text: `${moveKind === 'ingreso' ? 'Ingreso' : 'Egreso'} de ${formatPrice(a)} registrado`,
       })
       await Promise.all([reload(), onChanged()])
     } catch (e) {
@@ -245,7 +248,6 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
   const co = money(counted)
   const ke = kept.trim() === '' ? 0 : money(kept)
   const validClose = !Number.isNaN(co) && co >= 0 && !Number.isNaN(ke) && ke >= 0 && ke <= co
-  const mayClose = !!register?.session && (register.session.responsibleId === meId || canManage)
   const reassign = mayClose && register?.session?.responsibleId !== meId
 
   const close = async () => {
@@ -287,6 +289,21 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
     }
   }
 
+  const explain = async () => {
+    if (!closed) return
+    setBusy(true)
+    try {
+      await registersApi.explain(closed.id, note)
+      setExplained(true)
+      toast({ tone: 'ok', text: 'Explicación guardada' })
+    } catch (e) {
+      toast({ tone: 'error', text: errText(e, 'No se pudo guardar la explicación.') })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const blind = detail?.expectedCash == null
   const title = register ? register.name : 'Caja'
   return (
     <Drawer open={!!register && (!!register.session || !!closed)} onClose={onClose} title={title}>
@@ -298,6 +315,16 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
             <Row label="Efectivo esperado" value={formatPrice(closed.expectedCash ?? 0)} />
             <Row label="Efectivo contado" value={formatPrice(closed.countedCash ?? 0)} />
             <p className={clsx('num text-lg font-black', diffTone(closed.difference ?? 0))}>{diffText(closed.difference ?? 0)}</p>
+            {!explained && !closed.note && cashNoteProblem(closed.difference ?? 0, '') && (
+              <form onSubmit={(e) => (e.preventDefault(), void explain())} className="flex flex-col gap-2">
+                <Field label="¿Qué pasó con la diferencia?" htmlFor="rs-explain">
+                  <Input id="rs-explain" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej.: vuelto mal dado" />
+                </Field>
+                <Button type="submit" variant="primary" disabled={busy || note.trim().length < 3}>
+                  Guardar explicación
+                </Button>
+              </form>
+            )}
             <Row label="Queda de fondo" value={formatPrice(closed.keptCash ?? 0)} />
             <p className="font-semibold text-ink-soft">La caja quedó libre: se puede volver a abrir con otro responsable.</p>
           </section>
@@ -310,7 +337,7 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
             </p>
             <section className="flex flex-col gap-1.5 rounded-2xl bg-sunken p-4 text-sm">
               <Row label="Fondo inicial" value={formatPrice(detail.openingCash)} />
-              {detail.byMethod.map((m) => (
+              {!blind && detail.byMethod.map((m) => (
                 <Row key={m.method} label={`${paymentLabel(m.method)} (${m.sales} venta${m.sales === 1 ? '' : 's'})`} value={formatPrice(m.amount)} />
               ))}
               <Row label="Ingresos" value={formatPrice(detail.cashIn)} />
@@ -325,15 +352,16 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
               <h3 id="rs-mov" className="font-black">
                 Ingreso o egreso de efectivo
               </h3>
+              {!mayClose && <p className="text-sm font-semibold text-ink-soft">Los egresos los registra {detail.responsibleName} (responsable) o el dueño.</p>}
               <div className="flex gap-2" role="radiogroup" aria-label="Tipo de movimiento">
-                {(['egreso', 'ingreso'] as const).map((k) => (
+                {(mayClose ? (['egreso', 'ingreso'] as const) : (['ingreso'] as const)).map((k) => (
                   <button
                     key={k}
                     type="button"
                     role="radio"
-                    aria-checked={kind === k}
+                    aria-checked={moveKind === k}
                     onClick={() => setKind(k)}
-                    className={clsx('flex-1 rounded-xl px-3 py-2 text-sm font-black', kind === k ? 'bg-ink text-surface' : 'bg-sunken text-ink-soft')}
+                    className={clsx('flex-1 rounded-xl px-3 py-2 text-sm font-black', moveKind === k ? 'bg-ink text-surface' : 'bg-sunken text-ink-soft')}
                   >
                     {k === 'egreso' ? 'Egreso (sale plata)' : 'Ingreso (entra plata)'}
                   </button>
@@ -348,7 +376,7 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
                 </Field>
               </div>
               <Button type="submit" variant="secondary" disabled={busy}>
-                Registrar {kind}
+                Registrar {moveKind}
               </Button>
               {detail.movements.length > 0 && (
                 <ul className="divide-y divide-line text-sm">
@@ -383,11 +411,11 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
                       <span className="min-w-0">
                         <span className="font-extrabold">{s.voidedHere ? `Anulación de ${s.label}` : s.label}</span>
                         <span className="block text-xs font-semibold text-ink-soft">
-                          {formatTime(s.voidedHere && s.voidedAt ? s.voidedAt : s.at)} · {paymentSummary(s)} · {s.userName}
+                          {formatTime(s.voidedHere && s.voidedAt ? s.voidedAt : s.at)}{s.total !== null && ` · ${paymentSummary({ ...s, total: s.total })}`} · {s.userName}
                           {s.voidedHere ? ' · cobrada en otro turno: la devolución sale de esta caja' : s.status !== 'completada' && ` · ${s.status}`}
                         </span>
                       </span>
-                      <span className={clsx('num font-black', (s.total < 0 || s.voidedHere) && 'text-peligro')}>{formatPrice(s.voidedHere ? -s.total : s.total)}</span>
+                      {s.total !== null && <span className={clsx('num font-black', (s.total < 0 || s.voidedHere) && 'text-peligro')}>{formatPrice(s.voidedHere ? -s.total : s.total)}</span>}
                     </li>
                   ))}
                 </ul>
@@ -406,7 +434,7 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
                 <Field label="Queda en la caja de fondo" htmlFor="rs-kept" error={!Number.isNaN(ke) && !Number.isNaN(co) && ke > co ? 'No puede ser más que lo contado' : undefined}>
                   <Input id="rs-kept" inputMode="decimal" className="num" value={kept} onChange={(e) => setKept(e.target.value)} placeholder="$ 0" />
                 </Field>
-                <Field label={`Nota (obligatoria si la diferencia supera ${formatPrice(CASH_NOTE_THRESHOLD)})`} htmlFor="rs-note" error={noteError ?? undefined}>
+                <Field label={blind ? 'Nota (opcional)' : `Nota (obligatoria si la diferencia supera ${formatPrice(CASH_NOTE_THRESHOLD)})`} htmlFor="rs-note" error={noteError ?? undefined}>
                   <Input
                     id="rs-note"
                     maxLength={200}
@@ -532,7 +560,7 @@ export function RegistersAdmin({ open, onClose, onChanged }: { open: boolean; on
     }
   }
 
-  const sellers = users.filter((u) => u.role !== 'dueno')
+  const sellers = users.filter((u) => u.role === 'vendedor')
   return (
     <Drawer open={open} onClose={onClose} title="Administrar cajas">
       <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-5 pt-16">

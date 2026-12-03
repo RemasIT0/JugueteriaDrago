@@ -32,9 +32,11 @@ export const teamRequestsApi = {
         id = product?.id
         subject = product?.name
       } else {
-        const match = /^([ABX])-([0-9]{1,8})$/.exec(target.trim().toUpperCase())
+        // Desde la devolución se pide por la venta elegida; escribiendo el comprobante, solo fuera de plazo.
+        const picked = db.sales.find((s) => s.id === target && s.status === 'completada' && !s.creditFor)
+        const match = /^([ABX])-([0-9]{1,8})$/.exec(picked ? picked.invoiceType + '-' + picked.number : target.trim().toUpperCase())
         if (!match) throw new ApiError(400, 'Escribe el comprobante como B-12, A-34 o X-56.')
-        const sale = db.sales.find((s) => s.invoiceType === match[1] && s.number === Number(match[2]) && s.status === 'completada'
+        const sale = picked ?? db.sales.find((s) => s.invoiceType === match[1] && s.number === Number(match[2]) && s.status === 'completada'
           && !s.creditFor && Date.parse(s.at) < Date.now() - 180 * 86_400_000)
         id = sale?.id
         subject = match[1] + '-' + match[2]
@@ -81,6 +83,6 @@ export const teamRequestsApi = {
     for (const refund of db.sales.filter((s) => s.creditFor === sale.id)) {
       for (const item of refund.items) returned[item.productId] = (returned[item.productId] ?? 0) - item.qty
     }
-    return { ...structuredClone(sale), items: sale.items.map((i) => ({ ...i, unitCost: null })), returned, outOfWindow: true, authorizationId: id }
+    return { ...structuredClone(sale), items: sale.items.map((i) => ({ ...i, unitCost: null })), returned, outOfWindow: Date.parse(sale.at) < Date.now() - 180 * 86_400_000, authorizationId: id }
   },
 }

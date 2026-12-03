@@ -127,7 +127,6 @@ export function PriceIncreaseDrawer({ open, onClose }: { open: boolean; onClose:
           <h2 className="flex items-center gap-2 text-2xl font-black tracking-tight">
             <TrendingUp className="size-6" aria-hidden /> Aumentar precios
           </h2>
-          <p className="mt-1 text-sm font-semibold text-ink-soft">Sube (o baja) por porcentaje los precios de muchos productos de una vez. Revisa la lista antes de aplicar.</p>
         </div>
 
         <div className="grid grid-cols-[1fr_auto] items-end gap-3">

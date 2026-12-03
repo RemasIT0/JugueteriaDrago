@@ -208,9 +208,11 @@ const afterEg = Number((await one(`select registers_list() r`)).r.find((x) => x.
 check('9i. Un egreso de $1.000 baja el esperado', eg.ok && afterEg === 5000 + price - 1000, eg.error ?? `esperado ${afterEg}`)
 await as(SELLER)
 const exp9 = 5000 + price - 1000
-const cl1 = await call(`select register_close($1, $2, 0, '') r`, [sid, exp9 - 2000])
-const cl2 = await call(`select register_close($1, $2, 0, 'Faltante: vuelto mal dado') r`, [sid, exp9 - 2000])
-check('9j. Cierre a ciegas: sin nota se rechaza; con nota cierra y recién ahí muestra la diferencia', !cl1.ok && cl2.ok && Number(cl2.rows[0].r.difference) === -2000 && Number(cl2.rows[0].r.expectedCash) === exp9, cl1.error ? `${cl1.error.slice(0, 40)}… · diferencia ${cl2.rows?.[0]?.r?.difference}` : 'cerró sin nota')
+const cl2 = await call(`select register_close($1, $2, 0, '') r`, [sid, exp9 - 2000])
+const cl1 = await call(`select register_close($1, $2, 0, '') r`, [sid, exp9])
+const ex9 = await call(`select register_explain($1, 'Faltante: vuelto mal dado') r`, [sid])
+const ex9b = await call(`select register_explain($1, 'Otra explicación') r`, [sid])
+check('9j. Cierre a ciegas: queda el primer conteo, no se puede recontar, y la diferencia se explica después una vez', !cl1.ok && ex9.ok && !ex9b.ok && ex9.rows[0].r.note !== '' && cl2.ok && Number(cl2.rows[0].r.difference) === -2000 && Number(cl2.rows[0].r.expectedCash) === exp9, cl1.error ? `${cl1.error.slice(0, 40)}… · diferencia ${cl2.rows?.[0]?.r?.difference}` : 'cerró sin nota')
 const after = await sell({ registerId: c1 }, 'caja-3')
 check('9k. Con la caja cerrada no se cobra en ella', !after.ok && /cerrada/.test(after.error), after.error ?? 'cobró')
 await as(OWNER)
@@ -231,9 +233,14 @@ await db.exec(`insert into suppliers (id, name) values ('sup_sur', 'Distribuidor
   update products set stock = 6 where id = 'p3';`)
 await as(REPO)
 const rc1 = await call(`select supplier_claim_create($1::jsonb) r`, [JSON.stringify({ supplierId: 'sup_sur', productId: 'p3', qty: 2, request: 'cambio', note: 'Caja rota', discountStock: true })])
+const req10 = await one(`select id, counted, observed_stock from stock_adjustment_requests where id like 'dmg%' and status = 'pendiente'`)
+const before10 = (await one(`select stock from products where id = 'p3'`)).stock
+await as(OWNER)
+const ok10 = await call(`select stock_request_resolve($1, 'aprobada', '') r`, [req10?.id])
 const st3 = (await one(`select stock from products where id = 'p3'`)).stock
 const adj = await one(`select count(*)::int n from movements where product_id = 'p3' and reason = 'ajuste' and note like 'Llegó dañado%'`)
-check('10a. El repositor registra 2 dañados y se descuentan del stock con ajuste', rc1.ok && st3 === 4 && adj.n === 1, rc1.error ?? `stock ${st3}, ajustes ${adj.n}`)
+check('10a. El repositor informa 2 dañados: se apartan al momento, aprobar no los descuenta otra vez, y no decide qué se pide', rc1.ok && rc1.rows[0].r.request === 'sin definir' && before10 === 4 && rc1.rows[0].r.stockDiscounted && ok10.ok && st3 === 4 && adj.n === 1, rc1.error ?? `stock ${st3}, ajustes ${adj.n}`)
+await as(REPO)
 const rc2 = await call(`select supplier_claim_create($1::jsonb) r`, [JSON.stringify({ supplierId: 'sup_sur', productId: 'p3', qty: 50, request: 'reembolso', discountStock: true })])
 check('10b. No se descuenta más de lo que hay en stock', !rc2.ok && /Solo hay 4/.test(rc2.error), rc2.error ?? 'quedó negativo')
 const rs1 = await call(`select supplier_claim_resolve($1, 'resuelto', 'Llegó el cambio') r`, [rc1.rows?.[0]?.r.id])
@@ -348,6 +355,8 @@ const cl14 = await one(`select request, qty from supplier_claims where reception
 check('14e. Llegan 19 de 20 (2 dañados): +17 al stock, falta 1, y lo no anotado falta entero', !over.ok && r14.ok && st14b === st14 + 17 && owed14.find((x) => x.productId === 'p3')?.qty === 1 && owed14.find((x) => x.productId === 'p1')?.qty === 5 && cl14.request === 'sin definir' && cl14.qty === 2, r14.error ?? `stock ${st14} → ${st14b} · ${JSON.stringify(owed14.map((x) => x.qty))}`)
 check('14f. Recibir dos veces no duplica', r14b.ok && r14b.rows[0].r.id === r14.rows[0].r.id && !r14c.ok, r14c.error ?? 'duplicó')
 await as(SELLER)
+const blank14 = (await one(`select sales_for_return('') r`)).r
+await as(OWNER)
 const last14 = (await one(`select sales_for_return('') r`)).r
 await as(REPO)
 const firstReceipt14 = r14.rows[0].r
@@ -357,7 +366,7 @@ const second14 = await call('select purchase_receive($1::jsonb) r', [JSON.string
 const closed14 = (await one('select purchases_list() r')).r.find((p) => p.id === cA.id)
 check('14f2. Dos remitos completan una sola orden y recepcionar aplica el costo', partial14.status === 'parcial' && partial14.items.find((i) => i.productId === 'p3').arrived === 19 && costAfter14 === 13000 && second14.ok && closed14.status === 'recibida' && closed14.receptions.length === 2 && firstReceipt14.purchaseId === cA.id, second14.error ?? closed14.status)
 await as(SELLER)
-check('14g. Cambio o devolución sin escribir: últimas ventas de la tienda, sin costos', last14.length > 0 && last14.every((x) => x.items.every((i) => i.unitCost == null)), `${last14.length} ventas`)
+check('14g. Cambio o devolución sin escribir: las últimas ventas las ve el dueño, no el vendedor', blank14.length === 0 && last14.length > 0 && last14.every((x) => x.id), `${last14.length} ventas`)
 
 // 15. El Admin se encarga del programa, no del local
 await as(OWNER)
@@ -451,10 +460,11 @@ await as(CASHIER)
 const seen19 = (await one('select team_requests_list() r')).r
 const allowed19 = await call('select team_authorized_sale($1) r',[authId19])
 await db.query("insert into register_users(register_id,user_id) values ($1,$2) on conflict do nothing",[c1,CASHIER])
-const use19 = await call('select exchange($1::jsonb) r',[JSON.stringify({saleId:old19.id,returns:[{productId:'p3',qty:1,condition:'apto'}],items:[],paymentMethod:'efectivo',reason:'Excepción concedida',authorizationId:authId19,registerId:c1,requestId:'authorized-exchange'})])
+const cash19 = await call('select exchange($1::jsonb) r',[JSON.stringify({saleId:old19.id,returns:[{productId:'p3',qty:1,condition:'apto'}],items:[],paymentMethod:'efectivo',reason:'Excepción concedida',authorizationId:authId19,registerId:c1,requestId:'cash-other'})])
+const use19 = await call('select exchange($1::jsonb) r',[JSON.stringify({saleId:old19.id,returns:[{productId:'p3',qty:1,condition:'apto'}],items:[],paymentMethod:'transferencia',reason:'Excepción concedida',authorizationId:authId19,registerId:c1,requestId:'authorized-exchange'})])
 const after19 = await call('select team_authorized_sale($1) r',[authId19])
 check('19a. Recuento y autorización aparecen al solicitante sin duplicar ni ampliar permisos', resolveCount19.ok && !before19.ok && !deniedResolve19.ok && approved19.ok && duplicate19.rows[0].r.id === authId19 && seen19.some((r) => r.id === countId19 && r.status === 'resuelta'), deniedResolve19.error ?? 'ok')
-check('19b. Autorización limitada a la venta y consumida en la misma operación', allowed19.ok && allowed19.rows[0].r.authorizationId === authId19 && use19.ok && !after19.ok, use19.error ?? 'ok')
+check('19b. Autorización limitada a la venta y consumida en la misma operación', !cash19.ok && /responsable/.test(cash19.error) && allowed19.ok && allowed19.rows[0].r.authorizationId === authId19 && use19.ok && !after19.ok, use19.error ?? 'ok')
 
 await as(SELLER)
 const mixed20 = (await call('select checkout($1::jsonb) r',[JSON.stringify({channel:'tienda',items:[{productId:'p3',qty:1}],customer:{name:'Retiro ficticio',doc:''},paymentMethod:'efectivo',invoiceType:'B',requestId:'mixed-pickup'})])).rows[0].r
@@ -474,6 +484,179 @@ if (zero20.ok) {
 } else check('20c. Costo cero se conserva como valor conocido', false, zero20.error)
 const grants20 = await one("select has_function_privilege('anon','public.team_requests_list()','execute') as anon_tasks, has_function_privilege('anon','public.stock_requests_list()','execute') as anon_stock, has_function_privilege('anon','public.reservation_extend(text,int,text)','execute') as anon_extend")
 check('20d. Los nuevos datos y operaciones privadas se mantienen fuera del rol anónimo', Object.values(grants20).every((value) => value === false), JSON.stringify(grants20))
+
+// 21. Compras y reemplazos (0023). SELLER es el dueño desde la sección 15.
+await as(SELLER)
+const rpc21 = async (fn, p) => { const r = await call(`select ${fn}($1::jsonb) r`, [JSON.stringify(p)]); return { ...r, r: r.rows?.[0]?.r } }
+const total21 = async () => Number((await one(`select purchases_total(now() - interval '1 day', now() + interval '1 day') t`)).t)
+const new21 = (id, items, extra = {}) => rpc21('purchase_create', { requestId: id, supplierId: buy.supplierId, items, ...extra })
+const a21 = await new21('c21-a', [{ productId: 'p3', qty: 10, cost: 100 }], { expectedOn: '2030-01-15' })
+const t21 = await total21()
+const upd21 = await rpc21('purchase_update', { purchaseId: a21.r.id, note: 'corregida', expectedOn: '', items: [{ productId: 'p3', qty: 4, cost: 100 }, { productId: 'p1', qty: 2, cost: null }] })
+const dup21 = await rpc21('purchase_update', { purchaseId: a21.r.id, items: [{ productId: 'p3', qty: 1 }, { productId: 'p3', qty: 1 }] })
+await as(REPO)
+const no21 = await rpc21('purchase_update', { purchaseId: a21.r.id, items: [{ productId: 'p3', qty: 1 }] })
+check('21a. El dueño corrige una compra que no llegó; el repositor no, y un error no la deja a medias', a21.r.expectedOn === '2030-01-15' && upd21.ok && upd21.r.items.length === 2 && upd21.r.expectedOn === null && !dup21.ok && !no21.ok && (await one('select count(*)::int n from purchase_items where purchase_id = $1', [a21.r.id])).n === 2, no21.error)
+const st21 = (await one(`select stock from products where id = 'p3'`)).stock
+const inA21 = { requestId: 'r21-a', purchaseId: a21.r.id, items: [{ productId: 'p3', arrived: 5, damaged: 3, damageNote: 'Roto' }] }
+const over21 = await rpc21('purchase_receive', inA21)
+const ext21 = await rpc21('purchase_receive', { ...inA21, acceptExtra: true })
+const again21 = await rpc21('purchase_receive', { ...inA21, acceptExtra: true })
+const st21b = (await one(`select stock from products where id = 'p3'`)).stock
+const pA21 = (await one('select qty, arrived from purchase_items where purchase_id = $1 and product_id = $2', [a21.r.id, 'p3']))
+check('21b. Unidades de más solo si se aceptan; quedan en la misma compra y no se duplican', !over21.ok && ext21.ok && again21.r?.id === ext21.r.id && st21b === st21 + 2 && pA21.qty === 5 && pA21.arrived === 5, ext21.error ?? over21.error)
+await as(SELLER)
+const late21 = await rpc21('purchase_update', { purchaseId: a21.r.id, items: [{ productId: 'p3', qty: 1 }] })
+const can21 = await call('select purchase_cancel($1, $2) r', [a21.r.id, 'No trae más'])
+const t21b = await total21()
+const b21 = await new21('c21-b', [{ productId: 'p3', qty: 7, cost: 100 }])
+await call('select purchase_cancel($1, $2) r', [b21.r.id, 'Error'])
+check('21c. Cancelar el saldo conserva lo recibido en el gasto; cancelar todo no suma', !late21.ok && can21.ok && can21.rows[0].r.status === 'recibida' && /llegaron de más/.test(can21.rows[0].r.note) && t21b === t21 - 1000 + 500 && (await total21()) === t21b, `${t21} → ${t21b}`)
+const nc21 = await new21('c21-c', [{ productId: 'p3', qty: 1, cost: null }])
+check('21c2. Una compra sin costos se puede registrar', nc21.ok, nc21.error ?? 'ok')
+const cl21 = await one(`select id from supplier_claims where reception_id = $1`, [ext21.r.id])
+await as(REPO)
+const early21 = await call('select supplier_claim_receive($1, 1) r', [cl21.id])
+const ask21x = await call(`select supplier_claim_request($1, 'cambio') r`, [cl21.id])
+await as(SELLER)
+const ask21 = await call(`select supplier_claim_request($1, 'cambio') r`, [cl21.id])
+await as(REPO)
+const s21 = (await one(`select stock from products where id = 'p3'`)).stock
+const part21 = await call('select supplier_claim_receive($1, 2) r', [cl21.id])
+const twice21 = await call('select supplier_claim_receive($1, 2) r', [cl21.id])
+const rest21 = (await db.query(`select id, qty, status, request from supplier_claims where reception_id = $1 order by status`, [ext21.r.id])).rows
+const s21b = (await one(`select stock from products where id = 'p3'`)).stock
+check('21d. El dueño pide el cambio y el repositor lo recibe: lo que falta sigue pendiente', !early21.ok && !ask21x.ok && ask21.ok && part21.ok && !twice21.ok && s21b === s21 + 2 && rest21.length === 2 && rest21.some((x) => x.status === 'pendiente' && x.qty === 1) && rest21.some((x) => x.status === 'resuelto' && x.qty === 2), part21.error ?? JSON.stringify(rest21))
+const g21 = await one(`select has_function_privilege('anon','public.purchase_update(jsonb)','execute') a, has_function_privilege('anon','public.supplier_claim_receive(text,int)','execute') b,
+  has_function_privilege('authenticated','public.supplier_claim_close(text,text,text,int)','execute') c, has_function_privilege('authenticated','public.purchase_items_set(text,jsonb)','execute') d,
+  has_function_privilege('anon','public.supplier_claim_request(text,text)','execute') e`)
+check('21e. Funciones nuevas cerradas al público y las internas a todos', Object.values(g21).every((x) => x === false), JSON.stringify(g21))
+
+// 22. Controles por rol (0024): devoluciones, egresos, conteo a ciegas, reposición y cuentas
+const audit22 = (await one(`select detail from audit where detail like '%autorizada por%' order by at desc limit 1`)).detail
+const boss22 = (await one(`select name from profiles where id = $1`, [SELLER])).name
+check('22a. La actividad nombra a quien autorizó la devolución', audit22.includes('autorizada por ' + boss22), audit22)
+await as(SELLER)
+const reg22 = (await call(`select register_save($1::jsonb) r`, [JSON.stringify({ name: 'Caja 22', active: true, userIds: [CASHIER], openingFund: 1000 })]))
+const c22 = (await one(`select id from registers where name = 'Caja 22'`)).id
+await as(CASHIER)
+const ses22 = (await call(`select register_open($1, 0) r`, [c22])).rows[0].r
+await db.query(`update products set stock = 50 where id = 'p3'`)
+const pay22 = (rid, payments) => call('select checkout($1::jsonb) r', [JSON.stringify({ channel: 'mostrador', items: [{ productId: 'p3', qty: 1 }], customer: { name: 'C', doc: '' }, invoiceType: 'B', registerId: c22, paymentMethod: payments, requestId: rid })])
+const back22 = (saleId, method, extra = {}) => call('select exchange($1::jsonb) r', [JSON.stringify({ saleId, returns: [{ productId: 'p3', qty: 1, condition: 'apto' }], items: [], paymentMethod: method, reason: 'No le gustó', registerId: c22, ...extra })])
+const a22 = (await pay22('s22-a', 'transferencia')).rows[0].r
+const swap22 = await back22(a22.id, 'efectivo', { requestId: 'r22-a' })
+const same22 = await back22(a22.id, 'transferencia', { requestId: 'r22-b' })
+check('22b. Pagado por transferencia no se devuelve en efectivo sin autorización; por el mismo medio sí', !swap22.ok && /autorización/.test(swap22.error) && same22.ok, swap22.error ?? same22.error ?? 'ok')
+const b22 = (await pay22('s22-b', 'transferencia')).rows[0].r
+const rq22 = await call("select team_request_create('devolucion', $1, 'Pide efectivo') r", [b22.id])
+await as(SELLER)
+await call("select team_request_resolve($1, 'aprobada', 'Dale') r", [rq22.rows?.[0]?.r.id])
+await as(CASHIER)
+const au22 = await call('select team_authorized_sale($1) r', [rq22.rows?.[0]?.r.id])
+const done22 = await back22(b22.id, 'efectivo', { requestId: 'r22-c', authorizationId: rq22.rows?.[0]?.r.id })
+check('22c. Con autorización sí, y una venta reciente no figura fuera de plazo', rq22.ok && au22.ok && au22.rows[0].r.outOfWindow === false && done22.ok, rq22.error ?? au22.error ?? done22.error ?? 'ok')
+await as(SELLER)
+const lim22 = await call(`select settings_update('{"approvalLimit": 5000}'::jsonb) r`)
+await as(CASHIER)
+const d22 = (await pay22('s22-d', 'efectivo')).rows[0].r
+const high22 = await back22(d22.id, 'efectivo', { requestId: 'r22-d' })
+const eg22a = await call(`select cash_movement_add($1, 'egreso', 4000, 'Flete') r`, [ses22.id])
+const eg22b = await call(`select cash_movement_add($1, 'egreso', 2000, 'Flete') r`, [ses22.id])
+check('22d. Devoluciones y egresos que superan el monto quedan para el dueño (los egresos se suman en el turno)', lim22.ok && Number(d22.total) > 5000 && !high22.ok && /más de/.test(high22.error) && eg22a.ok && !eg22b.ok && /dueño/.test(eg22b.error), high22.error ?? eg22a.error ?? eg22b.error ?? 'ok')
+const det22 = (await one('select session_detail($1) r', [ses22.id])).r
+check('22e. A ciegas no se ven importes por medio ni por venta', det22.expectedCash === null && det22.byMethod.every((m) => m.amount === null) && det22.sales.length > 0 && det22.sales.every((x) => x.total === null && x.payments === null), JSON.stringify(det22.byMethod))
+await as(REPO)
+const un22_0 = await call(`select product_undo_restock('p3', 30) r`)
+const un22_1 = await call(`select product_restock('p3', 2) r`)
+const un22_2 = await call(`select product_undo_restock('p3', 2) r`)
+const un22_3 = await call(`select product_undo_restock('p3', 2) r`)
+check('22f. Solo se deshace una reposición propia y una sola vez', !un22_0.ok && un22_1.ok && un22_2.ok && !un22_3.ok, un22_0.error ?? un22_3.error ?? 'deshizo')
+const p22 = (await one(`select stock, stock_version v from products where id = 'p3'`))
+await call('select stock_request_create($1::jsonb) r', [JSON.stringify({ id: 'cnt-22', productId: 'p3', counted: p22.stock - 3, observedStock: p22.stock, stockVersion: Number(p22.v), reason: 'Recuento' })])
+await as(CASHIER)
+await pay22('s22-e', 'efectivo')
+await as(SELLER)
+const ap22 = await call("select stock_request_resolve('cnt-22', 'aprobada', '') r")
+check('22g. Una venta durante la espera no anula el recuento: se aplica la diferencia', ap22.ok && (await one(`select stock from products where id = 'p3'`)).stock === p22.stock - 4, ap22.error ?? 'ok')
+await as(OWNER)
+const full22 = (await one('select admin_is_full() f')).f
+const adm = [await call(`select admin_set_role($1, 'dueno') r`, [REPO]), await call(`select admin_set_role($1, 'vendedor') r`, [SELLER]), await call(`select admin_set_active($1, false) r`, [SELLER]), await call(`select admin_approve_user($1, 'dueno') r`, [REPO])]
+const cfg22 = [await call(`select settings_update('{"approvalLimit": 9}'::jsonb) r`), await call(`select settings_update('{"reservationDays": 4}'::jsonb) r`)]
+check('22h. El Admin no crea ni cambia dueños ni toca la plata; sí los datos de la tienda', full22 === false && adm.every((x) => !x.ok && /dueño/.test(x.error)) && !cfg22[0].ok && cfg22[1].ok, [...adm, ...cfg22].map((x) => x.error ?? 'ok').join(' | '))
+
+// 23. Controles, segunda parte (0025)
+const dmg23 = async (qty) => {
+  await as(REPO)
+  const c = await call(`select supplier_claim_create($1::jsonb) r`, [JSON.stringify({ supplierId: 'sup_sur', productId: 'p3', qty, note: 'Caja rota', discountStock: true })])
+  return { claim: c.rows[0].r.id, req: (await one(`select id from stock_adjustment_requests where claim_id = $1`, [c.rows[0].r.id])).id }
+}
+const stock23 = async () => (await one(`select stock from products where id = 'p3'`)).stock
+const s23 = await stock23()
+const d23a = await dmg23(2)
+const mid23 = await stock23()
+await as(SELLER)
+const rev23 = await call(`select stock_request_resolve($1, 'revisión', 'Mirar de nuevo') r`, [d23a.req])
+const no23 = await call(`select stock_request_resolve($1, 'rechazada', 'Están sanos') r`, [d23a.req])
+const no23b = await call(`select stock_request_resolve($1, 'rechazada', 'Están sanos') r`, [d23a.req])
+const cl23 = await one(`select status, stock_discounted d from supplier_claims where id = $1`, [d23a.claim])
+check('23a. Rechazar los dañados devuelve las unidades una vez y cierra el reclamo', mid23 === s23 - 2 && !rev23.ok && no23.ok && no23b.ok && (await stock23()) === s23 && cl23.status === 'rechazado' && !cl23.d, `${s23} → ${mid23} → ${await stock23()}`)
+const d23b = await dmg23(3)
+await as(SELLER)
+const cls23 = await call(`select supplier_claim_resolve($1, 'resuelto', 'Cambiados', 3) r`, [d23b.claim])
+const rq23 = await one(`select status from stock_adjustment_requests where id = $1`, [d23b.req])
+const late23 = await call(`select stock_request_resolve($1, 'rechazada', 'Tarde') r`, [d23b.req])
+check('23b. Recibir el cambio confirma los dañados: el stock queda igual, sin inflarse', cls23.ok && rq23.status === 'aprobada' && !late23.ok && (await stock23()) === s23, cls23.error ?? `${rq23.status} ${await stock23()}`)
+await as(SELLER)
+await call(`select settings_update('{"approvalLimit": 30000}'::jsonb) r`)
+await call(`select register_close($1, 0, 0, 'Cierre de prueba') r`, [ses22.id])
+await as(CASHIER)
+const ses23 = (await call(`select register_open($1, 0) r`, [c22])).rows[0].r
+const v23 = []
+for (const k of ['a', 'b', 'c']) v23.push((await pay22('s23-' + k, 'transferencia')).rows[0].r)
+const price23 = Number(v23[0].total)
+await as(SELLER)
+await call(`select settings_update($1::jsonb) r`, [JSON.stringify({ approvalLimit: price23 * 1.5 })])
+await as(CASHIER)
+const r23a = await back22(v23[0].id, 'transferencia', { requestId: 'r23-a' })
+const r23b = await back22(v23[1].id, 'transferencia', { requestId: 'r23-b' })
+check('23c. Varias devoluciones chicas no esquivan el límite: se suman en el turno', r23a.ok && !r23b.ok && /del turno/.test(r23b.error), r23a.error ?? r23b.error ?? 'pasó')
+const rq23c = await call("select team_request_create('devolucion', $1, 'Otra más') r", [v23[1].id])
+await as(SELLER)
+await call("select team_request_resolve($1, 'aprobada', 'Dale') r", [rq23c.rows[0].r.id])
+await as(CASHIER)
+const r23d = await back22(v23[1].id, 'transferencia', { requestId: 'r23-d', authorizationId: rq23c.rows[0].r.id })
+const swap23 = await back22(v23[2].id, 'transferencia', { requestId: 'r23-e', items: [{ productId: 'p3', qty: 1 }] })
+const out23 = await one(`select sum(credit_cash_out(c))::numeric n from sales c where session_id = $1 and credit_for is not null and not refund_authorized`, [ses23.id])
+check('23d. Lo autorizado y lo cambiado por otro juguete no gastan el límite', r23d.ok && swap23.ok && Number(out23.n) === price23, r23d.error ?? swap23.error ?? String(out23.n))
+await as(SELLER)
+const cp23 = await call(`select discount_create($1::jsonb) r`, [JSON.stringify({ name: 'Uno solo', kind: 'cupon', code: 'UNOSOLO', percent: 10, maxUses: 1 })])
+const bad23 = await call(`select discount_create($1::jsonb) r`, [JSON.stringify({ name: 'Malo', kind: 'cupon', code: 'MALO1', percent: 10, maxUses: 0 })])
+await as(CASHIER)
+const buy23 = (rid) => call('select checkout($1::jsonb) r', [JSON.stringify({ channel: 'mostrador', items: [{ productId: 'p3', qty: 1 }], customer: { name: 'C', doc: '' }, invoiceType: 'B', registerId: c22, paymentMethod: 'efectivo', couponCode: 'unosolo', requestId: rid })])
+const u23 = [await buy23('s23-u1'), await buy23('s23-u1'), await buy23('s23-u2')]
+const chk23 = (await one(`select check_coupon('UNOSOLO') r`)).r
+const au23 = await one(`select user_name, count(*) over () n from audit where action = 'Cupón aplicado' and detail like 'UNOSOLO%'`)
+check('23e. El cupón respeta su tope de usos (repetir la misma venta no gasta otro) y queda quién lo aplicó', cp23.ok && cp23.rows[0].r.maxUses === 1 && !bad23.ok && u23[0].ok && u23[1].ok && !u23[2].ok && chk23 === null && au23.user_name === 'Cajero QA' && Number(au23.n) === 1, u23[2].error ?? JSON.stringify(au23))
+const cs23 = (await one('select cash_status() r')).r
+const anon23 = await call(`select has_function_privilege('authenticated','public.cash_status_full()','execute') a, has_function_privilege('anon','public.cash_explain(text,text)','execute') b, has_function_privilege('authenticated','public.coupon_uses(public.discounts)','execute') c`)
+const list23 = [(await one(`select sales_for_return('') r`)).r, (await one(`select sales_for_return('consumidor') r`)).r, (await one(`select sales_for_return($1) r`, [String(v23[2].number)])).r]
+check('23f. A ciegas también sin cajas, y las ventas se buscan con el número del ticket', cs23.cashNet === null && cs23.byMethod.length === 0 && !list23[0].length && list23[2].some((x) => x.id === v23[2].id) && list23[2].every((x) => x.items.every((i) => i.unitCost == null)) && Object.values(anon23.rows[0]).every((x) => x === false), JSON.stringify(anon23.rows))
+await as(REPO)
+const p23 = await one(`select stock, stock_version v from products where id = 'p3'`)
+const count23 = (id, c) => call('select stock_request_create($1::jsonb) r', [JSON.stringify({ id, productId: 'p3', counted: c, observedStock: p23.stock, stockVersion: Number(p23.v), reason: 'Recuento' })])
+await count23('cnt-23a', p23.stock - 1)
+await as(SELLER)
+await call("select stock_request_resolve('cnt-23a', 'revisión', 'Contá de nuevo') r")
+await as(REPO)
+await count23('cnt-23b', p23.stock)
+check('23g. Volver a contar cierra el pedido de revisión', (await one(`select status from stock_adjustment_requests where id = 'cnt-23a'`)).status === 'rechazada')
+await as(OWNER)
+const pw23 = await call(`select admin_set_password($1, 'nueva2026x')`, [SELLER])
+await db.query(`update audit set at = at - interval '10 days' where user_id = $1`, [SELLER])
+await db.query(`update profiles set last_login_at = null where id = $1`, [SELLER])
+const pw23b = await call(`select admin_set_password($1, 'nueva2026x')`, [SELLER])
+check('23h. El Admin no cambia la contraseña de un dueño activo; sí la recupera tras 3 días sin uso', !pw23.ok && /3 días/.test(pw23.error) && !/3 días/.test(pw23b.error ?? ''), pw23.error ?? pw23b.error ?? 'ok')
 
 console.log(`\n${results.filter(Boolean).length}/${results.length} pruebas pasan`)
 process.exit(results.every(Boolean) ? 0 : 1)

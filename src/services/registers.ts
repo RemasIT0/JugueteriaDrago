@@ -104,7 +104,7 @@ export const registersApi = {
           userIds: [...r.userIds],
           canOperate: canOperate(db, r.id),
           hasHistory: db.registerSessions.some((s) => s.registerId === r.id) || db.sales.some((s) => s.registerId === r.id),
-          session: open ? sessionJson(db, open, seesExpected()) : null,
+          session: open ? { ...sessionJson(db, open, seesExpected()), ...(seesExpected() ? {} : { byMethod: [] }) } : null,
           lastClosed: last ? { responsibleName: last.responsibleName, closedByName: last.closedByName, closedAt: last.closedAt!, keptCash: last.keptCash } : null,
         }
       })
@@ -182,6 +182,12 @@ export const registersApi = {
     if (!s) throw new ApiError(404, 'La sesión de caja ya no existe')
     if (s.closedAt) throw new ApiError(409, 'Esa caja ya se cerró')
     if (!canOperate(db, s.registerId)) throw new ApiError(403, 'No estás habilitado para operar esta caja.')
+    if (kind === 'egreso' && !isManager()) {
+      if (s.responsibleId !== me()?.id) throw new ApiError(403, `Los egresos los registra ${s.responsibleName}, responsable del turno, o el dueño.`)
+      const limit = db.settings[0].approvalLimit ?? 50000
+      const before = db.cashMovements.filter((m) => m.sessionId === s.id && m.kind === 'egreso' && m.userId === me()?.id).reduce((a, m) => a + m.amount, 0)
+      if (round2(before + amount) > limit) throw new ApiError(403, `Los egresos de más de ${formatPrice(limit)} en el turno los registra el dueño.`)
+    }
     db.cashMovements.push({ id: uid('mov'), sessionId, kind, amount: round2(amount), reason: reason.trim(), userId: me()?.id ?? null, userName: me()?.name ?? 'Usuario', at: new Date().toISOString() })
     await save('cashMovements')
     await audit(kind === 'ingreso' ? 'Ingreso de caja' : 'Egreso de caja', `${db.registers.find((r) => r.id === s.registerId)?.name} · ${formatPrice(amount)} · ${reason.trim()}`)
@@ -201,7 +207,8 @@ export const registersApi = {
     if (s.responsibleId !== me()?.id && !isManager()) throw new ApiError(403, `Solo ${s.responsibleName} (responsable) o el dueño pueden cerrar esta caja.`)
     const sum = sessionJson(db, s, true)
     const expected = sum.expectedCash!
-    const problem = cashNoteProblem(round2(counted - expected), note)
+    // A ciegas se cierra con lo contado; la explicación va después (explain), así no se prueba hasta que coincida.
+    const problem = seesExpected() && cashNoteProblem(round2(counted - expected), note)
     if (problem) throw new ApiError(400, problem)
     Object.assign(s, {
       closedAt: new Date().toISOString(), closedById: me()?.id ?? null, closedByName: me()?.name ?? 'Usuario',
@@ -214,6 +221,22 @@ export const registersApi = {
     return sessionJson(db, s, true)
   },
 
+  /** Explica la diferencia de un cierre a ciegas propio, una sola vez (0024). */
+  async explain(sessionId: string, note: string): Promise<RegisterSession> {
+    if (cloud) return rpc('register_explain', { p_session: sessionId, p_note: note })
+    requirePermission('caja.cerrar')
+    if (note.trim().length < 3) throw new ApiError(400, 'Escribe qué pasó')
+    const db = await loadDb()
+    const s = db.registerSessions.find((x) => x.id === sessionId)
+    if (!s?.closedAt) throw new ApiError(404, 'Ese cierre no existe')
+    if (s.closedById !== me()?.id) throw new ApiError(403, 'Lo explica quien cerró la caja.')
+    if (s.note) throw new ApiError(409, 'Ese cierre ya tiene una nota')
+    s.note = note.trim().slice(0, 200)
+    await save('registerSessions')
+    await audit('Diferencia de caja explicada', `${db.registers.find((r) => r.id === s.registerId)?.name} · ${s.note}`)
+    return sessionJson(db, s, true)
+  },
+
   async detail(sessionId: string): Promise<SessionDetail> {
     if (cloud) return rpc('session_detail', { p_session: sessionId })
     requirePermission('caja.cerrar')
@@ -222,16 +245,19 @@ export const registersApi = {
     if (!s) throw new ApiError(404, 'La sesión de caja ya no existe')
     if (!canOperate(db, s.registerId)) throw new ApiError(403, 'No estás habilitado para ver esta caja.')
     const users = new Map(db.users.map((u) => [u.id, u.name]))
+    // A ciegas: con los importes de cada venta se podría sumar lo esperado.
+    const blind = !s.closedAt && !seesExpected()
     const { invoiceLabel } = await import('./commerce')
     return {
       ...sessionJson(db, s, seesExpected() || !!s.closedAt),
+      ...(blind ? { byMethod: [] } : {}),
       registerName: db.registers.find((r) => r.id === s.registerId)?.name ?? 'Caja',
       movements: db.cashMovements.filter((m) => m.sessionId === s.id).map(({ kind, amount, reason, userName, at }) => ({ kind, amount, reason, userName, at })),
       sales: db.sales
         .filter((x) => !x.test && (x.sessionId === s.id || (x.voidSessionId === s.id && x.status === 'anulada')))
         .map((x) => ({ x, here: x.voidSessionId === s.id && x.sessionId !== s.id }))
         .sort((a, b) => (a.here ? a.x.voidedAt! : a.x.at).localeCompare(b.here ? b.x.voidedAt! : b.x.at))
-        .map(({ x, here }) => ({ id: x.id, label: invoiceLabel(x), at: x.at, total: x.total, paymentMethod: x.paymentMethod, payments: x.payments, status: x.status, userName: users.get(x.userId ?? '') ?? 'Usuario', voidedHere: here, voidedAt: x.voidedAt ?? null })),
+        .map(({ x, here }) => ({ id: x.id, label: invoiceLabel(x), at: x.at, total: blind ? null : x.total, paymentMethod: x.paymentMethod, payments: blind ? null : x.payments, status: x.status, userName: users.get(x.userId ?? '') ?? 'Usuario', voidedHere: here, voidedAt: x.voidedAt ?? null })),
     }
   },
 

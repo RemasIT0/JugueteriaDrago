@@ -65,8 +65,8 @@ export function StockRequests({ product }: { product: Product }) {
     setBusy(true)
     try {
       const note = action === 'aprobada'
-        ? (await ask({ title: '¿Aplicar el ajuste?', message: row.observedStock + ' → ' + row.counted + ' unidades', confirmLabel: 'Aplicar' }) ? '' : null)
-        : await askText({ title: action === 'revisión' ? 'Pedir un nuevo recuento' : 'Rechazar ajuste', label: 'Motivo', maxLength: 300 })
+        ? (await ask({ title: row.claimId ? '¿Confirmar los dañados?' : '¿Aplicar el ajuste?', message: row.claimId ? `Las ${row.observedStock - row.counted} unidades ya están apartadas del stock.` : `Diferencia de ${row.counted - row.observedStock} unidades (${row.observedStock} → ${row.counted})`, confirmLabel: row.claimId ? 'Confirmar' : 'Aplicar' }) ? '' : null)
+        : await askText({ title: action === 'revisión' ? 'Pedir un nuevo recuento' : row.claimId ? 'No están dañados: vuelven al stock' : 'Rechazar ajuste', label: 'Motivo', maxLength: 300 })
       if (note === null) return
       await stockRequestsApi.resolve(row.id, action, note)
       setError('')
@@ -105,7 +105,7 @@ export function StockRequests({ product }: { product: Product }) {
           {row.resolvedAt && <p>{row.resolvedBy} · {formatDate(row.resolvedAt)} {formatTime(row.resolvedAt)}{row.resolution && ' · ' + row.resolution}</p>}
           {canResolve && row.status === 'pendiente' && <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={busy} onClick={() => void resolve(row, 'aprobada')}>Aprobar</Button>
-            <Button size="sm" disabled={busy} variant="secondary" onClick={() => void resolve(row, 'revisión')}>Pedir revisión</Button>
+            {!row.claimId && <Button size="sm" disabled={busy} variant="secondary" onClick={() => void resolve(row, 'revisión')}>Pedir revisión</Button>}
             <Button size="sm" disabled={busy} variant="ghost" onClick={() => void resolve(row, 'rechazada')}>Rechazar</Button>
           </div>}
         </article>

@@ -757,7 +757,6 @@ function CartPanel({ open, onClose, catalog, onDone, cards }: { open: boolean; o
   const [pay, setPay] = useState<PaymentMethod>('efectivo')
   const [card, setCard] = useState<string | null>(null)
   const [installments, setInstallments] = useState(1)
-  const [test, setTest] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [fieldErr, setFieldErr] = useState<{ name?: string; doc?: string }>({})
@@ -814,9 +813,9 @@ function CartPanel({ open, onClose, catalog, onDone, cards }: { open: boolean; o
         card,
         installments,
         invoiceType: invoice,
-        test,
+        test: false,
       })
-      // El siguiente cliente arranca con el formulario limpio (y sin "prueba" marcada).
+      // El siguiente cliente arranca con el formulario limpio.
       clear()
       setCoupon('')
       setCouponOk(null)
@@ -827,7 +826,6 @@ function CartPanel({ open, onClose, catalog, onDone, cards }: { open: boolean; o
       setPay('efectivo')
       setCard(null)
       setInstallments(1)
-      setTest(false)
       onDone(sale)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo confirmar la compra.')
@@ -974,13 +972,6 @@ function CartPanel({ open, onClose, catalog, onDone, cards }: { open: boolean; o
                     </div>
                   </div>
                   <CardPicker skin="store" cards={cards} method={pay} card={card} installments={installments} base={base} onChange={(v) => (setCard(v.card), setInstallments(v.installments))} />
-                  <label className="flex cursor-pointer items-start gap-3 rounded-2xl border-2 border-dashed border-[rgb(var(--sw-ember)/0.5)] p-3.5">
-                    <input type="checkbox" checked={test} onChange={(e) => setTest(e.target.checked)} className="mt-0.5 size-5 accent-[#FF8A2B]" />
-                    <span className="text-sm">
-                      <span className="block font-extrabold">Compra de prueba</span>
-                      <span className="font-semibold text-[rgb(var(--sw-sage))]">Para probar el sistema: llega a Pedidos marcada como prueba y separa stock como una reserva real.</span>
-                    </span>
-                  </label>
                 </form>
               )}
             </div>
@@ -1020,7 +1011,7 @@ function CartPanel({ open, onClose, catalog, onDone, cards }: { open: boolean; o
                       className="flex h-14 flex-1 items-center justify-center gap-2 rounded-2xl bg-[rgb(var(--sw-fire))] px-3 font-display text-lg leading-tight text-[rgb(var(--sw-fire-ink))] shadow-[0_10px_24px_-12px_rgb(255_138_43/0.7)] hover:brightness-105 disabled:opacity-60"
                     >
                       {busy ? <LuLoaderCircle className="size-5 animate-spin" /> : <LuStore className="size-5 shrink-0" />}
-                      {test ? 'Reservar (prueba)' : 'Reservar y pagar al retirar'}
+                      Reservar y pagar al retirar
                     </motion.button>
                   </div>
                 )}
@@ -1103,7 +1094,7 @@ function SuccessModal({ sale, onClose, address }: { sale: Sale; onClose: () => v
           </motion.span>
         </div>
         <div className="flex flex-col gap-3 px-6 pb-6">
-          <h2 className="font-medieval text-[1.9rem] leading-tight">{sale.test ? '¡Reserva de prueba hecha!' : '¡Reserva confirmada!'}</h2>
+          <h2 className="font-medieval text-[1.9rem] leading-tight">¡Reserva confirmada!</h2>
           <div className="rounded-2xl bg-[rgb(var(--sw-ground))] px-4 py-4">
             <p className="text-sm font-extrabold text-[rgb(var(--sw-sage))]">Tu código de retiro</p>
             <p className="num font-display text-[2.6rem] leading-none tracking-wide text-[rgb(var(--sw-ember))]">
@@ -1111,9 +1102,7 @@ function SuccessModal({ sale, onClose, address }: { sale: Sale; onClose: () => v
             </p>
           </div>
           <p className="font-semibold leading-relaxed text-[rgb(var(--sw-sage))]">
-            {sale.test
-              ? 'Llegó a Pedidos del panel marcada como prueba.'
-              : `Muéstralo en el local${address ? ` (${address})` : ''} para retirar y pagar ${formatPrice(sale.total)}.${until ? ` Lo guardamos hasta el ${until}.` : ''}`}
+            {`Muéstralo en el local${address ? ` (${address})` : ''} para retirar y pagar ${formatPrice(sale.total)}.${until ? ` Lo guardamos hasta el ${until}.` : ''}`}
           </p>
           <p role="status" className="text-sm font-bold text-[rgb(var(--sw-sage))]">
             {pdf === 'working' && 'Preparando tu comprobante en PDF…'}

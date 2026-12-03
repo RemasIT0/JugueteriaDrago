@@ -51,12 +51,10 @@ export function invoiceHtml(original: Sale, settings: Settings) {
   th{font-size:11px;color:#5A666F;text-transform:none} .r{text-align:right;white-space:nowrap}
   .tot{margin-left:auto;width:320px;margin-top:12px} .tot div{display:flex;justify-content:space-between;padding:4px 0} .tot .big{font-size:18px;font-weight:900;border-top:2px solid #24303A;margin-top:6px;padding-top:8px}
   .warn{margin-top:24px;padding:10px 14px;border-radius:10px;background:#FFF4CF;color:#7A5700;font-weight:700;font-size:11px}
-  .test{position:fixed;top:40%;left:0;right:0;text-align:center;font-size:90px;font-weight:900;color:rgba(205,64,52,.12);transform:rotate(-18deg)}
   .void{color:#CD4034;font-weight:900}
   .promo{color:#A63B2C;font-weight:700} .tot .disc{color:#A63B2C} .tot .sep{border-top:1px solid #E9E3D6;margin-top:4px;padding-top:6px}
   @media print{body{margin:12mm}}
 </style></head><body>
-${sale.test ? '<div class="test">PRUEBA</div>' : ''}
 <div class="head">
   <div class="brand">${logoSvg('#000000', 52)}<div><h1>${esc(b.name || 'DragoToY')}</h1><small>${esc(b.address || 'Domicilio sin cargar')}</small><small>CUIT ${esc(b.cuit || 'sin cargar')} · ${esc(b.ivaCondition)}</small></div></div>
   <div class="type">${pending ? 'R' : sale.invoiceType}</div>
@@ -75,7 +73,7 @@ ${sale.test ? '<div class="test">PRUEBA</div>' : ''}
   <div class="big"><span>Total</span><span>${formatPrice(sale.total)}</span></div>
   ${sale.invoiceType !== 'A' ? `<div><small>IVA contenido (Ley 27.743): ${formatPrice(sale.iva)}</small></div>` : ''}
 </div>
-${pending ? `<p class="warn">Reserva: se paga al retirar en el local mostrando este código. No es un comprobante de venta.</p>` : `<p class="warn">Comprobante interno, no válido como factura electrónica. Para emitir facturas ante ARCA (ex AFIP) el sistema necesita un servidor con certificado digital y CAE.</p>`}
+${pending ? `<p class="warn">Reserva: se paga al retirar en el local mostrando este código. No es un comprobante de venta.</p>` : `<p class="warn">Comprobante interno, no válido como factura electrónica.</p>`}
 <script>window.onload=()=>setTimeout(()=>window.print(),200)</script>
 </body></html>`
 }

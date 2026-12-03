@@ -8,7 +8,7 @@ import { useAuth, useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
 import { useOrders } from '@/stores/orders'
 import { onExternalChange } from '@/services/localDb'
-import { purchaseLabel, purchaseOpen, purchaseRemaining, purchasesApi } from '@/services/purchases'
+import { purchaseLabel, purchaseLate, purchaseOpen, purchaseRemaining, purchasesApi } from '@/services/purchases'
 import { receptionsApi } from '@/services/receptions'
 import { stockRequestsApi } from '@/services/stockRequests'
 import { supplierClaimsApi } from '@/services/suppliers'
@@ -116,8 +116,13 @@ export default function TeamTasksPage() {
     for (const c of sources.purchases.filter(purchaseOpen)) {
       const remaining = c.items.reduce((sum, i) => sum + purchaseRemaining(i), 0)
       items.push({ id: 'purchase:' + c.id, title: purchaseLabel(c.number) + ' · ' + c.supplierName,
-        detail: remaining + ' unidades por recibir', at: c.at, owner: 'Reposición', status: c.status, action: true,
-        priority: c.status === 'parcial', to: '/carga?compra=' + encodeURIComponent(c.id) })
+        detail: remaining + ' unidades por recibir' + (c.expectedOn ? (purchaseLate(c) ? ' · debía llegar el ' : ' · llega el ') + formatDate(c.expectedOn + 'T12:00') : ''), at: c.at, owner: 'Reposición', status: c.status, action: true,
+        priority: c.status === 'parcial' || purchaseLate(c), to: '/carga?compra=' + encodeURIComponent(c.id) })
+    }
+    if (manages) for (const c of sources.purchases) for (const r of c.receptions ?? []) {
+      if (Date.parse(r.at) < Date.now() - 7 * 86_400_000) continue
+      items.push({ id: 'received:' + r.id, title: 'Llegó mercadería · ' + c.supplierName, detail: purchaseLabel(c.number) + (c.note ? ' · ' + c.note : ''),
+        at: r.at, owner: 'Reposición', status: c.status === 'parcial' ? 'Falta una parte' : 'Recibida', action: false, to: '/compras' })
     }
     for (const p of sources.missing.filter((p) => !sources.purchases.some((c) => c.id === p.purchaseId && purchaseOpen(c)))) items.push({
       id: 'missing:' + p.itemId, title: 'Faltante · ' + p.productName, detail: p.qty + ' unidades · ' + p.supplierName,
@@ -125,7 +130,8 @@ export default function TeamTasksPage() {
     })
     for (const c of sources.claims.filter((c) => c.status === 'pendiente' && (manages || !!c.receptionId))) items.push({
       id: 'claim:' + c.id, title: 'Reclamo · ' + c.productName, detail: c.qty + ' unidades · ' + c.supplierName, at: c.createdAt,
-      owner: 'Dueño', status: 'Pendiente', action: manages, to: supplierLink(c.supplierId),
+      owner: !manages && c.request === 'cambio' ? 'Reposición' : 'Dueño', status: c.request === 'sin definir' ? 'Falta decidir qué pedir' : 'Pide ' + c.request,
+      action: manages || c.request === 'cambio', to: !manages && c.request === 'cambio' ? '/carga' : supplierLink(c.supplierId),
     })
   }
   for (const r of sources.adjustments) {
@@ -165,7 +171,7 @@ export default function TeamTasksPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <header><h1 className="text-2xl font-black">Bandeja de trabajo</h1><p className="text-sm font-semibold text-ink-soft">Tareas para atender y novedades de tu turno.</p></header>
+      <header><h1 className="text-2xl font-black">Bandeja de trabajo</h1></header>
       <div className="flex gap-2">
         <Button size="sm" variant={tab === 'tareas' ? 'primary' : 'secondary'} onClick={() => setTab('tareas')}>Tareas ({items.filter((i) => i.action).length})</Button>
         <Button size="sm" variant={tab === 'avisos' ? 'primary' : 'secondary'} onClick={() => setTab('avisos')}>Avisos</Button>

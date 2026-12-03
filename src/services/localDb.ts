@@ -115,7 +115,7 @@ async function migrate(db: Tables) {
   if (!db.settings.length) {
     db.settings = [defaultSettings()]
     await save('settings')
-  } else if (db.settings[0].reservationDays === undefined || db.settings[0].cards === undefined) {
+  } else if (db.settings[0].reservationDays === undefined || db.settings[0].approvalLimit === undefined || db.settings[0].cards === undefined) {
     // Configuración anterior: se completan los campos nuevos (3 días de reserva, que era lo fijo; tarjetas iniciales).
     db.settings[0] = { ...defaultSettings(), ...db.settings[0] }
     await save('settings')

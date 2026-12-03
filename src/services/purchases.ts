@@ -18,6 +18,8 @@ export interface PurchaseInput {
   requestId: string
   supplierId: string
   note: string
+  /** AAAA-MM-DD o null. */
+  expectedOn: string | null
   items: { productId: string; qty: number; cost: number | null }[]
 }
 export interface PurchaseReceiveInput {
@@ -27,11 +29,34 @@ export interface PurchaseReceiveInput {
   note: string
   /** arrived: lo que llegó en total (incluye lo dañado). */
   items: { productId: string; arrived: number; damaged: number; damageNote: string }[]
+  /** Llegó más de lo pedido y se acepta: la compra pasa a lo que realmente vino. */
+  acceptExtra?: boolean
 }
 
 export const purchaseLabel = (n: number) => `C-${String(n).padStart(4, '0')}`
 export const purchaseOpen = (c: Purchase) => c.status === 'en camino' || c.status === 'parcial'
 export const purchaseRemaining = (i: Purchase['items'][number]) => Math.max(0, i.qty - (i.arrived ?? 0))
+
+/** Se esperaba antes de hoy y todavía falta algo. */
+export const purchaseLate = (c: Purchase) => purchaseOpen(c) && !!c.expectedOn && c.expectedOn < new Date().toLocaleDateString('sv-SE')
+/** Lo comprado: abierta, lo pedido; cerrada, lo que llegó (las de antes de 0018 no lo anotaban: vale lo pedido). */
+export const purchaseTotal = (c: Purchase) => {
+  const received = c.items.some((i) => (i.arrived ?? 0) > 0)
+  const byOrder = purchaseOpen(c) || (c.status === 'recibida' && !received)
+  return c.items.reduce((a, i) => a + (byOrder ? i.qty : (i.arrived ?? 0)) * (i.cost ?? 0), 0)
+}
+
+function purchaseItems(db: Tables, items: PurchaseInput['items']): Purchase['items'] {
+  if (!items.length) throw new ApiError(400, 'Agrega al menos un producto')
+  return items.map((i, n) => {
+    const p = db.products.find((x) => x.id === i.productId)
+    if (!p) throw new ApiError(404, 'Un producto de la compra ya no existe')
+    if (!Number.isInteger(i.qty) || i.qty < 1 || i.qty > 9999) throw new ApiError(400, 'Las cantidades van de 1 a 9.999')
+    if (i.cost !== null && (!Number.isFinite(i.cost) || i.cost < 0 || i.cost >= 10_000_000_000)) throw new ApiError(400, 'El costo debe ser un importe válido')
+    if (items.findIndex((x) => x.productId === i.productId) !== n) throw new ApiError(400, `«${p.name}» está dos veces`)
+    return { productId: p.id, productName: p.name, sku: p.sku, qty: i.qty, cost: i.cost === null ? null : round2(i.cost), arrived: 0, damaged: 0 }
+  })
+}
 
 const view = (c: Purchase, db: Tables): Purchase => {
   const costs = can(currentUser()?.role, 'costos.ver')
@@ -51,8 +76,8 @@ export const purchasesApi = {
     if (cloud) return Number(await rpc('purchases_total', { p_from: new Date(from).toISOString(), p_to: new Date(to).toISOString() }))
     requirePermission('costos.ver')
     return (await loadDb()).purchases
-      .filter((c) => c.status !== 'cancelada' && Date.parse(c.at) >= from && Date.parse(c.at) < to)
-      .reduce((a, c) => a + c.items.reduce((b, i) => b + i.qty * (i.cost ?? 0), 0), 0)
+      .filter((c) => Date.parse(c.at) >= from && Date.parse(c.at) < to)
+      .reduce((a, c) => a + purchaseTotal(c), 0)
   },
 
   async create(input: PurchaseInput): Promise<Purchase> {
@@ -63,27 +88,33 @@ export const purchasesApi = {
       if (done) return { purchase: view(done, db), created: false }
       const sp = db.suppliers.find((s) => s.id === input.supplierId)
       if (!sp) throw new ApiError(400, 'Elige a qué proveedor le compras')
-      if (!input.items.length) throw new ApiError(400, 'Agrega al menos un producto')
-      const lines = input.items.map((i, n) => {
-        const p = db.products.find((x) => x.id === i.productId)
-        if (!p) throw new ApiError(404, 'Un producto de la compra ya no existe')
-        if (!Number.isInteger(i.qty) || i.qty < 1 || i.qty > 9999) throw new ApiError(400, 'Las cantidades van de 1 a 9.999')
-        if (i.cost !== null && (!Number.isFinite(i.cost) || i.cost < 0 || i.cost >= 10_000_000_000)) throw new ApiError(400, 'El costo debe ser un importe válido')
-        if (input.items.findIndex((x) => x.productId === i.productId) !== n) throw new ApiError(400, `«${p.name}» está dos veces`)
-        return { p, qty: i.qty, cost: i.cost === null ? null : round2(i.cost) }
-    })
+      const items = purchaseItems(db, input.items)
     const at = new Date().toISOString()
     const userName = currentUser()?.name ?? 'Usuario'
     const c: Purchase = {
       id: uid('com'), number: db.purchases.reduce((a, x) => Math.max(a, x.number), 0) + 1, supplierId: sp.id, supplierName: sp.name,
-      note: input.note.trim().slice(0, 300), status: 'en camino', userName, at, closedAt: null, requestId: input.requestId,
-      items: lines.map(({ p, qty, cost }) => ({ productId: p.id, productName: p.name, sku: p.sku, qty, cost, arrived: 0, damaged: 0 })),
+      note: input.note.trim().slice(0, 300), status: 'en camino', userName, at, closedAt: null, expectedOn: input.expectedOn, requestId: input.requestId, items,
     }
     db.purchases.unshift(c)
     return { purchase: view(c, db), created: true }
     })
     const c = result.purchase
     if (result.created) await audit('Compra registrada', purchaseLabel(c.number) + ' · ' + c.supplierName)
+    return c
+  },
+
+  /** Corregir una compra de la que todavía no llegó nada. */
+  async update(id: string, input: Pick<PurchaseInput, 'note' | 'expectedOn' | 'items'>): Promise<Purchase> {
+    if (cloud) return rpc('purchase_update', { p: { purchaseId: id, ...input } })
+    requirePermission('compras.gestionar')
+    const c = await changeLocal(['purchases'], (db) => {
+      const c = db.purchases.find((x) => x.id === id)
+      if (!c) throw new ApiError(404, 'La compra ya no existe')
+      if (c.status !== 'en camino') throw new ApiError(409, 'Esa compra ya empezó a recibirse o se cerró: no se puede cambiar')
+      Object.assign(c, { items: purchaseItems(db, input.items), note: input.note.trim().slice(0, 300), expectedOn: input.expectedOn })
+      return view(c, db)
+    })
+    await audit('Compra modificada', purchaseLabel(c.number) + ' · ' + c.supplierName)
     return c
   },
 
@@ -95,7 +126,9 @@ export const purchasesApi = {
       const c = db.purchases.find((x) => x.id === id)
       if (!c) throw new ApiError(404, 'La compra ya no existe')
       if (!purchaseOpen(c)) throw new ApiError(409, 'Esa compra ya se cerró')
-      Object.assign(c, { status: 'cancelada', closedAt: new Date().toISOString(), note: [c.note, 'cancelada: ' + reason.trim()].filter(Boolean).join(' · ').slice(0, 300) })
+      // Si ya llegó algo, lo recibido se sigue contando como comprado: solo se cierra el saldo.
+      const some = c.items.some((i) => (i.arrived ?? 0) > 0)
+      Object.assign(c, { status: some ? 'recibida' : 'cancelada', closedAt: new Date().toISOString(), note: [c.note, (some ? 'saldo cancelado: ' : 'cancelada: ') + reason.trim()].filter(Boolean).join(' · ').slice(0, 300) })
       for (const r of db.receptions.filter((r) => r.purchaseId === c.id)) {
         for (const item of r.items.filter((i) => i.pending > i.pendingSettled)) {
           item.pendingSettled = item.pending
@@ -104,7 +137,7 @@ export const purchasesApi = {
       }
       return c
     })
-    await audit('Compra cancelada', purchaseLabel(c.number) + ' · ' + reason.trim())
+    await audit(c.status === 'recibida' ? 'Saldo de compra cancelado' : 'Compra cancelada', purchaseLabel(c.number) + ' · ' + reason.trim())
   },
 
   /** Lo bueno entra al stock, lo dañado se informa al dueño y lo que falta se calcula solo. */
@@ -127,6 +160,17 @@ export const purchasesApi = {
         throw new ApiError(400, 'Hay un producto repetido o ajeno a esta compra')
       if (input.reference.trim() && db.receptions.some((r) => r.purchaseId === c.id && r.reference === input.reference.trim()))
         throw new ApiError(409, 'Ya se registró este remito para la compra')
+      if (input.acceptExtra) {
+        const extra: string[] = []
+        for (const i of c.items) {
+          const came = (i.arrived ?? 0) + (delivered.get(i.productId)?.arrived ?? 0)
+          if (came <= i.qty) continue
+          if (came > 9999) throw new ApiError(400, 'Las cantidades van de 1 a 9.999')
+          extra.push(`${came - i.qty}× ${i.productName}`)
+          i.qty = came
+        }
+        if (extra.length) c.note = [c.note, 'llegaron de más: ' + extra.join(', ')].filter(Boolean).join(' · ').slice(0, 300)
+      }
       const items = c.items.flatMap((i) => {
         const line = delivered.get(i.productId)
         const arrived = line?.arrived ?? 0

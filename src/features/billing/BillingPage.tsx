@@ -20,7 +20,7 @@ import { printInvoice } from './invoiceHtml'
 import { ReportTabs } from '@/features/reports/ReportTabs'
 import { RegisterPicker, useDeviceRegister } from '@/features/cash/RegisterPicker'
 
-type Filter = 'todas' | 'A' | 'B' | 'X' | 'notas' | 'anuladas' | 'prueba'
+type Filter = 'todas' | 'A' | 'B' | 'X' | 'notas' | 'anuladas'
 
 export default function BillingPage() {
   const { sales, load, status } = useSales()
@@ -40,11 +40,11 @@ export default function BillingPage() {
     // Solo lo cobrado lleva comprobante: las reservas sin retirar y las canceladas están en Pedidos.
     return sales.filter(
       (s) =>
+        !s.test &&
         (s.status === 'completada' || s.status === 'anulada') &&
         (filter === 'todas' ||
           (filter === 'anuladas' && s.status === 'anulada') ||
           (filter === 'notas' && !!s.creditFor) ||
-          (filter === 'prueba' && s.test) ||
           (['A', 'B', 'X'].includes(filter) && s.invoiceType === filter)) &&
         (!t || invoiceLabel(s).toLowerCase().includes(t) || s.customer.name.toLowerCase().includes(t) || s.customer.doc.includes(t)),
     )
@@ -60,7 +60,6 @@ export default function BillingPage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Comprobantes</h1>
-          <p className="mt-1 text-sm font-semibold text-ink-soft">Comprobantes de cada venta: ver, imprimir o anular. La anulación devuelve el stock y queda registrada.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => setCardsOpen(true)}>
@@ -108,7 +107,6 @@ export default function BillingPage() {
               ['A', 'Factura A'],
               ['X', 'Comprob. X'],
               ['notas', 'Notas de crédito'],
-              ['prueba', 'Prueba'],
               ['anuladas', 'Anuladas'],
             ] as [Filter, string][]
           ).map(([id, label]) => (
@@ -149,7 +147,6 @@ export default function BillingPage() {
                     {s.customer.name} · {formatDate(s.at)} {formatTime(s.at)}
                   </span>
                   <span className="flex gap-1 sm:justify-end">
-                    {s.test && <span className="rounded-full bg-sol-wash px-2 py-0.5 text-2xs font-black text-sol-ink">Prueba</span>}
                     {s.status === 'anulada' && <span className="rounded-full bg-peligro-wash px-2 py-0.5 text-2xs font-black text-peligro">Anulada</span>}
                     {s.creditFor && <span className="rounded-full bg-coral-wash px-2 py-0.5 text-2xs font-black text-coral-ink">Devolución</span>}
                     {(s.installments ?? 1) > 1 && (
@@ -225,7 +222,6 @@ function SaleDrawer({ sale, onClose }: { sale: Sale | null; onClose: () => void 
               Anulada el {formatDate(sale.voidedAt!)}: {sale.voidReason}
             </p>
           )}
-          {sale.test && <p className="rounded-2xl bg-sol-wash px-4 py-3 text-sm font-bold text-sol-ink">Compra de prueba: el stock sí se descontó.</p>}
           {sale.creditFor && (
             <p className="rounded-2xl bg-coral-wash px-4 py-3 text-sm font-bold text-coral-ink">
               Devolución sobre {sale.creditForLabel ?? 'la venta original'}: se devolvieron {formatPrice(-sale.total)} con {paymentSummary(sale, settings?.cards)}.
@@ -361,7 +357,6 @@ export function BusinessDrawer({ open, onClose }: { open: boolean; onClose: () =
         }}
       >
         <h2 className="text-2xl font-black">Datos del emisor</h2>
-        <p className="text-sm font-semibold text-ink-soft">Aparecen en el encabezado de cada comprobante.</p>
         <Field label="Razón social o nombre" htmlFor="bz-name">
           <Input id="bz-name" value={b.name} onChange={(e) => setB({ ...b, name: e.target.value })} />
         </Field>

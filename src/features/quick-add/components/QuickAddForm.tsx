@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { AnimatePresence, motion, useAnimate } from 'framer-motion'
-import { LuCamera as Camera, LuCheck as Check, LuPackageCheck as PackageCheck, LuRotateCcw as RotateCcw, LuSparkles as Sparkles } from 'react-icons/lu'
+import { LuCamera as Camera, LuCheck as Check, LuImagePlus as ImagePlus, LuPackageCheck as PackageCheck, LuRotateCcw as RotateCcw, LuSparkles as Sparkles, LuX as X } from 'react-icons/lu'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { Button, Kbd } from '@/components/ui/Button'
@@ -16,6 +16,7 @@ import { parseAmount } from '../importFile'
 import { useInventory } from '@/stores/inventory'
 import { useLote } from '@/stores/lote'
 import { useCan } from '@/stores/auth'
+import { confirmOutsidePurchase } from '@/stores/incoming'
 import { nextBoardColor } from '@/services/commerce'
 import type { Category, Product } from '@/types'
 import { quickAddSchema, type QuickAddInput, type QuickAddValues } from '../schema'
@@ -71,6 +72,8 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill 
   const settings = useInventory((s) => s.settings)
   const products = useInventory((s) => s.products)
   const addOptimistic = useInventory((s) => s.addOptimistic)
+  const addPhoto = useInventory((s) => s.addPhoto)
+  const [photo, setPhoto] = useState<File | null>(null)
   const restock = useInventory((s) => s.restock)
   const undoEntry = useInventory((s) => s.undoEntry)
   const { lote, record, undoLast, lastCategoryId, setLastCategory, setSupplier } = useLote()
@@ -179,6 +182,7 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill 
     const at = new Date().toISOString()
 
     if (existing) {
+      if (!(await confirmOutsidePurchase([existing.id]))) return
       void restock(existing.id, v.stock).catch(() =>
         toast({ tone: 'error', text: `No se pudo reponer ${existing.name}. Revisa la conexión.` }),
       )
@@ -201,6 +205,12 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill 
         seasons: v.seasons,
         loteId: lote.id,
       }
+      // El producto se guarda primero: si la foto falla, no se pierde la carga.
+      const file = photo
+      const uploadPhoto = (productId: string) =>
+        file
+          ? addPhoto(productId, file).catch(() => toast({ tone: 'error', text: `${v.name} se guardó, pero sin la foto. Agrégala desde su ficha.` }))
+          : Promise.resolve()
       let id: string
       let code = v.sku
       if (v.internalCode || v.pricePending) {
@@ -210,18 +220,19 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill 
           id = saved.id
           code = saved.sku
           if (v.internalCode) setCreatedCode(saved.sku)
-          void useInventory.getState().refreshProducts()
+          void uploadPhoto(saved.id).then(() => useInventory.getState().refreshProducts())
         } catch (error) {
           toast({ tone: 'error', text: error instanceof Error ? error.message : 'No se pudo guardar el producto.' })
           return
         } finally { savingSpecial.current = false }
-      } else id = addOptimistic(input)
+      } else id = addOptimistic(input, (savedId) => void uploadPhoto(savedId))
       record({ id: uid('e'), kind: 'nuevo', productId: id, sku: code, name: v.name, categoryId: v.categoryId, qty: v.stock, stock: v.stock, minStock: v.minStock, at })
     }
 
     // Se limpia todo menos lo que suele repetirse dentro del lote.
     focusSku()
     setLastCategory(v.categoryId)
+    setPhoto(null)
     manual.current.clear()
     const cat = categories.find((c) => c.id === v.categoryId)
     // keepFieldsRef: sin él, reset() vacía el registro de campos y lo que se teclee después se pierde.
@@ -252,6 +263,7 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill 
 
   const clearCurrent = useCallback(() => {
     focusSku()
+    setPhoto(null)
     manual.current.clear()
     const { categoryId: cid, brand, seasons } = getValues()
     reset({ ...EMPTY, categoryId: cid, brand, seasons, ...templateValues(categories.find((c) => c.id === cid)) }, { keepFieldsRef: true })
@@ -580,6 +592,8 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill 
             />
           </Field>
         </div>
+
+        {!existing && <PhotoField file={photo} onChange={setPhoto} />}
       </div>
 
       <div className="flex flex-wrap items-center gap-3 border-t-2 border-line/70 px-4 py-4 sm:px-6">
@@ -607,6 +621,58 @@ export function QuickAddForm({ onSaved, onOpenCamera, undoRef, scanRef, prefill 
       </div>
 
     </form>
+  )
+}
+
+/** Foto del juguete nuevo: en el celular se puede sacar en el momento; también se puede soltar un archivo. */
+function PhotoField({ file, onChange }: { file: File | null; onChange: (f: File | null) => void }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [over, setOver] = useState(false)
+  useEffect(() => {
+    if (!file) return setUrl(null)
+    const u = URL.createObjectURL(file)
+    setUrl(u)
+    return () => URL.revokeObjectURL(u)
+  }, [file])
+  const pick = async (f?: File) => {
+    if (!f) return
+    try {
+      // Se abre antes de guardar: un formato que el navegador no lee (p. ej. HEIC) se avisa acá.
+      ;(await createImageBitmap(f)).close()
+      onChange(f)
+    } catch {
+      toast({ tone: 'error', text: 'No se pudo leer esa imagen. Usa una foto JPG, PNG o WebP.' })
+    }
+  }
+  return (
+    <div
+      className="flex items-center gap-3"
+      onDragOver={(e) => (e.preventDefault(), setOver(true))}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => (e.preventDefault(), setOver(false), void pick(e.dataTransfer.files[0]))}
+    >
+      <label
+        className={clsx(
+          'flex cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-xl border-2 border-dashed text-sm font-extrabold text-ink-soft transition-colors focus-within:shadow-focus hover:border-ink-soft/50 hover:text-ink',
+          over ? 'border-turquesa bg-turquesa-wash' : 'border-line',
+          url ? 'size-20 shrink-0' : 'h-12 w-full sm:w-auto sm:px-5',
+        )}
+      >
+        {url ? (
+          <img src={url} alt="Foto del producto" className="size-full object-cover" />
+        ) : (
+          <>
+            <ImagePlus className="size-5" strokeWidth={2.4} aria-hidden /> Agregar foto (opcional)
+          </>
+        )}
+        <input type="file" accept="image/*" aria-label={url ? 'Cambiar foto' : 'Agregar foto'} className="sr-only" onChange={(e) => (void pick(e.target.files?.[0]), (e.target.value = ''))} />
+      </label>
+      {url && (
+        <Button variant="ghost" size="sm" onClick={() => onChange(null)}>
+          <X className="size-4" aria-hidden /> Quitar foto
+        </Button>
+      )}
+    </div>
   )
 }
 

@@ -45,14 +45,6 @@ export async function invoicePdf(original: Sale, settings: Settings): Promise<Bl
   doc.setProperties({ title: t(invoiceLabel(sale)), author: t(b.name || 'DragoToY') })
   doc.setTextColor(...INK)
 
-  if (sale.test) {
-    doc.setTextColor(240, 200, 196)
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(80)
-    doc.text('PRUEBA', W / 2, 160, { align: 'center', angle: 18 })
-    doc.setTextColor(...INK)
-  }
-
   // Encabezado: logo + comercio | letra | comprobante
   const top = M
   const headH = 38
@@ -206,7 +198,7 @@ export async function invoicePdf(original: Sale, settings: Settings): Promise<Bl
   y += 6
   const note = pending
     ? 'Reserva: se paga al retirar en el local mostrando este código. No es un comprobante de venta.'
-    : 'Comprobante interno, no válido como factura electrónica. Para emitir facturas ante ARCA (ex AFIP) el sistema necesita un servidor con certificado digital y CAE.'
+    : 'Comprobante interno, no válido como factura electrónica.'
   const noteLines = doc.splitTextToSize(t(note), W - 2 * M - 8) as string[]
   doc.setFillColor(255, 244, 207)
   doc.roundedRect(M, y, W - 2 * M, noteLines.length * 4 + 6, 2.5, 2.5, 'F')

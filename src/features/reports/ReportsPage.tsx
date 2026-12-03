@@ -69,7 +69,6 @@ export default function ReportsPage() {
   const [preset, setPreset] = useState<Preset>('este-mes')
   const [customFrom, setCustomFrom] = useState(() => toInput(new Date(new Date().getFullYear(), new Date().getMonth(), 1)))
   const [customTo, setCustomTo] = useState(() => toInput(new Date()))
-  const [tests, setTests] = useState(false)
   const [table, setTable] = useState(false)
   const c = useChartColors()
 
@@ -91,7 +90,7 @@ export default function ReportsPage() {
   // La agrupación sale sola del período: la más fina que entra en el gráfico.
   const gEff: Granularity = G.map((x) => x.id).find(allowed) ?? 'anio'
 
-  const done = useMemo(() => commercialEvents(sales, tests), [sales, tests])
+  const done = useMemo(() => commercialEvents(sales), [sales])
   const series = useMemo(() => (range ? bucketsInRange(done, gEff, range[0], range[1]) : buckets(done, gEff)), [done, gEff, range])
   const rangeFrom = range ? range[0].getTime() : new Date(series[0]?.key ?? Date.now()).getTime()
   // El final no pasa de hoy: un mes en curso no carga gastos fijos de días que no pasaron.
@@ -126,7 +125,6 @@ export default function ReportsPage() {
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime()
   const month = useMemo(() => balance(done, settings, monthStart, Date.now() + 1, 1), [done, settings, monthStart])
   const be = useMemo(() => breakEven(done, products, settings), [done, products, settings])
-  const testCount = sales.filter((s) => s.test && s.status === 'completada').length
 
   // Planillas del período elegido (las mismas ventas que muestran los gráficos).
   const inRange = (s: { at: string }) => {
@@ -175,7 +173,6 @@ export default function ReportsPage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Reportes</h1>
-          <p className="mt-1 text-sm font-semibold text-ink-soft">Cuánto vendiste, cuánto ganaste y qué juguetes salen más.</p>
         </div>
         {/* Filtros en una sola fila, arriba de los gráficos. */}
         <div className="flex flex-wrap items-center gap-2">
@@ -194,12 +191,6 @@ export default function ReportsPage() {
               </button>
             </div>
           </details>
-          {testCount > 0 && (
-            <label className="flex h-11 cursor-pointer items-center gap-2 rounded-2xl bg-sunken px-3 text-sm font-extrabold text-ink-soft">
-              <input type="checkbox" checked={tests} onChange={(e) => setTests(e.target.checked)} className="size-4 accent-[rgb(var(--turquesa))]" />
-              Incluir {testCount} compras de prueba
-            </label>
-          )}
         </div>
       </header>
 
@@ -451,7 +442,6 @@ function BreakEvenCard({ be, month }: { be: ReturnType<typeof breakEven>; month:
           <h2 className="flex items-center gap-2 text-lg font-black">
             <Target className="size-5 text-coral-ink" aria-hidden /> ¿Cuánto me falta vender este mes?
           </h2>
-          <p className="mt-1 text-sm font-semibold text-ink-soft">Para pagar tus gastos fijos de {monthName} (alquiler, sueldos, servicios…) sin perder plata.</p>
         </div>
 
         {be.target === null ? (
@@ -628,8 +618,7 @@ function BreakEvenCard({ be, month }: { be: ReturnType<typeof breakEven>; month:
             <p className="text-sm font-semibold">Revisa:</p>
             <ul className="list-disc pl-5 text-sm font-semibold">
               <li>que los precios de venta no sean muy bajos para lo que cuesta la mercadería,</li>
-              <li>que el precio de compra de los productos esté bien cargado,</li>
-              <li>si hay compras de prueba incluidas (destilda «Incluir compras de prueba» arriba).</li>
+              <li>que el precio de compra de los productos esté bien cargado.</li>
             </ul>
           </div>
         )}
@@ -640,7 +629,7 @@ function BreakEvenCard({ be, month }: { be: ReturnType<typeof breakEven>; month:
               <AlertTriangle className="size-4 shrink-0" aria-hidden /> Vendiste algo por menos de lo que te costó
             </p>
             <p className="text-sm font-semibold">
-              {be.monthLoss > 0 ? `Este mes perdiste ${money(be.monthLoss)} con eso. Ya está restado de lo que ganaste.` : 'Ya está restado de lo que ganaste esos meses.'} Si fue una prueba, anula esa
+              {be.monthLoss > 0 ? `Este mes perdiste ${money(be.monthLoss)} con eso. Ya está restado de lo que ganaste.` : 'Ya está restado de lo que ganaste esos meses.'} Si fue un error, anula esa
               venta en Facturación.
             </p>
             <div className="flex flex-col gap-1 rounded-xl bg-surface/70 p-3 text-ink">
@@ -695,9 +684,6 @@ function BreakEvenCard({ be, month }: { be: ReturnType<typeof breakEven>; month:
           <h3 className="flex items-center gap-2 font-black">
             <Receipt className="size-5 text-coral-ink" aria-hidden /> Gastos fijos del mes
           </h3>
-          <p className="mt-1 text-sm font-semibold text-ink-soft">
-            Lo que pagas todos los meses aunque no vendas nada. Con esto se calcula cuánto necesitas vender para no perder plata.
-          </p>
         </div>
 
         {costs.length === 0 ? (

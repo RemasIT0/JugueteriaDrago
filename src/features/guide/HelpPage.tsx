@@ -4,7 +4,7 @@ import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
 import { NAV, navFor } from '@/components/layout/nav'
 import { BOARD } from '@/lib/colors'
-import { can, ROLE_LABEL } from '@/lib/permissions'
+import { can } from '@/lib/permissions'
 import { useAuth } from '@/stores/auth'
 import { useGuide } from '@/stores/guide'
 import { useWelcome } from '@/features/welcome/WelcomePage'
@@ -15,7 +15,8 @@ import { MiniGuide } from './MiniScreen'
 const TABS: { to: string; label: string; parent: string; perm: Parameters<typeof can>[1] }[] = [
   { to: '/pedidos', label: 'Pedidos (en Mostrador)', parent: '/vender', perm: 'pedidos.gestionar' },
   { to: '/caja', label: 'Caja (en Mostrador)', parent: '/vender', perm: 'caja.cerrar' },
-  { to: '/compras', label: 'Compras (en Proveedores)', parent: '/proveedores', perm: 'compras.gestionar' },
+  { to: '/temporadas', label: 'Temporadas (en Configuración)', parent: '/configuracion', perm: 'temporadas.gestionar' },
+  { to: '/descuentos', label: 'Promociones (en Configuración)', parent: '/configuracion', perm: 'descuentos.gestionar' },
   { to: '/facturacion', label: 'Comprobantes (en Reportes)', parent: '/reportes', perm: 'facturacion.ver' },
   { to: '/categorias', label: 'Categorías (en Inventario)', parent: '/', perm: 'categorias.ver' },
 ]
@@ -38,9 +39,6 @@ export default function HelpPage() {
     <div className="flex flex-col gap-5">
       <header>
         <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Ayuda</h1>
-        <p className="mt-1 max-w-2xl text-sm font-semibold text-ink-soft">
-          Lo que necesitas para tu trabajo{user ? ` como ${ROLE_LABEL[user.role].toLowerCase()}` : ''}: un recorrido corto, la presentación del sistema y cómo se usa cada sección.
-        </p>
       </header>
 
       <div className="grid gap-4 md:grid-cols-3">

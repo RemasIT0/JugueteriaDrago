@@ -1,5 +1,6 @@
 import { LuClipboardList as ClipboardList, LuLoaderCircle as Loader2, LuPackageX as PackageX } from 'react-icons/lu'
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
 import { Drawer } from '@/components/ui/Drawer'
@@ -12,6 +13,7 @@ import { supplierClaimsApi } from '@/services/suppliers'
 import { receptionLabel, receptionsApi } from '@/services/receptions'
 import { openPrintable } from '@/lib/print'
 import { useCan } from '@/stores/auth'
+import { useIncoming } from '@/stores/incoming'
 import { useInventory } from '@/stores/inventory'
 import { ResolveClaimForm } from './ResolveClaimForm'
 import { DamagePicker, damageOk, damageText, emptyDamage } from './DamagePicker'
@@ -35,6 +37,7 @@ export function SupplierDetail({ supplier, onClose, onChanged }: { supplier: Sup
   /** Reclamo que se está resolviendo. */
   const [resolving, setResolving] = useState<string | null>(null)
   const settings = useInventory((s) => s.settings)
+  const { open, incoming } = useIncoming()
   const id = supplier?.id ?? null
 
   const reload = useCallback(async () => {
@@ -59,6 +62,17 @@ export function SupplierDetail({ supplier, onClose, onChanged }: { supplier: Sup
     setResolving(null)
     void reload()
   }, [reload])
+
+  const request = async (c: SupplierClaim, r: 'cambio' | 'reembolso') => {
+    try {
+      await supplierClaimsApi.request(c.id, r)
+      toast({ tone: 'ok', text: r === 'cambio' ? 'Cambio pedido: cuando llegue, se recibe en Cargar stock' : 'Reembolso pedido' })
+      await reload()
+      onChanged()
+    } catch (e) {
+      toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudo actualizar el reclamo.' })
+    }
+  }
 
   const reject = async (c: SupplierClaim) => {
     const note = await askText({
@@ -103,12 +117,12 @@ export function SupplierDetail({ supplier, onClose, onChanged }: { supplier: Sup
 
   /** Lista de compra: lo que está en o bajo su mínimo, descontando lo que ya está pedido y no llegó. */
   const toBuy = (rows ?? [])
-    .map((p) => ({ p, qty: Math.max(0, Math.max(p.minStock * 2, p.minStock + 1) - p.stock - p.pending) }))
+    .map((p) => ({ p, qty: Math.max(0, Math.max(p.minStock * 2, p.minStock + 1) - p.stock - (incoming.get(p.productId) ?? 0)) }))
     .filter(({ p, qty }) => p.minStock > 0 && p.stock <= p.minStock && qty > 0)
   const printList = () => {
     if (!supplier) return
     const esc = (t: string) => t.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!)
-    const body = toBuy.map(({ p, qty }) => `<tr><td>${esc(p.sku)}</td><td>${esc(p.name)}</td><td class="r">${p.stock}</td><td class="r">${p.minStock}</td><td class="r">${p.pending || ''}</td><td class="r b">${qty}</td></tr>`).join('')
+    const body = toBuy.map(({ p, qty }) => `<tr><td>${esc(p.sku)}</td><td>${esc(p.name)}</td><td class="r">${p.stock}</td><td class="r">${p.minStock}</td><td class="r">${incoming.get(p.productId) || ''}</td><td class="r b">${qty}</td></tr>`).join('')
     const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Lista de compra · ${esc(supplier.name)}</title>
 <style>body{font-family:system-ui,sans-serif;color:#24303A;margin:28px;font-size:13px}h1{font-size:18px;margin:0}small{color:#5A666F}
 table{width:100%;border-collapse:collapse;margin-top:14px}th,td{padding:6px;border-bottom:1px solid #E9E3D6;text-align:left}.r{text-align:right}.b{font-weight:900}</style></head><body>
@@ -194,7 +208,13 @@ table{width:100%;border-collapse:collapse;margin-top:14px}th,td{padding:6px;bord
                     />
                   )}
                   {c.status === 'pendiente' && canResolve && resolving !== c.id && (
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
+                      {c.request === 'sin definir' &&
+                        (['cambio', 'reembolso'] as const).map((r) => (
+                          <Button key={r} size="sm" variant="primary" onClick={() => void request(c, r)}>
+                            Pedir {r}
+                          </Button>
+                        ))}
                       <Button size="sm" variant="secondary" onClick={() => setResolving(c.id)}>
                         Resuelto
                       </Button>
@@ -226,11 +246,16 @@ table{width:100%;border-collapse:collapse;margin-top:14px}th,td{padding:6px;bord
                       {o.reference && ` · remito ${o.reference}`}
                     </span>
                   </span>
-                  {canResolve && (
-                    <Button size="sm" variant="ghost" onClick={() => void cancelOwed(o)}>
-                      Ya no llega
-                    </Button>
-                  )}
+                  {canResolve &&
+                    (open.some((c) => c.id === o.purchaseId) ? (
+                      <Link to="/compras" className="shrink-0 text-sm font-extrabold text-turquesa-ink underline">
+                        Ver compra
+                      </Link>
+                    ) : (
+                      <Button size="sm" variant="ghost" onClick={() => void cancelOwed(o)}>
+                        Ya no llega
+                      </Button>
+                    ))}
                 </li>
               ))}
             </ul>
@@ -330,6 +355,8 @@ function ClaimForm({ supplier, products, onCancel, onSaved }: { supplier: Suppli
   const [productId, setProductId] = useState(products[0]?.productId ?? '')
   const [qty, setQty] = useState('1')
   const [request, setRequest] = useState<SupplierClaim['request']>('cambio')
+  const adjusts = useCan('stock.ajustar')
+  const decides = useCan('proveedores.gestionar')
   const [damage, setDamage] = useState(emptyDamage)
   const [discount, setDiscount] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -342,9 +369,9 @@ function ClaimForm({ supplier, products, onCancel, onSaved }: { supplier: Suppli
     if (!qtyOk || !stockOk || !productId || !damageOk(damage)) return
     setBusy(true)
     try {
-      await supplierClaimsApi.create({ supplierId: supplier.id, productId, qty: n, request, note: damageText(damage), discountStock: discount })
+      await supplierClaimsApi.create({ supplierId: supplier.id, productId, qty: n, request: decides ? request : 'sin definir', note: damageText(damage), discountStock: discount })
       if (discount) void useInventory.getState().refreshProducts()
-      toast({ tone: 'ok', text: `Registrados ${n} dañados de ${product?.name}` })
+      toast({ tone: 'ok', text: `Registrados ${n} dañados de ${product?.name}${discount && !adjusts ? ' · apartados; el dueño lo confirma' : ''}` })
       await onSaved()
     } catch (e) {
       toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudo registrar.' })
@@ -368,7 +395,7 @@ function ClaimForm({ supplier, products, onCancel, onSaved }: { supplier: Suppli
         <Field label="Cantidad" htmlFor="cl-qty" error={!qtyOk ? 'Número entero mayor a 0' : !stockOk ? `Hay ${product?.stock} en stock` : undefined}>
           <Input id="cl-qty" inputMode="numeric" className="num" value={qty} onChange={(e) => setQty(e.target.value)} />
         </Field>
-        <div className="flex flex-col gap-1.5">
+        {decides && <div className="flex flex-col gap-1.5">
           <span className="text-sm font-extrabold">Qué pides</span>
           <div className="flex gap-2" role="radiogroup" aria-label="Qué pides al proveedor">
             {(['cambio', 'reembolso'] as const).map((k) => (
@@ -384,7 +411,7 @@ function ClaimForm({ supplier, products, onCancel, onSaved }: { supplier: Suppli
               </button>
             ))}
           </div>
-        </div>
+        </div>}
       </div>
       <Field label="Qué daño tiene" htmlFor="cl-note">
         <DamagePicker id="cl-note" value={damage} onChange={setDamage} />
@@ -393,7 +420,7 @@ function ClaimForm({ supplier, products, onCancel, onSaved }: { supplier: Suppli
         <input type="checkbox" checked={discount} onChange={(e) => setDiscount(e.target.checked)} className="mt-0.5 size-4" />
         <span>
           Sacarlos del stock para que no se vendan
-          <span className="block text-xs text-ink-soft">Queda como ajuste en el historial del producto.</span>
+          <span className="block text-xs text-ink-soft">{adjusts ? 'Queda como ajuste en el historial del producto.' : 'Se apartan ahora; el dueño lo confirma.'}</span>
         </span>
       </label>
       <div className="flex gap-2">

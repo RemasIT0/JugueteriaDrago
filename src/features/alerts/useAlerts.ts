@@ -1,7 +1,10 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { planSeasons } from '@/lib/forecast'
-import { stockLevel } from '@/lib/format'
-import { useAuth } from '@/stores/auth'
+import { formatDate, stockLevel } from '@/lib/format'
+import { purchaseLabel, purchaseLate, purchaseRemaining } from '@/services/purchases'
+import { useAuth, useCan } from '@/stores/auth'
+import { useIncoming } from '@/stores/incoming'
+import { useTasks } from '@/stores/tasks'
 import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
 import { usePendingOrders } from '@/stores/orders'
@@ -50,9 +53,12 @@ export function useAlerts() {
   const seasons = useInventory((s) => s.seasons)
   const sales = useSales((s) => s.sales)
   const pending = usePendingOrders()
+  const { open, incoming } = useIncoming()
+  const buys = useCan('compras.gestionar')
+  const tasks = useTasks()
 
   const alerts = useMemo<Alert[]>(() => {
-    const out: Alert[] = []
+    const out: Alert[] = tasks.map((t) => ({ id: `tarea:${t.id}`, signature: t.status, tone: 'peligro', title: t.title, detail: t.detail, to: t.to }))
     // Pedidos online: los vencidos siguen separando stock; los demás esperan al cliente.
     const expired = pending.filter((o) => isExpired(o))
     if (expired.length)
@@ -74,6 +80,20 @@ export function useAlerts() {
         detail: 'Prepáralos para cuando vengan al local',
         to: '/pedidos',
       })
+    // Entregas: al repositor, las que van a llegar; al dueño, solo las atrasadas.
+    for (const c of open) {
+      const late = purchaseLate(c)
+      if (buys && !late) continue
+      const units = c.items.reduce((a, i) => a + purchaseRemaining(i), 0)
+      out.push({
+        id: `compra:${c.id}`,
+        signature: `${units}:${late}`,
+        tone: late ? 'peligro' : 'sol',
+        title: `${late ? 'Entrega atrasada' : 'Entrega por llegar'}: ${c.supplierName}`,
+        detail: `${purchaseLabel(c.number)} · ${units} u${c.expectedOn ? ` · ${late ? 'debía llegar' : 'llega'} el ${formatDate(c.expectedOn + 'T12:00')}` : ''}`,
+        to: buys ? '/compras' : `/carga?compra=${encodeURIComponent(c.id)}`,
+      })
+    }
     for (const p of products) {
       if (p.syncState || stockLevel(p) !== 'bajo') continue
       out.push({
@@ -81,11 +101,11 @@ export function useAlerts() {
         signature: String(p.stock),
         tone: 'peligro',
         title: p.stock <= 0 ? `Agotado: ${p.name}` : `Reponer: ${p.name}`,
-        detail: p.stock <= 0 ? `Sin unidades (mínimo ${p.minStock})` : `Quedan ${p.stock} u (mínimo ${p.minStock})`,
+        detail: (p.stock <= 0 ? `Sin unidades (mínimo ${p.minStock})` : `Quedan ${p.stock} u (mínimo ${p.minStock})`) + (incoming.get(p.id) ? ` · ${incoming.get(p.id)} en camino` : ''),
         productId: p.id,
       })
     }
-    for (const plan of planSeasons(seasons, products, sales)) {
+    for (const plan of planSeasons(seasons, products, sales, new Date(), incoming)) {
       if (plan.days > plan.season.leadDays || !plan.items.length) continue
       const units = plan.items.reduce((a, i) => a + i.suggested, 0)
       out.push({
@@ -98,7 +118,7 @@ export function useAlerts() {
       })
     }
     return out
-  }, [products, seasons, sales, pending])
+  }, [products, seasons, sales, pending, open, incoming, buys, tasks])
 
   const seen = useSyncExternalStore(
     (cb) => (listeners.add(cb), () => listeners.delete(cb)),

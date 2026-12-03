@@ -12,6 +12,7 @@ import { RecentStack } from './components/RecentStack'
 import { RestockPanel } from './components/RestockPanel'
 import { RecentReceptions } from './components/RecentReceptions'
 import { IncomingDeliveries } from './components/IncomingDeliveries'
+import { Replacements } from './components/Replacements'
 import { MOD } from '@/hooks/useHotkeys'
 
 type Mode = 'reponer' | 'nuevo' | 'importar'
@@ -50,13 +51,6 @@ export default function QuickAddPage() {
       <header className="flex flex-col gap-4">
         <div className="min-w-0">
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Cargar stock</h1>
-          <p className="mt-1 text-sm font-semibold text-ink-soft">
-            {mode === 'reponer'
-              ? 'Llegó una entrega: elige el proveedor, escanea lo que vino y anota lo dañado o lo que faltó.'
-              : mode === 'nuevo'
-                ? 'Un juguete que todavía no está en el inventario: código, nombre, precio y cantidad.'
-                : canImport ? 'Pega una lista o sube un archivo de Excel.' : 'Pega una lista para sumar unidades a productos que ya existen.'}
-          </p>
         </div>
         <div role="tablist" aria-label="Qué vas a cargar" className="flex w-fit max-w-full overflow-x-auto rounded-2xl bg-sunken p-1">
           {tabs.map(([id, label, Icon]) => (
@@ -108,7 +102,8 @@ export default function QuickAddPage() {
       ) : (
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="flex min-w-0 flex-col gap-3">
-            {mode === 'reponer' && <IncomingDeliveries onOpenChange={setReceiving} onReceived={() => setReceivedTick((n) => n + 1)} />}
+            {mode === 'reponer' && <IncomingDeliveries scanRef={scanRef} onOpenCamera={openCamera} onOpenChange={setReceiving} onReceived={() => setReceivedTick((n) => n + 1)} />}
+            {mode === 'reponer' && !receiving && <Replacements />}
             {mode === 'reponer' && receiving ? null : mode === 'reponer' ? (
               <RestockPanel
                 undoRef={undoRef}

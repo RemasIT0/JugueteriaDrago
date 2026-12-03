@@ -41,7 +41,7 @@ const BODY: Record<string, string> = {
   '/facturacion': 'Todos los comprobantes emitidos.',
   '/descuentos': 'Promociones por juguete, categoría o temporada, y cupones.',
   '/compras': 'Lo que le encargaste a cada proveedor.',
-  '/configuracion': 'Lo que se configura una vez: emisor, tarjetas, cuotas y reservas.',
+  '/configuracion': 'Lo que se configura una vez: emisor, tarjetas, cuotas y reservas. Con las temporadas y las promociones en sus pestañas.',
   '/categorias': 'Los tipos de juguete. Se usan en los filtros, los reportes y la tienda.',
   '/proveedores': 'Quiénes te venden, qué llegó de cada uno y los reclamos.',
   '/usuarios': 'Las cuentas del equipo y su rol.',

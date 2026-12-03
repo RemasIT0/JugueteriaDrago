@@ -114,7 +114,8 @@ export const discountsApi = {
   async list(): Promise<Discount[]> {
     if (cloud) return rpc('list_discounts')
     requirePermission('inventario.ver')
-    return structuredClone((await loadDb()).discounts.map((d) => d.kind === 'cupon' && !can(currentUser()?.role, 'descuentos.gestionar') ? { ...d, code: null } : d))
+    const db = await loadDb()
+    return structuredClone(db.discounts.map((d) => d.kind === 'cupon' && !can(currentUser()?.role, 'descuentos.gestionar') ? { ...d, code: null } : d.kind === 'cupon' ? { ...d, uses: couponUses(db, d) } : d))
   },
   async create(input: DiscountInput): Promise<Discount> {
     if (cloud) return rpc('discount_create', { p: input })
@@ -154,16 +155,22 @@ export const discountsApi = {
   /** La tienda valida el cupón que escribe el cliente sin recibir la lista de códigos. */
   async checkCoupon(code: string): Promise<{ code: string; percent: number } | null> {
     if (cloud) return rpc('check_coupon', { p_code: code })
-    const c = findCoupon(code, (await loadDb()).discounts)
-    return c ? { code: c.code!, percent: c.percent } : null
+    const db = await loadDb()
+    const c = findCoupon(code, db.discounts)
+    return c && !(c.maxUses && couponUses(db, c) >= c.maxUses) ? { code: c.code!, percent: c.percent } : null
   },
 }
+
+/** Veces que se usó un cupón: cobros y reservas vigentes desde que se creó. */
+const couponUses = (db: Tables, d: Discount) =>
+  db.sales.filter((s) => s.couponCode?.toUpperCase() === d.code?.toUpperCase() && !s.creditFor && !s.test && (s.status === 'completada' || s.status === 'reservada') && s.at >= d.createdAt).length
 
 function validateDiscount(d: DiscountInput) {
   if (!d.name.trim()) throw new ApiError(400, 'Ponle un nombre al descuento')
   if (!(d.percent > 0 && d.percent <= 90)) throw new ApiError(400, 'El porcentaje debe estar entre 1 y 90')
   if (d.kind === 'cupon' && !/^[A-Z0-9-]{3,20}$/i.test(d.code ?? '')) throw new ApiError(400, 'El código del cupón: 3 a 20 letras o números, sin espacios')
   if (d.kind === 'producto' && d.targetIds && d.targetIds.length === 0) throw new ApiError(400, 'Elige al menos un producto')
+  if (d.maxUses != null && !(Number.isInteger(d.maxUses) && d.maxUses > 0)) throw new ApiError(400, 'Los usos del cupón tienen que ser un número entero mayor a 0')
   if (d.kind !== 'cupon' && !d.targetId) throw new ApiError(400, 'Elige a qué aplica el descuento')
   if (d.startsAt && d.endsAt && d.startsAt > d.endsAt) throw new ApiError(400, 'La fecha de fin es anterior a la de inicio')
 }
@@ -178,6 +185,9 @@ export const settingsApi = {
   async update(patch: Partial<Settings>): Promise<Settings> {
     if (cloud) return rpc('settings_update', { p: patch })
     requirePermission('ajustes.gestionar')
+    // El Admin se encarga del programa; lo que es plata lo decide el dueño (misma regla que la base).
+    if (!can(currentUser()?.role, 'precios.editar') && Object.keys(patch).some((k) => k !== 'business' && k !== 'reservationDays')) throw new ApiError(403, 'Eso lo cambia el dueño.')
+    if (patch.approvalLimit !== undefined && !(patch.approvalLimit >= 0 && patch.approvalLimit <= 1e9)) throw new ApiError(400, 'El monto tiene que ser un importe válido')
     const db = await loadDb()
     db.settings[0] = { ...db.settings[0], ...patch }
     await save('settings')
@@ -289,6 +299,7 @@ async function localCheckout(input: CheckoutInput): Promise<Sale> {
     const sale = recordCheckout(db, input)
     return { sale, created: before !== db.sales.length }
   })
+  if (created && sale.couponCode && sale.status === 'completada' && !sale.test) await audit('Cupón aplicado', `${sale.couponCode} (−${sale.couponPercent}%) · ${invoiceLabel(sale)} · ${formatPrice(sale.total)}`)
   if (created) await audit(sale.status === 'reservada' ? 'Reserva online' : 'Venta', invoiceLabel(sale) + ' · ' + formatPrice(sale.total))
   return safeSale(sale)
 }
@@ -320,6 +331,7 @@ function recordCheckout(db: Tables, input: CheckoutInput): Sale {
   const afterPromos = round2(items.reduce((a, i) => a + i.unitFinal * i.qty, 0))
   const coupon = input.couponCode?.trim() ? findCoupon(input.couponCode, db.discounts, now) : null
   if (input.couponCode?.trim() && !coupon) throw new ApiError(400, 'El cupón no existe o ya venció')
+  if (coupon?.maxUses && couponUses(db, coupon) >= coupon.maxUses) throw new ApiError(409, 'El cupón ya se usó todas las veces permitidas')
   const couponPercent = coupon?.percent ?? 0
   const base = round2(afterPromos * (1 - couponPercent / 100))
   const q = quote(settings.cards ?? [], input.paymentMethod, input.card || null, input.installments, base)
@@ -567,13 +579,16 @@ export const returnsApi = {
     // Un número de ticket puede ser de un solo dígito; un nombre necesita al menos 2 letras.
     // Sin escribir nada: las últimas ventas de toda la tienda.
     if (t && !digits && t.length < 2) return []
+    // A ciegas: sin el dato del cliente no se listan las ventas (con sus importes se podría sumar lo esperado).
+    const blind = !can(currentUser()?.role, 'caja.historial')
+    if (blind && !digits && t.length < 3) return []
     const num = digits ? Number(digits.slice(-8)) : NaN
     const limit = Date.now() - RETURN_DAYS * 86_400_000
     const from = can(currentUser()?.role, 'devoluciones.excepcion') ? Date.now() - 3 * 365 * 86_400_000 : limit
     const db = await loadDb()
     return db.sales
       .filter((x) => x.status === 'completada' && !x.creditFor && Date.parse(x.at) > from)
-      .filter((x) => (digits && (x.number === num || x.customer.doc === digits || x.reservationCode === Number(digits))) || x.customer.name.toLowerCase().includes(t))
+      .filter((x) => (digits && (x.number === num || x.customer.doc === digits || x.reservationCode === Number(digits))) || (x.customer.name.toLowerCase().includes(t) && !(blind && x.customer.name.toLowerCase() === 'consumidor final')))
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
       .slice(0, 10)
       .map((x) => ({ ...safeSale(x), returned: returnedOf(db.sales, x.id), outOfWindow: Date.parse(x.at) < limit }))
@@ -615,7 +630,7 @@ function recordExchange(db: Tables, input: ExchangeInput) {
   // Misma regla que la base: motivo obligatorio y, fuera de plazo, solo el dueño la autoriza.
   if (!input.reason?.trim()) throw new ApiError(400, 'Escribe el motivo de la devolución')
   const outOfWindow = Date.parse(o.at) < Date.now() - RETURN_DAYS * 86_400_000
-  const authorization = outOfWindow && db.teamRequests.find((r) => r.id === input.authorizationId && r.status === 'aprobada'
+  const authorization = db.teamRequests.find((r) => r.id === input.authorizationId && r.status === 'aprobada'
     && r.kind === 'devolucion' && r.targetId === o.id && r.authorId === currentUser()?.id)
   if (outOfWindow && !authorization && !(input.outOfWindow && can(currentUser()?.role, 'devoluciones.excepcion')))
     throw new ApiError(403, 'La venta tiene más de 180 días: solicita autorización al dueño.')
@@ -683,7 +698,7 @@ function recordExchange(db: Tables, input: ExchangeInput) {
   for (const { l, p, sp } of claims)
     db.supplierClaims.unshift({
       id: uid('rcl'), supplierId: sp.id, supplierName: sp.name, productId: l.productId, productName: p?.name ?? l.productId, qty: l.qty, unitCost: p?.cost ?? null,
-      request: 'cambio', note: `${l.damageNote!.trim()} · devuelto por un cliente (${invoiceLabel(credit)}): ${input.reason!.trim()}`.slice(0, 300), stockDiscounted: false,
+      request: can(currentUser()?.role, 'proveedores.gestionar') ? 'cambio' : 'sin definir', note: `${l.damageNote!.trim()} · devuelto por un cliente (${invoiceLabel(credit)}): ${input.reason!.trim()}`.slice(0, 300), stockDiscounted: false,
       status: 'pendiente', resolution: '', createdAt: credit.at, userName: currentUser()?.name ?? 'Usuario', resolvedAt: null, resolvedByName: null,
       receptionId: null, creditSaleId: credit.id,
     })
@@ -691,6 +706,26 @@ function recordExchange(db: Tables, input: ExchangeInput) {
     ? recordCheckout(db, { channel: 'mostrador', items: input.items, customer: o.customer, paymentMethod: input.paymentMethod, invoiceType: o.invoiceType, test: o.test, requestId: input.requestId && input.requestId + ':venta', registerId: input.registerId })
     : null
   const net = round2((sale?.total ?? 0) - tot)
+  if (net < 0 && !o.test) {
+    const back = input.payments ?? [{ method: input.paymentMethod, amount: -net }]
+    const credits = db.sales.filter((s) => s.creditFor === o.id && s.id !== credit.id)
+    /** Plata que salió con una nota de crédito: lo devuelto menos lo que se llevó a cambio. */
+    const cashOut = (c: Sale) => Math.max(0, -c.total - (db.sales.find((s) => c.requestId && s.requestId === c.requestId + ':venta')?.total ?? 0))
+    const sum = (list: Sale[]) => list.filter((s) => !s.refundAuthorized).reduce((a, s) => a + cashOut(s), 0)
+    if (!authorization && !can(currentUser()?.role, 'devoluciones.excepcion')) {
+      const limit = db.settings[0].approvalLimit ?? 50000
+      if (round2(-net + sum(credits)) > limit) throw new ApiError(403, `Devolver más de ${formatPrice(limit)} de una venta necesita la autorización del dueño.`)
+      // El mismo tope para todo el turno: varias devoluciones chicas no lo esquivan. Sin cajas, el día.
+      const turn = db.sales.filter((s) => s.creditFor && !s.test && s.id !== credit.id && s.userId === currentUser()?.id && (exSess ? s.sessionId === exSess.id : s.at >= todayStart()))
+      if (round2(-net + sum(turn)) > limit) throw new ApiError(403, `Con esta, las devoluciones del turno pasan de ${formatPrice(limit)}: necesita la autorización del dueño.`)
+      // Por el mismo medio y hasta lo que se pagó con él. Una venta que salió de un cambio no dice con qué se pagó en realidad.
+      const paid = (m: PaymentMethod) => round2(paymentEntries(o).filter((p) => p.method === m).reduce((a, p) => a + p.amount, 0)
+        - credits.reduce((a, c) => a + (c.payments ? paymentEntries(c).filter((p) => p.method === m).reduce((b, p) => b + Math.abs(p.amount), 0) : c.paymentMethod === m ? cashOut(c) : 0), 0))
+      if (o.requestId?.endsWith(':venta') || back.some((p) => p.amount > paid(p.method))) throw new ApiError(403, 'Devolver por un medio distinto al que se pagó necesita la autorización del dueño.')
+    }
+    if (exSess && exSess.responsibleId !== currentUser()?.id && !can(currentUser()?.role, 'cajas.gestionar') && back.some((p) => p.method === 'efectivo'))
+      throw new ApiError(403, `El efectivo lo devuelve ${exSess.responsibleName}, responsable del turno, o el dueño.`)
+  }
   if (input.payments || input.paymentReference?.trim()) {
     const split = input.payments && quotePayments(input.payments, Math.abs(net), [], true)
     if (split && (!split.ok || split.balance !== 0)) throw new ApiError(400, split.ok ? 'El reparto no coincide con la diferencia' : split.error)
@@ -698,6 +733,7 @@ function recordExchange(db: Tables, input: ExchangeInput) {
     credit.payments = net < 0 ? parts : []
     if (sale) sale.payments = net > 0 ? parts : []
   }
+  if (authorization) credit.refundAuthorized = true
   if (authorization) Object.assign(authorization, { status: 'resuelta', resolvedAt: credit.at, resolution: (authorization.resolution ?? '') + ' · Utilizada en ' + invoiceLabel(credit) })
   return { credit, sale, created: true }
 }
@@ -746,7 +782,8 @@ export const cashApi = {
   async status(): Promise<CashStatus> {
     if (cloud) return rpc('cash_status')
     requirePermission('caja.cerrar')
-    return localCashStatus(await loadDb())
+    const st = localCashStatus(await loadDb())
+    return can(currentUser()?.role, 'caja.historial') ? st : { ...st, byMethod: [], cashNet: null }
   },
 
   /** Cierra el turno: lo esperado, lo contado y la diferencia. Lo que queda en caja es el fondo del próximo. */
@@ -759,8 +796,11 @@ export const cashApi = {
     const db = await loadDb()
     if (db.registers.some((r) => r.active)) throw new ApiError(409, 'La tienda trabaja con cajas: cierra cada caja desde Mostrador → Caja (actualiza la página).')
     const st = localCashStatus(db)
-    const expected = round2(opening + st.cashNet)
-    const noteProblem = cashNoteProblem(round2(counted - expected), note)
+    // El fondo es lo que dejó el último cierre: quien no ve el historial no lo cambia.
+    const full = can(currentUser()?.role, 'caja.historial')
+    if (!full && db.closings.length) opening = st.openingCash
+    const expected = round2(opening + (st.cashNet ?? 0))
+    const noteProblem = full && cashNoteProblem(round2(counted - expected), note)
     if (noteProblem) throw new ApiError(400, noteProblem)
     const c: CashClosing = {
       id: uid('caja'),
@@ -782,6 +822,21 @@ export const cashApi = {
     await save('closings')
     const d = c.difference
     await audit('Cierre de caja', `Esperado ${formatPrice(c.expectedCash)} · contado ${formatPrice(c.countedCash)} · ${d === 0 ? 'sin diferencia' : d > 0 ? `sobran ${formatPrice(d)}` : `faltan ${formatPrice(-d)}`}`)
+    return structuredClone(c)
+  },
+
+  /** Explica la diferencia de un cierre a ciegas propio, una sola vez (0025). */
+  async explain(id: string, note: string): Promise<CashClosing> {
+    if (cloud) return rpc('cash_explain', { p_id: id, p_note: note })
+    requirePermission('caja.cerrar')
+    if (note.trim().length < 3) throw new ApiError(400, 'Escribe qué pasó')
+    const c = (await loadDb()).closings.find((x) => x.id === id)
+    if (!c) throw new ApiError(404, 'Ese cierre no existe')
+    if (c.userId !== currentUser()?.id) throw new ApiError(403, 'Lo explica quien cerró la caja.')
+    if (c.note) throw new ApiError(409, 'Ese cierre ya tiene una nota')
+    c.note = note.trim().slice(0, 200)
+    await save('closings')
+    await audit('Diferencia de caja explicada', c.note)
     return structuredClone(c)
   },
 

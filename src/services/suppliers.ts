@@ -8,7 +8,7 @@ import type { SupplierClaim, SupplierPurchase } from '@/types'
 import { audit } from './audit'
 import { requirePermission } from './auth'
 import { ApiError } from './http'
-import { loadDb, save } from './localDb'
+import { loadDb, save, type Tables } from './localDb'
 import { currentUser } from './session'
 import { cloud, rpc } from './supabase'
 
@@ -23,6 +23,36 @@ export interface ClaimInput {
 }
 
 const seesCost = () => can(currentUser()?.role, 'costos.ver')
+/** Cierra un reclamo pendiente (los permisos los revisa quien la llama). Un cambio incompleto deja pendiente lo que falta. */
+async function closeClaim(db: Tables, id: string, status: 'resuelto' | 'rechazado', resolution: string, restock: number): Promise<SupplierClaim> {
+  const c = db.supplierClaims.find((x) => x.id === id)
+  if (!c) throw new ApiError(404, 'El reclamo ya no existe')
+  if (c.status !== 'pendiente') throw new ApiError(409, 'Ese reclamo ya estaba cerrado')
+  if (!Number.isInteger(restock) || restock < 0 || restock > c.qty || (restock > 0 && status !== 'resuelto')) throw new ApiError(400, `Pueden entrar al stock entre 0 y ${c.qty} unidades`)
+  const at = new Date().toISOString()
+  if (restock) {
+    const p = db.products.find((x) => x.id === c.productId)
+    if (!p) throw new ApiError(404, 'El producto ya no existe: no se puede sumar al stock')
+    p.stock += restock
+    p.updatedAt = at
+    db.movements.unshift({ id: uid('mov'), productId: p.id, date: at, delta: restock, reason: 'ingreso', userId: currentUser()?.id, note: `Cambio de ${c.supplierName} por dañados` })
+    if (restock < c.qty) {
+      db.supplierClaims.unshift({ ...c, id: uid('rcl'), qty: c.qty - restock, request: 'cambio' })
+      c.qty = restock
+    }
+  }
+  Object.assign(c, { status, resolution: resolution.trim().slice(0, 300), resolvedAt: at, resolvedByName: currentUser()?.name ?? 'Usuario' })
+  // Cerrar el reclamo confirma el daño: la solicitud enlazada no queda pendiente.
+  const asked = db.stockRequests.find((r) => r.claimId === c.id && r.status === 'pendiente')
+  if (asked) {
+    Object.assign(asked, { status: 'aprobada', resolvedAt: at, resolvedBy: c.resolvedByName, resolution: 'Reclamo cerrado' })
+    await save('stockRequests')
+  }
+  await Promise.all([save('supplierClaims'), ...(restock ? [save('products'), save('movements')] : [])])
+  await audit(`Reclamo ${status}`, `${c.supplierName} · ${c.qty}× ${c.productName}${c.resolution ? ` · ${c.resolution}` : ''}`)
+  return view(c)
+}
+
 const view = (c: SupplierClaim): SupplierClaim => ({ ...c, unitCost: seesCost() ? c.unitCost : null })
 
 export const supplierClaimsApi = {
@@ -45,18 +75,31 @@ export const supplierClaimsApi = {
     const pr = db.products.find((p) => p.id === input.productId)
     if (!pr) throw new ApiError(404, 'El producto ya no existe')
     if (!Number.isInteger(input.qty) || input.qty <= 0) throw new ApiError(400, 'La cantidad dañada tiene que ser un número entero mayor a 0')
-    if (input.request !== 'reembolso' && input.request !== 'cambio') throw new ApiError(400, 'Elige si pides reembolso o cambio')
+    if (!['reembolso', 'cambio', 'sin definir'].includes(input.request)) throw new ApiError(400, 'Elige si pides reembolso o cambio')
+    const role = currentUser()?.role
+    const adjusts = can(role, 'stock.ajustar')
     const at = new Date().toISOString()
     if (input.discountStock) {
       if (pr.stock < input.qty) throw new ApiError(409, `Solo hay ${pr.stock} en stock de ${pr.name}: no se pueden descontar ${input.qty}`)
+    }
+    const claimId = uid('rcl')
+    if (input.discountStock && !adjusts) {
+      // Quien no ajusta stock necesita la confirmación del dueño: si la rechaza, las unidades vuelven.
+      db.stockRequests.unshift({
+        id: uid('dmg'), productId: pr.id, productName: pr.name, authorId: currentUser()!.id, authorName: currentUser()!.name, counted: pr.stock - input.qty, observedStock: pr.stock,
+        claimId, stockVersion: '', reason: `Dañados · reclamo a ${sp.name} · ${input.note.trim()}`.slice(0, 300), status: 'pendiente', createdAt: at,
+      })
+      await save('stockRequests')
+    }
+    if (input.discountStock) {
       pr.stock -= input.qty
       pr.updatedAt = at
       db.movements.unshift({ id: uid('mov'), productId: pr.id, date: at, delta: -input.qty, reason: 'ajuste', userId: currentUser()?.id, note: `Llegó dañado · reclamo a ${sp.name}` })
       await Promise.all([save('products'), save('movements')])
     }
     const c: SupplierClaim = {
-      id: uid('rcl'), supplierId: sp.id, supplierName: sp.name, productId: pr.id, productName: pr.name, qty: input.qty, unitCost: pr.cost,
-      request: input.request, note: input.note.trim().slice(0, 300), stockDiscounted: input.discountStock, status: 'pendiente', resolution: '',
+      id: claimId, supplierId: sp.id, supplierName: sp.name, productId: pr.id, productName: pr.name, qty: input.qty, unitCost: pr.cost,
+      request: can(role, 'proveedores.gestionar') ? input.request : 'sin definir', note: input.note.trim().slice(0, 300), stockDiscounted: input.discountStock, status: 'pendiente', resolution: '',
       createdAt: at, userName: currentUser()?.name ?? 'Usuario', resolvedAt: null, resolvedByName: null,
     }
     db.supplierClaims.unshift(c)
@@ -69,24 +112,31 @@ export const supplierClaimsApi = {
   async resolve(id: string, status: 'resuelto' | 'rechazado', resolution: string, restock = 0): Promise<SupplierClaim> {
     if (cloud) return rpc('supplier_claim_resolve', { p_id: id, p_status: status, p_resolution: resolution, ...(restock ? { p_restock: restock } : {}) })
     requirePermission('proveedores.gestionar')
-    const db = await loadDb()
-    const c = db.supplierClaims.find((x) => x.id === id)
+    return closeClaim(await loadDb(), id, status, resolution, restock)
+  },
+
+  /** Qué se le pide al proveedor por algo que informó el repositor (0023). */
+  async request(id: string, request: 'cambio' | 'reembolso'): Promise<SupplierClaim> {
+    if (cloud) return rpc('supplier_claim_request', { p_id: id, p_request: request })
+    requirePermission('proveedores.gestionar')
+    const c = (await loadDb()).supplierClaims.find((x) => x.id === id)
     if (!c) throw new ApiError(404, 'El reclamo ya no existe')
     if (c.status !== 'pendiente') throw new ApiError(409, 'Ese reclamo ya estaba cerrado')
-    if (!Number.isInteger(restock) || restock < 0 || restock > c.qty || (restock > 0 && status !== 'resuelto')) throw new ApiError(400, `Pueden entrar al stock entre 0 y ${c.qty} unidades`)
-    if (restock) {
-      const p = db.products.find((x) => x.id === c.productId)
-      if (!p) throw new ApiError(404, 'El producto ya no existe: no se puede sumar al stock')
-      const at = new Date().toISOString()
-      p.stock += restock
-      p.updatedAt = at
-      db.movements.unshift({ id: uid('mov'), productId: p.id, date: at, delta: restock, reason: 'ingreso', userId: currentUser()?.id, note: `Cambio de ${c.supplierName} por dañados` })
-      await Promise.all([save('products'), save('movements')])
-    }
-    Object.assign(c, { status, resolution: resolution.trim().slice(0, 300), resolvedAt: new Date().toISOString(), resolvedByName: currentUser()?.name ?? 'Usuario' })
+    c.request = request
     await save('supplierClaims')
-    await audit(`Reclamo ${status}`, `${c.supplierName} · ${c.qty}× ${c.productName}${c.resolution ? ` · ${c.resolution}` : ''}`)
+    await audit('Reclamo a proveedor', `${c.supplierName} · ${c.qty}× ${c.productName} · pide ${request}`)
     return view(c)
+  },
+
+  /** El repositor recibe los reemplazos de un cambio pedido: entran al stock (0023). */
+  async receive(id: string, units: number): Promise<SupplierClaim> {
+    if (cloud) return rpc('supplier_claim_receive', { p_id: id, p_units: units })
+    requirePermission('productos.reponer')
+    const db = await loadDb()
+    const c = db.supplierClaims.find((x) => x.id === id)
+    if (!(units >= 1)) throw new ApiError(400, 'Anota al menos una unidad')
+    if (c?.status === 'pendiente' && c.request !== 'cambio') throw new ApiError(409, 'Ese reclamo no espera un cambio')
+    return closeClaim(db, id, 'resuelto', `Cambio: entraron ${units} al stock`, units)
   },
 
   /**

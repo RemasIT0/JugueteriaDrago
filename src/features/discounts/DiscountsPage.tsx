@@ -1,10 +1,11 @@
+import { SettingsTabs } from '@/features/admin/SettingsTabs'
 import { AnimatePresence, motion } from 'framer-motion'
 import { LuBadgePercent as BadgePercent, LuLoaderCircle as Loader2, LuPause as Pause, LuPlay as Play, LuPlus as Plus, LuTag as Tag, LuTicket as Ticket, LuTrash2 as Trash2 } from 'react-icons/lu'
 import { useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
 import { Field, Input, Select } from '@/components/ui/Field'
-import { ask } from '@/lib/ask'
+import { ask, askText } from '@/lib/ask'
 import { toast } from '@/components/ui/Toaster'
 import { formatDate, formatPrice } from '@/lib/format'
 import { bestDiscount } from '@/lib/pricing'
@@ -74,7 +75,7 @@ export default function DiscountsPage() {
         ? categories.find((c) => c.id === d.targetId)?.name
         : d.kind === 'temporada'
           ? seasons.find((s) => s.id === d.targetId)?.name
-          : `Código ${d.code}`
+          : `Código ${d.code}${d.uses !== undefined ? ` · usado ${d.uses}${d.maxUses ? ` de ${d.maxUses}` : d.uses === 1 ? ' vez' : ' veces'}` : ''}`
 
   const run = async (fn: () => Promise<void>, ok: string) => {
     try {
@@ -87,12 +88,10 @@ export default function DiscountsPage() {
 
   return (
     <div className="flex flex-col gap-5">
+      <SettingsTabs />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Promociones y descuentos</h1>
-          <p className="mt-1 max-w-2xl text-sm font-semibold text-ink-soft">
-            Promociones automáticas para juguetes elegidos, una categoría entera o una temporada, y cupones que el cliente escribe al reservar. Si a un juguete le aplican varias promociones, se usa la mayor.
-          </p>
         </div>
         {!creating && (
           <Button variant="accent" size="lg" onClick={() => setCreating(true)}>
@@ -142,6 +141,20 @@ export default function DiscountsPage() {
                     {d.active ? <Pause className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}
                     {d.active ? 'Pausar' : 'Activar'}
                   </Button>
+                  {d.kind === 'cupon' && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={async () => {
+                        const v = await askText({ title: `Tope de usos de ${d.code}`, label: 'Veces que se puede usar (0: sin tope)', placeholder: String(d.maxUses ?? 0), maxLength: 6 })
+                        if (!v) return
+                        if (!/^\d+$/.test(v.trim())) return toast({ tone: 'error', text: 'Escribe un número entero.' })
+                        void run(() => updateDiscount(d.id, { maxUses: Number(v) || null }), Number(v) ? `Se puede usar ${Number(v)} veces` : 'Cupón sin tope')
+                      }}
+                    >
+                      Tope de usos
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="danger"
@@ -171,6 +184,7 @@ function DiscountForm({ onSave, onCancel }: { onSave: (v: DiscountInput) => Prom
   const [productIds, setProductIds] = useState<string[]>([])
   const [code, setCode] = useState('')
   const [percent, setPercent] = useState('15')
+  const [maxUses, setMaxUses] = useState('')
   const [startsAt, setStartsAt] = useState('')
   const [endsAt, setEndsAt] = useState('')
   const [busy, setBusy] = useState(false)
@@ -219,7 +233,8 @@ function DiscountForm({ onSave, onCancel }: { onSave: (v: DiscountInput) => Prom
   // Fechas coherentes antes de enviar (la base aplica la misma regla).
   const today = new Date().toISOString().slice(0, 10)
   const dateError = startsAt && endsAt && endsAt < startsAt ? 'La fecha de fin es anterior a la de inicio' : endsAt && endsAt < today ? 'La fecha de fin ya pasó: nacería vencida' : null
-  const valid = name.trim() && pct > 0 && pct <= 90 && hasTarget && !dateError
+  const usesOk = !maxUses || (/^\d{1,6}$/.test(maxUses) && Number(maxUses) > 0)
+  const valid = usesOk && name.trim() && pct > 0 && pct <= 90 && hasTarget && !dateError
 
   return (
     <motion.form
@@ -237,6 +252,7 @@ function DiscountForm({ onSave, onCancel }: { onSave: (v: DiscountInput) => Prom
           ...(kind === 'producto' && { targetIds: productIds }),
           code: kind === 'cupon' ? code.toUpperCase() : null,
           percent: pct,
+          ...(kind === 'cupon' && { maxUses: maxUses ? Number(maxUses) : null }),
           startsAt: startsAt ? new Date(`${startsAt}T00:00:00`).toISOString() : null,
           endsAt: endsAt ? new Date(`${endsAt}T23:59:59`).toISOString() : null,
           active: true,
@@ -271,6 +287,10 @@ function DiscountForm({ onSave, onCancel }: { onSave: (v: DiscountInput) => Prom
         {kind === 'cupon' ? (
           <Field label="Código del cupón" htmlFor="df-code" hint="3 a 20 letras o números, sin espacios">
             <Input id="df-code" className="num uppercase" value={code} onChange={(e) => setCode(e.target.value.replace(/\s/g, ''))} placeholder="DRAGO10" />
+            <span className="mt-2 block text-sm font-extrabold">
+              <label htmlFor="df-uses">Veces que se puede usar (vacío: sin tope)</label>
+              <Input id="df-uses" inputMode="numeric" className="num mt-1" value={maxUses} onChange={(e) => setMaxUses(e.target.value)} aria-invalid={!usesOk} />
+            </span>
           </Field>
         ) : kind === 'producto' ? (
           <div className="flex flex-col gap-3 sm:col-span-2">
@@ -430,7 +450,7 @@ function DiscountForm({ onSave, onCancel }: { onSave: (v: DiscountInput) => Prom
 
 /** Vista previa del precio final con la promoción aplicada. */
 function Preview({ d, products }: { d: Pick<Discount, 'kind' | 'targetId' | 'targetIds' | 'percent'>; products: Product[] }) {
-  const ex = exampleOf(d, products)
+  const ex = exampleOf(d, products.filter((p) => !p.pricePending))
   if (d.kind === 'cupon')
     return (
       <p className="num rounded-xl bg-sunken px-3 py-2 text-xs font-bold text-ink-soft">

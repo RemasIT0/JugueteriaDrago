@@ -55,11 +55,11 @@ const TOUR: Stop[] = [
     shot: 'inicio',
     spots: [
       { x: 2, y: 11.6, title: 'El menú es un tablero', text: 'Cada sección tiene su color. La ficha blanca marca dónde estás.' },
-      { x: 22.6, y: 17.1, title: 'Vendido hoy', text: 'El total del día, cuántas ventas y el ticket promedio, al momento.' },
+      { x: 22.6, y: 17.3, title: 'Ventas netas de hoy', text: 'El total del día, cuántas ventas y el ticket promedio, al momento.' },
       { x: 88.2, y: 6.4, title: 'Nueva venta', text: 'Un toque y estás en el mostrador, listo para escanear.' },
-      { x: 24.3, y: 32.4, title: 'Temporadas', text: 'Te avisa con tiempo qué pedir antes de Navidad, Reyes o el Día de las Infancias.' },
-      { x: 23.8, y: 41.1, title: 'Dañados y sin llegar', text: 'Lo que el repositor informó en cada entrega, para reclamarle al proveedor.' },
-      { x: 63.5, y: 41.1, title: 'Para reponer', text: 'Los juguetes que se están acabando, del más urgente al menos.' },
+      { x: 24.3, y: 32.9, title: 'Temporadas', text: 'Te avisa con tiempo qué pedir antes de Navidad, Reyes o el Día de las Infancias.' },
+      { x: 23.8, y: 41.6, title: 'Dañados y sin llegar', text: 'Lo que el repositor informó en cada entrega, para reclamarle al proveedor.' },
+      { x: 63.5, y: 41.6, title: 'Para reponer', text: 'Los juguetes que se están acabando, del más urgente al menos.' },
     ],
   },
   {
@@ -83,10 +83,10 @@ const TOUR: Stop[] = [
     lead: 'Las reservas de la tienda online. El cliente paga cuando viene a buscarlas.',
     shot: 'pedidos',
     spots: [
-      { x: 22.1, y: 33.8, title: 'Por retirar', text: 'Las reservas que esperan al cliente. El número rojo del menú te avisa cuántas hay.' },
-      { x: 44.9, y: 33.3, title: 'Búsqueda rápida', text: 'Por el código que tiene el cliente (R-0001), su nombre o su DNI.' },
-      { x: 24, y: 42.8, title: 'Cada reserva', text: 'Quién es, qué se lleva y cuánto paga. Al entregarla se convierte en venta.' },
-      { x: 90, y: 46, title: 'Vencimiento', text: 'Si no viene a tiempo, la reserva vence sola y el stock vuelve a estar disponible.' },
+      { x: 22.1, y: 28.9, title: 'Por retirar', text: 'Las reservas que esperan al cliente. El número rojo del menú te avisa cuántas hay.' },
+      { x: 49.9, y: 28.4, title: 'Búsqueda rápida', text: 'Por el código que tiene el cliente (R-0001), su nombre o su DNI.' },
+      { x: 24, y: 38, title: 'Cada reserva', text: 'Quién es, qué se lleva y cuánto paga. Al entregarla se convierte en venta.' },
+      { x: 90, y: 41.5, title: 'Vencimiento', text: 'Si no viene a tiempo, la reserva vence sola y el stock vuelve a estar disponible.' },
     ],
   },
   {
@@ -96,11 +96,11 @@ const TOUR: Stop[] = [
     lead: 'Llegó mercadería: lo bueno entra al stock y lo demás se le informa al dueño.',
     shot: 'carga',
     spots: [
-      { x: 21, y: 13.8, title: 'Tres formas de cargar', text: 'Recibir una entrega, dar de alta un producto nuevo o importar varios.' },
-      { x: 22.4, y: 26.9, title: 'El proveedor', text: 'De quién es la entrega, para saber a quién reclamarle.' },
-      { x: 22.4, y: 34, title: 'Escanea lo que llegó', text: 'Cada código suma un renglón con su cantidad.' },
-      { x: 57, y: 50, title: 'Dañados y faltantes', text: 'Se anotan en el mismo renglón y le aparecen al dueño en Inicio.' },
-      { x: 74, y: 21.3, title: 'Últimas recepciones', text: 'Qué se recibió, cuándo y quién lo hizo.' },
+      { x: 21, y: 11.1, title: 'Tres formas de cargar', text: 'Recibir una entrega, dar de alta un producto nuevo o importar varios.' },
+      { x: 22.4, y: 24.2, title: 'El proveedor', text: 'De quién es la entrega, para saber a quién reclamarle.' },
+      { x: 22.4, y: 31.3, title: 'Escanea lo que llegó', text: 'Cada código suma un renglón con su cantidad.' },
+      { x: 57, y: 47.3, title: 'Dañados y faltantes', text: 'Se anotan en el mismo renglón y le aparecen al dueño en Inicio.' },
+      { x: 74, y: 18.7, title: 'Últimas recepciones', text: 'Qué se recibió, cuándo y quién lo hizo.' },
     ],
   },
   {
@@ -124,10 +124,10 @@ const TOUR: Stop[] = [
     lead: 'Cada caja se abre con un fondo y un responsable, y se cierra contando lo que hay.',
     shot: 'caja',
     spots: [
-      { x: 22.1, y: 25.8, title: 'Cada caja', text: 'Quién la tiene, desde cuándo y con cuánto empezó.' },
-      { x: 23.2, y: 40.2, title: 'Efectivo esperado', text: 'Cuánto debería haber en el cajón en este momento.' },
-      { x: 33.5, y: 45.3, title: 'Movimientos y cierre', text: 'Ingresos, egresos y el conteo final. Si hay diferencia, se ve al cerrar.' },
-      { x: 20.7, y: 53.8, title: 'Cierres anteriores', text: 'El historial, para revisar cualquier día.' },
+      { x: 22.1, y: 20.9, title: 'Cada caja', text: 'Quién la tiene, desde cuándo y con cuánto empezó.' },
+      { x: 23.2, y: 35.3, title: 'Efectivo esperado', text: 'Cuánto debería haber en el cajón en este momento.' },
+      { x: 33.5, y: 40.4, title: 'Movimientos y cierre', text: 'Ingresos, egresos y el conteo final. Si hay diferencia, se ve al cerrar.' },
+      { x: 20.7, y: 48.9, title: 'Cierres anteriores', text: 'El historial, para revisar cualquier día.' },
     ],
   },
   {
@@ -137,10 +137,10 @@ const TOUR: Stop[] = [
     lead: 'Cuánto vendiste, cuánto ganaste y qué juguetes salen más.',
     shot: 'reportes',
     spots: [
-      { x: 21.8, y: 24, title: 'Elige el período', text: 'Este mes, el pasado, el año o las fechas que quieras.' },
-      { x: 22.1, y: 33.3, title: 'Los números clave', text: 'Vendido, ganancia, comprado y ventas, de un vistazo.' },
-      { x: 22.4, y: 50.4, title: 'Ventas por día', text: 'Para ver qué días se mueve más el local. Con «Ver tabla», los números exactos.' },
-      { x: 22.4, y: 94.7, title: 'Los más vendidos', text: 'Los juguetes que más salen en ese período.' },
+      { x: 21.8, y: 22.2, title: 'Elige el período', text: 'Este mes, el pasado, el año o las fechas que quieras.' },
+      { x: 22.1, y: 31.6, title: 'Los números clave', text: 'Ventas, devoluciones, margen y resultado, de un vistazo.' },
+      { x: 22.4, y: 64.2, title: 'Ventas por día', text: 'Para ver qué días se mueve más el local. Con «Ver tabla», los números exactos.' },
+      { x: 91, y: 13.6, title: 'Exportar', text: 'Descarga las ventas o los productos vendidos en una planilla.' },
     ],
   },
 ]

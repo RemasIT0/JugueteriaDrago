@@ -15,6 +15,7 @@ export const defaultSettings = (): Settings => ({
   ivaRate: 21,
   business: { name: 'DragoToY', cuit: '', address: '', ivaCondition: 'Responsable Inscripto' },
   reservationDays: 3,
+  approvalLimit: 50000,
   cards: structuredClone(DEFAULT_CARDS),
 })
 
