@@ -26,6 +26,9 @@ export const DEFAULT_CARDS: CardPlan[] = [
   { id: 'maestro', name: 'Maestro', credit: false, debit: true, active: true, installments: [] },
 ]
 
+/** Bancos emisores que se sugieren al cobrar (se puede escribir otro). */
+export const BANKS = ['Banco Nación', 'Banco Provincia', 'Banco Ciudad', 'BBVA', 'Brubank', 'Credicoop', 'Galicia', 'HSBC', 'ICBC', 'Macro', 'Mercado Pago', 'Naranja X', 'Patagonia', 'Santander', 'Supervielle', 'Ualá']
+
 const round2 = (n: number) => Math.round(n * 100) / 100
 
 export type Quote = { ok: true; surcharge: number; percent: number; total: number; perInstallment: number; installments: number } | { ok: false; error: string }

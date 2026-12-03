@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef } from 'react'
-import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
+import { createBrowserRouter, Link, Navigate, RouterProvider } from 'react-router-dom'
 import { LuShieldOff as ShieldOff } from 'react-icons/lu'
 import { AppShell } from '@/components/layout/AppShell'
 import { TableSkeleton } from '@/components/ui/Skeleton'
@@ -8,9 +8,9 @@ import SetupPage from '@/features/auth/SetupPage'
 import WelcomePage, { useWelcome } from '@/features/welcome/WelcomePage'
 import InventoryPage from '@/features/inventory/InventoryPage'
 import QuickAddPage from '@/features/quick-add/QuickAddPage'
-import { can, type Permission } from '@/lib/permissions'
+import { type Permission } from '@/lib/permissions'
 import { useAuth, useCan } from '@/stores/auth'
-import type { Role } from '@/types'
+import { homeFor } from '@/lib/home'
 import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
 import { onExternalChange } from '@/services/localDb'
@@ -43,6 +43,7 @@ const StorePage = lazy(() => import('@/features/store/StorePage'))
 /** Muestra la sección solo si el rol tiene el permiso; si no, explica por qué. */
 function Guard({ p, else: to, children }: { p: Permission; else?: string; children: React.ReactNode }) {
   const allowed = useCan(p)
+  const home = homeFor(useAuth((s) => s.user?.role))
   if (!allowed && to) return <Navigate to={to} replace />
   if (!allowed)
     return (
@@ -50,13 +51,16 @@ function Guard({ p, else: to, children }: { p: Permission; else?: string; childr
         <ShieldOff className="size-10 text-ink-soft" strokeWidth={1.8} aria-hidden />
         <p className="text-lg font-black">Tu usuario no tiene acceso a esta sección</p>
         <p className="max-w-sm text-sm font-semibold text-ink-soft">Si necesitas acceso, pídele al dueño que cambie tu rol en Usuarios.</p>
+        <Link to={home} className="inline-flex h-11 items-center rounded-2xl bg-ink px-5 text-sm font-black text-ground">Ir a mi inicio</Link>
       </div>
     )
   return <Suspense fallback={<TableSkeleton rows={4} />}>{children}</Suspense>
 }
 
-/** Pantalla de arranque de cada rol: el vendedor en el mostrador, el repositor cargando mercadería. */
-const START: Partial<Record<Role, string>> = { vendedor: '/vender', repositor: '/carga' }
+/** Una dirección que no existe lleva a la pantalla de inicio del rol. */
+function GoHome() {
+  return <Navigate to={homeFor(useAuth((s) => s.user?.role))} replace />
+}
 
 const router = createBrowserRouter([
   {
@@ -80,7 +84,7 @@ const router = createBrowserRouter([
       { path: '/configuracion', element: <Guard p="ajustes.gestionar"><SettingsPage /></Guard> },
       { path: '/tareas', element: <Guard p="inventario.ver"><TeamTasksPage /></Guard> },
       { path: '/ayuda', element: <Suspense fallback={<TableSkeleton rows={4} />}><HelpPage /></Suspense> },
-      { path: '*', element: <Navigate to="/" replace /> },
+      { path: '*', element: <GoHome /> },
     ],
   },
 ])
@@ -161,12 +165,10 @@ function Panel() {
     // Con la sesión abierta: abrir el sistema arranca en Inicio; recargar la página (F5) no.
     const reloaded = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload'
     if (!justLoggedIn && reloaded) return
-    // El vendedor arranca en Vender (su pantalla de trabajo); el dueño, en Inicio.
-    if (window.location.pathname === '/' && !window.location.search) {
-      const role = useAuth.getState().user?.role ?? 'dueno'
-      // El Admin (que no maneja el local) arranca en Usuarios.
-      void router.navigate(START[role] ?? (can(role, 'inventario.ver') ? '/inicio' : '/usuarios'), { replace: true })
-    }
+    // Al ingresar, siempre a la pantalla de inicio del rol (aunque otra persona haya dejado otra sección abierta).
+    // Con la sesión ya iniciada se respeta la dirección pedida; la raíz también lleva al inicio.
+    if (justLoggedIn || (window.location.pathname === '/' && !window.location.search))
+      void router.navigate(homeFor(useAuth.getState().user?.role ?? 'dueno'), { replace: true })
   }, [phase])
 
   // Si en otra pestaña (la tienda) hubo una venta, se refrescan stock y ventas sin recargar.

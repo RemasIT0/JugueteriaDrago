@@ -298,6 +298,9 @@ export interface PaymentPart {
   card?: string | null
   installments?: number
   reference?: string
+  /** Tarjeta: banco emisor y últimos 4 dígitos. Nunca el número completo, el código ni el PIN. */
+  bank?: string
+  last4?: string
   /** El operador comprobó el movimiento en su terminal o aplicación. */
   verified?: boolean
 }

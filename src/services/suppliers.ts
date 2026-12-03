@@ -119,23 +119,46 @@ export const supplierClaimsApi = {
   async request(id: string, request: 'cambio' | 'reembolso'): Promise<SupplierClaim> {
     if (cloud) return rpc('supplier_claim_request', { p_id: id, p_request: request })
     requirePermission('proveedores.gestionar')
-    const c = (await loadDb()).supplierClaims.find((x) => x.id === id)
+    const db = await loadDb()
+    const c = db.supplierClaims.find((x) => x.id === id)
     if (!c) throw new ApiError(404, 'El reclamo ya no existe')
     if (c.status !== 'pendiente') throw new ApiError(409, 'Ese reclamo ya estaba cerrado')
     c.request = request
+    // Elegir qué pedir confirma el daño.
+    const asked = db.stockRequests.find((r) => r.claimId === c.id && r.status === 'pendiente')
+    if (asked) {
+      Object.assign(asked, { status: 'aprobada', resolvedAt: new Date().toISOString(), resolvedBy: currentUser()?.name ?? 'Usuario', resolution: `Pide ${request}` })
+      await save('stockRequests')
+    }
     await save('supplierClaims')
     await audit('Reclamo a proveedor', `${c.supplierName} · ${c.qty}× ${c.productName} · pide ${request}`)
     return view(c)
   },
 
-  /** El repositor recibe los reemplazos de un cambio pedido: entran al stock (0023). */
-  async receive(id: string, units: number): Promise<SupplierClaim> {
-    if (cloud) return rpc('supplier_claim_receive', { p_id: id, p_units: units })
+  /** El repositor recibe los reemplazos de un cambio: los que llegaron bien entran al stock; los que llegaron mal vuelven al dueño (0026). */
+  async receive(id: string, units: number, damaged = 0, damageNote = ''): Promise<SupplierClaim> {
+    if (cloud) return rpc('supplier_claim_receive', { p_id: id, p_units: units, ...(damaged ? { p_damaged: damaged, p_damage_note: damageNote } : {}) })
     requirePermission('productos.reponer')
     const db = await loadDb()
     const c = db.supplierClaims.find((x) => x.id === id)
-    if (!(units >= 1)) throw new ApiError(400, 'Anota al menos una unidad')
-    if (c?.status === 'pendiente' && c.request !== 'cambio') throw new ApiError(409, 'Ese reclamo no espera un cambio')
+    if (!(units >= 0) || !(damaged >= 0) || !(units + damaged >= 1)) throw new ApiError(400, 'Anota al menos una unidad')
+    if (!c) throw new ApiError(404, 'El reclamo ya no existe')
+    if (c.status !== 'pendiente') throw new ApiError(409, 'Ese reclamo ya estaba cerrado')
+    if (c.request !== 'cambio') throw new ApiError(409, 'Ese reclamo no espera un cambio')
+    if (units + damaged > c.qty) throw new ApiError(400, `Pueden llegar entre 1 y ${c.qty} unidades`)
+    if (damaged) {
+      if (damageNote.trim().length < 3) throw new ApiError(400, 'Marca qué daño tiene el reemplazo')
+      const note = `El cambio también llegó mal: ${damageNote.trim()}`.slice(0, 300)
+      if (damaged === c.qty) Object.assign(c, { request: 'sin definir', note })
+      else {
+        // Lo que llegó mal va en un reclamo aparte para que el dueño vuelva a decidir.
+        db.supplierClaims.unshift({ ...c, id: uid('rcl'), qty: damaged, request: 'sin definir', note, createdAt: new Date().toISOString(), userName: currentUser()?.name ?? 'Usuario' })
+        c.qty -= damaged
+      }
+      await save('supplierClaims')
+      await audit('Reemplazo en mal estado', `${c.supplierName} · ${damaged}× ${c.productName} · ${damageNote.trim()}`)
+    }
+    if (!units) return view(c)
     return closeClaim(db, id, 'resuelto', `Cambio: entraron ${units} al stock`, units)
   },
 

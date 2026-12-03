@@ -22,6 +22,8 @@ export interface SavedTicket {
   paymentRows?: PaymentRow[]
   split?: boolean
   paymentReference?: string
+  /** Banco y últimos 4 dígitos (nunca el número de la tarjeta). */
+  cardDetail?: { bank?: string; last4?: string }
 }
 
 /** Un ticket olvidado de otro día no se recupera. */

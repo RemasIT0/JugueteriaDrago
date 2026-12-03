@@ -3,6 +3,7 @@
  * (nunca al stock vendible) y lo que faltó queda pendiente. En la nube lo garantiza la base (0014) en una
  * sola transacción; en modo local se aplican las mismas reglas aquí, sin guardar nada si algo falla.
  */
+import { can } from '@/lib/permissions'
 import { uid } from '@/lib/format'
 import type { PendingReception, Reception, ReceptionItem, SupplierClaim } from '@/types'
 import { audit } from './audit'
@@ -76,7 +77,7 @@ export function createReception(db: Tables, input: ReceptionInput, purchaseId?: 
     if (l.damaged > 0) {
       const c: SupplierClaim = {
         id: uid('rcl'), supplierId: sp.id, supplierName: sp.name, productId: p.id, productName: p.name, qty: l.damaged, unitCost: p.cost,
-        request: input.request, note: `${l.damageNote.trim().slice(0, 300)} · recepción ${label}${reference ? ` (remito ${reference})` : ''}`,
+        request: can(me?.role, 'proveedores.gestionar') ? input.request : 'sin definir', note: `${l.damageNote.trim().slice(0, 300)} · recepción ${label}${reference ? ` (remito ${reference})` : ''}`,
         stockDiscounted: false, status: 'pendiente', resolution: '', createdAt: at, userName: me?.name ?? 'Usuario', resolvedAt: null, resolvedByName: null,
         receptionId: rec.id, creditSaleId: null,
       }

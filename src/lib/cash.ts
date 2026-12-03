@@ -1,4 +1,5 @@
 import { formatPrice } from './format'
+import type { CashMethodTotal, PaymentMethod } from '@/types'
 /**
  * Diferencia de caja a partir de la cual la nota es obligatoria (en pesos).
  * Es un umbral de seguridad para el cierre: un error de tipeo o un faltante real tienen que quedar explicados.
@@ -18,5 +19,17 @@ export const money = (v: string) => {
   const n = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t)
   return Number.isFinite(n) ? n : NaN
 }
+/** Lo cobrado, separado como se controla: el efectivo contra el cajón, las tarjetas contra la terminal y el resto contra cada cuenta. */
+const GROUPS: { label: string; methods: PaymentMethod[] }[] = [
+  { label: 'Efectivo', methods: ['efectivo'] },
+  { label: 'Tarjetas', methods: ['debito', 'credito'] },
+  { label: 'Transferencias y Mercado Pago', methods: ['transferencia', 'mercadopago'] },
+]
+export const methodGroups = (by: CashMethodTotal[]) =>
+  GROUPS.map((g) => {
+    const rows = by.filter((m) => g.methods.includes(m.method))
+    return { label: g.label, rows, amount: rows.reduce((a, m) => a + Math.round(m.amount * 100), 0) / 100 }
+  }).filter((g) => g.rows.length)
+
 export const diffText = (d: number) => (Math.abs(d) < 0.005 ? 'Sin diferencia' : d > 0 ? `Sobran ${formatPrice(d)}` : `Faltan ${formatPrice(-d)}`)
 export const diffTone = (d: number) => (Math.abs(d) < 0.005 ? 'text-turquesa-ink' : d > 0 ? 'text-sol-ink' : 'text-peligro')

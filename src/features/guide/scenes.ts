@@ -91,7 +91,7 @@ export const SCENES: Record<string, Scene> = {
       [b('input', 'c', ['Efectivo contado', 'Efectivo contado', '$ 38.000']), b('btn', 'cerrar', ['Cerrar caja', 'Cerrar caja', 'Cerrar caja', 'Cerrada'], { color: 'lila' }), b('note', 'd', 'Sin diferencia', { from: 3 })],
     ],
     steps: [
-      { on: 'abrir', say: 'Abre la caja con el fondo que fijó el dueño.' },
+      { on: 'abrir', say: 'El dueño abre la caja con el fondo y elige quién cobra.' },
       { on: 'm', say: 'Anota cada ingreso o egreso con su motivo.' },
       { on: 'c', say: 'Al terminar, cuenta el efectivo y escríbelo.' },
       { on: 'd', say: 'Al cerrar ves si sobra o falta.' },

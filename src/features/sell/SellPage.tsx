@@ -24,7 +24,9 @@ import clsx from 'clsx'
 import { Button, Kbd } from '@/components/ui/Button'
 import { Field, Input } from '@/components/ui/Field'
 import { CardPicker, CashChange } from '@/components/ui/PayExtras'
+import { CardFields, type PayDetail } from '@/components/ui/CardFields'
 import { CombinedPayment, parsePaymentRows, startCombined } from '@/components/ui/CombinedPayment'
+import { collectPayment, demoPayments, type Approved } from '@/lib/demoTerminal'
 import { paymentSummary, quotePayments } from '@/lib/payments'
 import { money } from '@/lib/cash'
 import { paymentDetail, quote } from '@/lib/cards'
@@ -43,7 +45,7 @@ import { clearTicket, loadHeld, loadTicket, MAX_HELD, saveHeld, saveTicket, type
 import { ask, askText } from '@/lib/ask'
 import { useInventory } from '@/stores/inventory'
 import { useSales } from '@/stores/sales'
-import type { InvoiceType, PaymentMethod, Sale } from '@/types'
+import type { InvoiceType, PaymentMethod, Sale, PaymentPart } from '@/types'
 import { RegisterPicker, useDeviceRegister } from '@/features/cash/RegisterPicker'
 import { SellTabs } from './SellTabs'
 import { ApiError } from '@/services/http'
@@ -90,6 +92,7 @@ export default function SellPage() {
   const [lines, setLines] = useState<Line[]>(() => saved?.lines ?? [])
   const [pay, setPay] = useState<PaymentMethod>(() => saved?.pay ?? 'efectivo')
   const [card, setCard] = useState<string | null>(() => saved?.card ?? null)
+  const [cardDetail, setCardDetail] = useState<PayDetail>(() => saved?.cardDetail ?? {})
   const [installments, setInstallments] = useState(() => saved?.installments ?? 1)
   const [cash, setCash] = useState('')
   const [split, setSplit] = useState(saved?.split ?? false)
@@ -126,6 +129,7 @@ export default function SellPage() {
   })
   // Identificador del cobro en curso: si se toca «Cobrar» dos veces o se reintenta tras un corte,
   // la base reconoce el mismo cobro y no registra otra venta. Cambia apenas cambia el ticket.
+  const approvals = useRef(new Map<string, Approved>())
   const requestId = useRef<string | null>(saved?.requestId ?? null)
 
   // Cambio o devolución
@@ -146,7 +150,7 @@ export default function SellPage() {
   useEffect(() => {
     if (original) return
     if (!lines.length) return clearTicket(userId)
-    saveTicket(userId, { lines, pay, card, installments, invoice, name, doc, coupon, split, paymentRows, paymentReference, requestId: requestId.current })
+    saveTicket(userId, { lines, pay, card, installments, invoice, name, doc, coupon, split, paymentRows, paymentReference, cardDetail, requestId: requestId.current })
   }, [userId, lines, pay, card, installments, invoice, name, doc, coupon, original])
 
   useEffect(() => saveHeld(userId, held), [userId, held])
@@ -361,12 +365,14 @@ export default function SellPage() {
   }
 
   const reset = () => {
+    approvals.current.clear()
     setRemoved(null)
     setLines([])
     setCash('')
     setSplit(false)
     setPaymentRows(startCombined())
     setPaymentReference('')
+    setCardDetail({})
     setName('')
     setDoc('')
     setCoupon(null)
@@ -385,7 +391,7 @@ export default function SellPage() {
   // ── Tickets en espera: atender a otro cliente sin perder el ticket armado ──
   const clampLines = (ls: Line[]) =>
     ls.filter((l) => byId.has(l.productId)).map((l) => ({ ...l, qty: Math.min(l.qty, byId.get(l.productId)!.stock) })).filter((l) => l.qty > 0)
-  const current = () => ({ lines, pay, card, installments, invoice, name, doc, coupon, split, paymentRows, paymentReference })
+  const current = () => ({ lines, pay, card, installments, invoice, name, doc, coupon, split, paymentRows, paymentReference, cardDetail })
   const clearCurrent = () => { setEmptied(current()); reset() }
   const nextLabel = (list: HeldTicket[]) => {
     for (let n = 1; ; n++) if (!list.some((h) => h.label === `Cliente ${n}`)) return `Cliente ${n}`
@@ -413,6 +419,7 @@ export default function SellPage() {
     setSplit(!!t.split)
     setPaymentRows(t.paymentRows ?? startCombined())
     setPaymentReference(t.paymentReference ?? '')
+    setCardDetail(t.cardDetail ?? {})
     setCash('')
     setError(null)
     setDone(null)
@@ -434,6 +441,7 @@ export default function SellPage() {
   const charging = useRef(false)
   // Con varias cajas, la venta se registra en la caja elegida en este equipo.
   const deviceRegister = useDeviceRegister()
+  const registerReady = !deviceRegister.enabled || deviceRegister.open
   const charge = async () => {
     if (charging.current) return
     charging.current = true
@@ -450,6 +458,17 @@ export default function SellPage() {
       setError(`Faltan ${formatPrice(-change)}: el cliente pagó menos que el total.`)
       return
     }
+    // Se cobra de verdad (no es una devolución de dinero): sin pago aprobado no hay venta.
+    let single: PaymentPart = { method: pay, amount: original ? net : chargeTotal, card, installments: original ? 1 : installments, reference: paymentReference.trim() || undefined, ...cardDetail }
+    let paid = parts
+    const collect = async () => {
+      if (original && net <= 0) return true
+      const charged = await collectPayment({ pay: single, cards: settings?.cards ?? [], parts, quoted: splitQuote?.ok ? splitQuote.payments : undefined }, approvals.current)
+      if (!charged.ok) return setError(charged.error), false
+      single = charged.pay
+      paid = charged.parts
+      return true
+    }
     if (original) {
       if (!returnMode) return setError('Elige devolución o cambio.')
       if (returnMode === 'cambio' && !rows.length) return setError('Agrega el juguete que se lleva.')
@@ -458,6 +477,7 @@ export default function SellPage() {
       // Para reclamar al proveedor hace falta decir qué daño tiene.
       if (Object.values(returns).some((r) => r.qty > 0 && r.claim && !damageOk(r.damage ?? emptyDamage())))
         return setError('Marca qué daño tiene lo que se reclama al proveedor (roto, faltan piezas…).')
+      if (!(await collect())) return
       setBusy(true)
       requestId.current ??= opId()
       let savedEvidence = false
@@ -478,8 +498,10 @@ export default function SellPage() {
             })),
           items: rows.map((r) => ({ productId: r.productId, qty: r.qty })),
           paymentMethod: parts?.[0]?.method ?? pay,
-          payments: parts,
-          paymentReference: paymentReference.trim() || undefined,
+          payments: paid,
+          paymentReference: single.reference,
+          card: net > 0 ? single.card : null,
+          cardDetail: { bank: single.bank, last4: single.last4 },
           reason,
           registerId: deviceRegister.register?.id ?? null,
           outOfWindow: !!original.outOfWindow,
@@ -514,9 +536,10 @@ export default function SellPage() {
       return
     }
     if (!split && !payQuote.ok) return setError(payQuote.error)
+    if (!(await collect())) return
     setBusy(true)
     requestId.current ??= opId()
-    saveTicket(userId, { lines, pay, card, installments, invoice, name, doc, coupon, split, paymentRows, paymentReference, requestId: requestId.current })
+    saveTicket(userId, { lines, pay, card, installments, invoice, name, doc, coupon, split, paymentRows, paymentReference, cardDetail, requestId: requestId.current })
     const digits = doc.replace(/\D/g, '')
     const input: CheckoutInput = {
       requestId: requestId.current,
@@ -525,8 +548,9 @@ export default function SellPage() {
       couponCode: coupon?.code,
       customer: { name: name.trim() || 'Consumidor final', email: '', docType: invoice === 'A' ? 'CUIT' : digits ? 'DNI' : '', doc: digits },
       paymentMethod: split ? 'efectivo' : pay,
-      payments: parts,
-      paymentReference: paymentReference.trim() || undefined,
+      payments: paid,
+      paymentReference: single.reference,
+      cardDetail: { bank: single.bank, last4: single.last4 },
       card: split ? null : card,
       installments: split ? 1 : installments,
       invoiceType: invoice,
@@ -586,7 +610,7 @@ export default function SellPage() {
     const t = setTimeout(() => setArmed(false), 4000)
     return () => clearTimeout(t)
   }, [armed])
-  const canCharge = showTotals && (!exchange || !!returnMode) && !busy && splitOk && (!exchange || (returningUnits > 0 && (returnMode !== 'cambio' || rows.length > 0)))
+  const canCharge = showTotals && registerReady && (!exchange || !!returnMode) && !busy && splitOk && (!exchange || (returningUnits > 0 && (returnMode !== 'cambio' || rows.length > 0)))
   const keys = useRef<(e: KeyboardEvent) => void>(() => {})
   keys.current = (e) => {
     if (!['F2', 'F4', 'F9'].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return
@@ -1024,14 +1048,14 @@ export default function SellPage() {
               {(!exchange || net !== 0) && (
                 <div className="flex flex-col gap-2">
                   {exchange && net < 0 && <span className="text-xs font-extrabold text-ink-soft">Se devuelve con</span>}
-                  {split ? <CombinedPayment rows={paymentRows} onChange={setPaymentRows} base={exchange ? Math.abs(net) : newTotal} cards={settings?.cards ?? []} exchange={exchange} /> : <>
+                  {split ? <CombinedPayment rows={paymentRows} onChange={setPaymentRows} base={exchange ? Math.abs(net) : newTotal} cards={settings?.cards ?? []} exchange={exchange} refund={exchange && net <= 0} /> : <>
                   <div role="radiogroup" aria-label="Medio de pago" className="grid grid-cols-3 gap-1.5">
                     {PAYMENTS.map((m) => (
                       <button
                         key={m.id}
                         role="radio"
                         aria-checked={pay === m.id}
-                        onClick={() => (setPay(m.id), setCard(null), setInstallments(1))}
+                        onClick={() => (setPay(m.id), setCard(null), setInstallments(1), setCardDetail({}), setPaymentReference(''), setError(null))}
                         className={clsx('h-9 truncate rounded-xl border-2 px-1 text-sm font-extrabold transition-colors', pay === m.id ? 'border-ink bg-ink text-ground' : 'border-line text-ink-soft hover:text-ink')}
                       >
                         {m.label}
@@ -1042,20 +1066,30 @@ export default function SellPage() {
                       Dividir pago
                     </button>
                   </div>
-                  {!exchange && settings && (
+                  {(!exchange || net > 0) && settings && (
                     <CardPicker
                       cards={settings.cards ?? []}
                       method={pay}
                       card={card}
                       installments={installments}
                       base={newTotal}
-                      onChange={(v) => (setCard(v.card), setInstallments(v.installments))}
+                      brandOnly={exchange}
+                      onChange={(v) => (setCard(v.card), setInstallments(v.installments), setError(null))}
                     />
                   )}
-                  {pay !== 'efectivo' && <div className="flex flex-col gap-1">
-                    <Input aria-label="Referencia externa" placeholder="Referencia externa (opcional)" maxLength={120} value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} />
-                    <p className="text-xs font-semibold text-ink-soft">El sistema registra el pago. Verifícalo en la terminal o aplicación.</p>
-                  </div>}
+                  {(!exchange || net !== 0) && (
+                    <CardFields
+                      method={pay}
+                      amount={Math.abs(exchange ? net : chargeTotal)}
+                      detail={cardDetail}
+                      reference={paymentReference}
+                      onDetail={(d) => (setCardDetail(d), setError(null))}
+                      onReference={(v) => (setPaymentReference(v), setError(null))}
+                      label="la tarjeta u operación"
+                      optional={exchange && net < 0}
+                      demo={demoPayments && !(exchange && net < 0)}
+                    />
+                  )}
                   </>}
                   {split && <Button size="sm" variant="ghost" className="self-start" onClick={() => { setSplit(false); setCash('') }}>Usar un solo medio</Button>}
                   {cashDue > 0 && (!exchange || net > 0) && <CashChange total={cashDue} value={cash} onChange={setCash} />}
@@ -1154,9 +1188,9 @@ export default function SellPage() {
               )}
 
               <div ref={chargeRef} className="flex flex-col">
-                <Button variant={exchange && net < 0 ? 'danger' : 'primary'} className="h-14 text-lg lg:h-12" disabled={busy || !splitOk || (exchange && (!returningUnits || (returnMode === 'cambio' && !rows.length)))} onClick={() => void charge()}>
-                  {busy ? <Loader2 className="size-5 animate-spin" /> : exchange ? <Repeat className="size-5" aria-hidden /> : <Check className="size-5" strokeWidth={3} aria-hidden />} {armed ? `F9 otra vez: ${actionLabel.toLowerCase()}` : actionLabel}
-                  {!armed && <Kbd className="hidden lg:inline-flex">F9</Kbd>}
+                <Button variant={exchange && net < 0 ? 'danger' : 'primary'} className="h-14 text-lg lg:h-12" disabled={busy || !registerReady || !splitOk || (exchange && (!returningUnits || (returnMode === 'cambio' && !rows.length)))} onClick={() => void charge()}>
+                  {busy ? <Loader2 className="size-5 animate-spin" /> : exchange ? <Repeat className="size-5" aria-hidden /> : <Check className="size-5" strokeWidth={3} aria-hidden />} {!registerReady ? (deviceRegister.register?.session ? 'Caja de otra persona' : 'Caja cerrada') : armed ? `F9 otra vez: ${actionLabel.toLowerCase()}` : actionLabel}
+                  {!armed && registerReady && <Kbd className="hidden lg:inline-flex">F9</Kbd>}
                 </Button>
               </div>
             </>

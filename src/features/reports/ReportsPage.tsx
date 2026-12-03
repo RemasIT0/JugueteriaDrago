@@ -1,3 +1,4 @@
+import type { SalePayment } from '@/types'
 import { LuDownload as Download, LuTriangleAlert as AlertTriangle, LuArrowDownRight as ArrowDownRight, LuArrowUpRight as ArrowUpRight, LuCalendarRange as CalendarRange, LuWallet as Wallet, LuLoaderCircle as Loader2, LuPlus as Plus, LuReceiptText as Receipt, LuTable2 as Table2, LuTarget as Target, LuTrash2 as Trash2, LuTrendingDown as TrendingDown, LuTrendingUp as TrendingUp } from 'react-icons/lu'
 import { useEffect, useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -17,7 +18,7 @@ import { ReportTabs } from './ReportTabs'
 import { purchasesApi } from '@/services/purchases'
 import { downloadCsv, fileDate } from '@/lib/csv'
 import { invoiceLabel } from '@/services/commerce'
-import { paymentSummary } from '@/lib/payments'
+import { paymentEntries, paymentNames, paymentSummary } from '@/lib/payments'
 
 const G: { id: Granularity; label: string; hint: string }[] = [
   { id: 'dia', label: 'Día', hint: 'últimos 14 días' },
@@ -131,14 +132,26 @@ export default function ReportsPage() {
     const t = new Date(s.at).getTime()
     return t >= rangeFrom && t < rangeTo
   }
+  const cardName = (id?: string | null) => (id ? (settings?.cards?.find((c) => c.id === id)?.name ?? id) : '')
+  const fromParts = (x: { payments?: SalePayment[] | null }, get: (p: SalePayment) => string | undefined) => (x.payments ?? []).map(get).filter(Boolean).join(' / ')
+  const byPay = Object.values(
+    done.filter(inRange).flatMap((x) => paymentEntries(x).map((p) => ({ ...p, brand: cardName(('card' in p && p.card) || (x.payments ? null : x.card)) })))
+      .reduce<Record<string, { label: string; count: number; amount: number }>>((acc, p) => {
+        const label = paymentNames[p.method] + (p.brand ? ` ${p.brand}` : '')
+        const row = (acc[label] ??= { label, count: 0, amount: 0 })
+        row.count++
+        row.amount = Math.round((row.amount + p.amount) * 100) / 100
+        return acc
+      }, {}),
+  ).sort((a, b) => b.amount - a.amount)
   const exportSales = () => {
     const list = done.filter(inRange).sort((a, b) => a.at.localeCompare(b.at))
     downloadCsv(`ventas-${fileDate()}.csv`, [
-      ['Fecha', 'Hora', 'Comprobante', 'Operación', 'Canal', 'Cliente', 'Documento', 'Medio de pago', 'Tarjeta', 'Cuotas', 'Artículos', 'Subtotal', 'Descuentos', 'Recargo', 'Total', 'IVA contenido'],
+      ['Fecha', 'Hora', 'Comprobante', 'Operación', 'Canal', 'Cliente', 'Documento', 'Medio de pago', 'Tarjeta', 'Banco', 'Últimos 4', 'Operación', 'Cuotas', 'Artículos', 'Subtotal', 'Descuentos', 'Recargo', 'Total', 'IVA contenido'],
       ...list.map((x) => [
         new Date(x.at).toLocaleDateString('es-AR'), new Date(x.at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }), invoiceLabel(x),
         x.reversal ? 'Anulación' : x.creditFor ? 'Devolución' : 'Venta', x.channel === 'tienda' ? 'Tienda online' : 'Mostrador', x.customer.name, x.customer.doc, paymentSummary(x, settings?.cards),
-        x.card ? (settings?.cards?.find((c) => c.id === x.card)?.name ?? x.card) : '', x.installments ?? 1,
+        fromParts(x, (p) => cardName(p.card)) || cardName(x.card), fromParts(x, (p) => p.bank), fromParts(x, (p) => p.last4), fromParts(x, (p) => p.reference), x.installments ?? 1,
         x.items.map((i) => `${i.qty}× ${i.name}`).join(', '), x.subtotal, x.discountTotal, x.surcharge ?? 0, x.total, x.iva,
       ]),
     ])
@@ -243,6 +256,35 @@ export default function ReportsPage() {
         <Stat label="Resultado económico estimado" value={formatPrice(profit.cur.result)} sub="Margen bruto menos gastos fijos estimados" />
       </section>
       {profit.cur.salesWithoutCost > 0 && <p role="status" className="rounded-xl bg-sol-wash p-3 text-sm font-bold text-sol-ink">{formatPrice(profit.cur.salesWithoutCost)} en ventas sin costo registrado. El margen excluye esas unidades.</p>}
+
+      <section className="flex flex-col gap-3 rounded-3xl bg-surface p-5 shadow-card sm:p-6" aria-labelledby="rp-medios">
+        <div>
+          <h2 id="rp-medios" className="font-black">Cobros por medio de pago</h2>
+          <p className="text-sm font-semibold text-ink-soft">Con devoluciones y anulaciones descontadas. Las tarjetas se separan por marca.</p>
+        </div>
+        {byPay.length === 0 ? (
+          <Empty text="Todavía no hay cobros en este rango." />
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs font-extrabold text-ink-soft">
+                <th className="pb-2 font-extrabold">Medio</th>
+                <th className="pb-2 text-right font-extrabold">Operaciones</th>
+                <th className="pb-2 text-right font-extrabold">Importe</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {byPay.map((r) => (
+                <tr key={r.label}>
+                  <td className="py-2.5 font-extrabold">{r.label}</td>
+                  <td className="num py-2.5 text-right">{r.count}</td>
+                  <td className={clsx('num py-2.5 text-right font-black', r.amount < 0 && 'text-peligro')}>{formatPrice(r.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
 
       <section className="flex flex-col gap-4 rounded-3xl bg-surface p-5 shadow-card sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">

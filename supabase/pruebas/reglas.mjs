@@ -180,17 +180,18 @@ check('9b. Dos cajas creadas; no se repite el nombre', !!c1 && !!c2 && !dup.ok, 
 const noReg = await sell({}, 'caja-0')
 check('9c. Con cajas creadas, el mostrador exige elegir caja', !noReg.ok && /Elige en qué caja/.test(noReg.error), noReg.error ?? 'vendió sin caja')
 await as(SELLER)
-// El vendedor intenta abrir con otro monto: la base usa el fondo fijado por el dueño.
-const op1 = await call(`select register_open($1, 99999) r`, [c1])
+const op1v = await call(`select register_open($1, 99999) r`, [c1])
 await as(OWNER)
+const op1x = await call(`select register_open($1, 5000, $2) r`, [c2, SELLER])
+const op1 = await call(`select register_open($1, 5000, $2) r`, [c1, SELLER])
 const op1b = await call(`select register_open($1, 0) r`, [c1])
-check('9o. El vendedor abre con el fondo que fijó el dueño ($5.000), no con el que escribe', op1.ok && Number(op1.rows[0].r.openingCash) === 5000, op1.error ?? `fondo ${op1.rows[0].r.openingCash}`)
+check('9o. La caja la abre el dueño, a nombre de un vendedor habilitado', !op1v.ok && /dueño/.test(op1v.error) && !op1x.ok && /no está habilitado/.test(op1x.error) && op1.ok && op1.rows[0].r.responsibleName === 'Juan' && Number(op1.rows[0].r.openingCash) === 5000, op1.error ?? `fondo ${op1.rows[0].r.openingCash}`)
 const fundOpen = await call(`select register_save($1::jsonb) r`, [JSON.stringify({ id: c1, name: 'Caja 1', userIds: [SELLER], openingFund: 1 })])
 check('9p. Con la caja abierta no se cambia el fondo inicial', !fundOpen.ok && /abierta/.test(fundOpen.error), fundOpen.error ?? 'lo cambió')
-check('9d. El vendedor abre Caja 1; nadie más puede abrirla a la vez', op1.ok && !op1b.ok && /ya está abierta por Juan/.test(op1b.error), op1.error ?? op1b.error)
+check('9d. Una caja abierta no se abre otra vez', op1.ok && !op1b.ok && /ya está abierta por Juan/.test(op1b.error), op1.error ?? op1b.error)
 await as(SELLER)
 const op2 = await call(`select register_open($1, 0) r`, [c2])
-check('9e. El vendedor no abre una caja para la que no está autorizado', !op2.ok && /No estás habilitado/.test(op2.error), op2.error ?? 'la abrió')
+check('9e. El vendedor no abre una caja para la que no está autorizado', !op2.ok && /dueño/.test(op2.error), op2.error ?? 'la abrió')
 const sid = op1.rows[0].r.id
 const s9a = await sell({ registerId: c1 }, 'caja-1')
 const s9b = await sell({ registerId: c1, paymentMethod: 'debito' }, 'caja-2')
@@ -402,6 +403,9 @@ const afterExpiry16 = await one('select status, void_reason, (select stock from 
 check('16a. Prórroga del dueño y permiso del repositor', extension16.ok && Date.parse(extension16.rows[0].r.expiresAt) - Date.parse(reserve16.expiresAt) === 172800000 && !denied16.ok, denied16.error ?? 'ok')
 check('16b. Vencimiento automático conserva historial y repone exactamente una vez', !deniedPickup16.ok && afterExpiry16.status === 'cancelada' && afterExpiry16.void_reason === 'Venció sin retirar' && afterExpiry16.stock === beforeExpiry16 + 1 && secondExpiry16 === 0, JSON.stringify(afterExpiry16))
 
+// Solo cobra el responsable (0028): la caja abierta pasa a nombre de quien opera en cada prueba.
+const hand = (id) => db.query('update register_sessions set responsible_id = $1 where register_id = $2 and closed_at is null', [id, c1])
+await hand(SELLER)
 const price17 = Number((await one('select price from products where id = $1', ['p3'])).price)
 const stock17 = (await one('select stock from products where id = $1', ['p3'])).stock
 const post17 = (id, payments) => call('select checkout($1::jsonb) r', [JSON.stringify({channel:'mostrador', items:[{productId:'p3',qty:1}], customer:{name:'Pago ficticio',email:'',doc:''}, paymentMethod:'efectivo',invoiceType:'B',requestId:id,registerId:c1,payments})])
@@ -461,7 +465,9 @@ const seen19 = (await one('select team_requests_list() r')).r
 const allowed19 = await call('select team_authorized_sale($1) r',[authId19])
 await db.query("insert into register_users(register_id,user_id) values ($1,$2) on conflict do nothing",[c1,CASHIER])
 const cash19 = await call('select exchange($1::jsonb) r',[JSON.stringify({saleId:old19.id,returns:[{productId:'p3',qty:1,condition:'apto'}],items:[],paymentMethod:'efectivo',reason:'Excepción concedida',authorizationId:authId19,registerId:c1,requestId:'cash-other'})])
+await hand(CASHIER)
 const use19 = await call('select exchange($1::jsonb) r',[JSON.stringify({saleId:old19.id,returns:[{productId:'p3',qty:1,condition:'apto'}],items:[],paymentMethod:'transferencia',reason:'Excepción concedida',authorizationId:authId19,registerId:c1,requestId:'authorized-exchange'})])
+await hand(SELLER)
 const after19 = await call('select team_authorized_sale($1) r',[authId19])
 check('19a. Recuento y autorización aparecen al solicitante sin duplicar ni ampliar permisos', resolveCount19.ok && !before19.ok && !deniedResolve19.ok && approved19.ok && duplicate19.rows[0].r.id === authId19 && seen19.some((r) => r.id === countId19 && r.status === 'resuelta'), deniedResolve19.error ?? 'ok')
 check('19b. Autorización limitada a la venta y consumida en la misma operación', !cash19.ok && /responsable/.test(cash19.error) && allowed19.ok && allowed19.rows[0].r.authorizationId === authId19 && use19.ok && !after19.ok, use19.error ?? 'ok')
@@ -527,7 +533,7 @@ const twice21 = await call('select supplier_claim_receive($1, 2) r', [cl21.id])
 const rest21 = (await db.query(`select id, qty, status, request from supplier_claims where reception_id = $1 order by status`, [ext21.r.id])).rows
 const s21b = (await one(`select stock from products where id = 'p3'`)).stock
 check('21d. El dueño pide el cambio y el repositor lo recibe: lo que falta sigue pendiente', !early21.ok && !ask21x.ok && ask21.ok && part21.ok && !twice21.ok && s21b === s21 + 2 && rest21.length === 2 && rest21.some((x) => x.status === 'pendiente' && x.qty === 1) && rest21.some((x) => x.status === 'resuelto' && x.qty === 2), part21.error ?? JSON.stringify(rest21))
-const g21 = await one(`select has_function_privilege('anon','public.purchase_update(jsonb)','execute') a, has_function_privilege('anon','public.supplier_claim_receive(text,int)','execute') b,
+const g21 = await one(`select has_function_privilege('anon','public.purchase_update(jsonb)','execute') a, has_function_privilege('anon','public.supplier_claim_receive(text,int,int,text)','execute') b,
   has_function_privilege('authenticated','public.supplier_claim_close(text,text,text,int)','execute') c, has_function_privilege('authenticated','public.purchase_items_set(text,jsonb)','execute') d,
   has_function_privilege('anon','public.supplier_claim_request(text,text)','execute') e`)
 check('21e. Funciones nuevas cerradas al público y las internas a todos', Object.values(g21).every((x) => x === false), JSON.stringify(g21))
@@ -539,8 +545,8 @@ check('22a. La actividad nombra a quien autorizó la devolución', audit22.inclu
 await as(SELLER)
 const reg22 = (await call(`select register_save($1::jsonb) r`, [JSON.stringify({ name: 'Caja 22', active: true, userIds: [CASHIER], openingFund: 1000 })]))
 const c22 = (await one(`select id from registers where name = 'Caja 22'`)).id
+const ses22 = (await call(`select register_open($1, 1000, $2) r`, [c22, CASHIER])).rows[0].r
 await as(CASHIER)
-const ses22 = (await call(`select register_open($1, 0) r`, [c22])).rows[0].r
 await db.query(`update products set stock = 50 where id = 'p3'`)
 const pay22 = (rid, payments) => call('select checkout($1::jsonb) r', [JSON.stringify({ channel: 'mostrador', items: [{ productId: 'p3', qty: 1 }], customer: { name: 'C', doc: '' }, invoiceType: 'B', registerId: c22, paymentMethod: payments, requestId: rid })])
 const back22 = (saleId, method, extra = {}) => call('select exchange($1::jsonb) r', [JSON.stringify({ saleId, returns: [{ productId: 'p3', qty: 1, condition: 'apto' }], items: [], paymentMethod: method, reason: 'No le gustó', registerId: c22, ...extra })])
@@ -610,8 +616,8 @@ check('23b. Recibir el cambio confirma los dañados: el stock queda igual, sin i
 await as(SELLER)
 await call(`select settings_update('{"approvalLimit": 30000}'::jsonb) r`)
 await call(`select register_close($1, 0, 0, 'Cierre de prueba') r`, [ses22.id])
+const ses23 = (await call(`select register_open($1, 1000, $2) r`, [c22, CASHIER])).rows[0].r
 await as(CASHIER)
-const ses23 = (await call(`select register_open($1, 0) r`, [c22])).rows[0].r
 const v23 = []
 for (const k of ['a', 'b', 'c']) v23.push((await pay22('s23-' + k, 'transferencia')).rows[0].r)
 const price23 = Number(v23[0].total)
@@ -657,6 +663,77 @@ await db.query(`update audit set at = at - interval '10 days' where user_id = $1
 await db.query(`update profiles set last_login_at = null where id = $1`, [SELLER])
 const pw23b = await call(`select admin_set_password($1, 'nueva2026x')`, [SELLER])
 check('23h. El Admin no cambia la contraseña de un dueño activo; sí la recupera tras 3 días sin uso', !pw23.ok && /3 días/.test(pw23.error) && !/3 días/.test(pw23b.error ?? ''), pw23.error ?? pw23b.error ?? 'ok')
+
+// 24. Cambios por mercadería en mal estado (0026)
+const s24 = await stock23()
+const d24 = await dmg23(4)
+await as(SELLER)
+const ask24 = await call(`select supplier_claim_request($1, 'cambio') r`, [d24.claim])
+const ok24 = await one('select status from stock_adjustment_requests where id = $1', [d24.req])
+check('24a. Elegir cambio confirma el daño sin aprobarlo aparte', ask24.ok && ok24.status === 'aprobada' && (await stock23()) === s24 - 4, ask24.error ?? ok24.status)
+await as(REPO)
+const no24 = await call(`select supplier_claim_receive($1, 2, 1, '') r`, [d24.claim])
+const part24 = await call(`select supplier_claim_receive($1, 2, 1, 'Faltan piezas') r`, [d24.claim])
+const rows24 = (await db.query(`select id, qty, status, request, note from supplier_claims where product_id = 'p3' and status = 'pendiente' and (note like 'El cambio también llegó mal%' or (request = 'cambio' and note = 'Caja rota'))`)).rows
+check('24b. Solo entra lo que llegó bien; lo dañado vuelve al dueño y lo que falta sigue por llegar', !no24.ok && part24.ok && (await stock23()) === s24 - 2 && rows24.length === 2 && rows24.some((x) => x.request === 'sin definir' && x.qty === 1) && rows24.some((x) => x.request === 'cambio' && x.qty === 1), part24.error ?? JSON.stringify(rows24))
+const last24 = rows24.find((x) => x.request === 'cambio').id
+const over24 = await call(`select supplier_claim_receive($1, 1, 1, 'Roto') r`, [last24])
+const bad24 = await call(`select supplier_claim_receive($1, 0, 1, 'Roto') r`, [last24])
+const again24 = await call(`select supplier_claim_receive($1, 1) r`, [last24])
+check('24c. Si todo llegó mal no entra nada y no se puede recibir hasta que el dueño decida', !over24.ok && bad24.ok && bad24.rows[0].r.request === 'sin definir' && !again24.ok && (await stock23()) === s24 - 2, bad24.error ?? again24.error ?? 'recibió')
+const rc24 = await call('select reception_create($1::jsonb) r', [JSON.stringify({ requestId: 'rcp-24', supplierId: 'sup_sur', request: 'reembolso', items: [{ productId: 'p3', ok: 0, damaged: 1, pending: 0, damageNote: 'Roto' }] })])
+const rq24 = rc24.ok && (await one('select request from supplier_claims where reception_id = $1', [rc24.rows[0].r.id]))
+check('24d. Lo dañado que recibe el repositor lo decide el dueño', rc24.ok && rq24.request === 'sin definir', rc24.error ?? rq24.request)
+
+// 27. Caja simple y datos de la tarjeta (0027)
+await as(SELLER)
+const c27 = (await one(`select register_save($1::jsonb) r`, [JSON.stringify({ name: 'Caja 27', userIds: [CASHIER], openingFund: 1000 })])).r.id
+await as(SELLER)
+const s27 = (await call(`select register_open($1, 1000, $2) r`, [c27, CASHIER])).rows?.[0]?.r
+await db.query(`update products set stock = 50 where id = 'p3'`)
+await as(CASHIER)
+const pay27 = (rid, x) => call('select checkout($1::jsonb) r', [JSON.stringify({ channel: 'mostrador', items: [{ productId: 'p3', qty: 1 }], customer: { name: 'C', doc: '' }, invoiceType: 'B', registerId: c27, requestId: rid, ...x })])
+const cr27 = await pay27('s27-a', { paymentMethod: 'credito', card: 'visa', installments: 3, paymentReference: '004471', cardDetail: { bank: 'Galicia', last4: '3704', cvv: '123', number: '4509953566233704' } })
+const p27 = cr27.rows?.[0]?.r.payments?.[0]
+check('27a. Crédito guarda marca, banco, últimos 4, cuotas y autorización, y nada más', cr27.ok && p27.card === 'visa' && p27.bank === 'Galicia' && p27.last4 === '3704' && p27.reference === '004471' && p27.installments === 3 && Number(p27.amount) === Number(cr27.rows[0].r.total) && !JSON.stringify(p27).includes('4509') && !('cvv' in p27), cr27.error ?? JSON.stringify(p27))
+const pan27 = await pay27('s27-b', { paymentMethod: 'debito', card: 'visa', paymentReference: '4509 9535 6623 3704', cardDetail: { last4: '3704' } })
+const l27 = await pay27('s27-c', { paymentMethod: 'debito', card: 'visa', paymentReference: '1234', cardDetail: { last4: '45099535' } })
+const t27 = await pay27('s27-d', { paymentMethod: 'transferencia', paymentReference: '1234567890123456', cardDetail: { last4: '9999' } })
+check('27b. Rechaza números de tarjeta completos; una transferencia conserva su operación y no datos de tarjeta', !pan27.ok && /número completo/.test(pan27.error) && !l27.ok && t27.ok && t27.rows[0].r.payments[0].last4 === undefined, pan27.error ?? l27.error ?? JSON.stringify(t27))
+const total27 = Number(t27.rows[0].r.total)
+const mix27 = await pay27('s27-e', { paymentMethod: 'efectivo', payments: [{ method: 'efectivo', amount: 1 }, { method: 'debito', amount: total27 - 1, card: 'visa', bank: 'BBVA', last4: '1111', reference: '7788' }] })
+check('27c. El pago dividido guarda los datos en su parte', mix27.ok && mix27.rows[0].r.payments.length === 2 && mix27.rows[0].r.payments[1].last4 === '1111' && mix27.rows[0].r.payments[1].reference === '7788', mix27.error ?? JSON.stringify(mix27.rows[0].r.payments))
+await as('')
+const rv27 = await call(`select checkout($1::jsonb) r`, [JSON.stringify({ channel: 'tienda', items: [{ productId: 'p3', qty: 1 }], customer: { name: 'Ana', email: '', docType: '', doc: '' }, paymentMethod: 'efectivo', invoiceType: 'B', test: false, requestId: 'rv27-ficticia' })])
+await as(CASHIER)
+const rc27 = await call(`select reservation_complete($1, 'debito', 'visa', 1, $2, '5566', '{"last4":"2222"}'::jsonb) r`, [rv27.rows?.[0]?.r.id, c27])
+check('27d. El retiro con un solo medio guarda la operación', rc27.ok && rc27.rows[0].r.payments[0].reference === '5566' && rc27.rows[0].r.payments[0].last4 === '2222', rv27.error ?? rc27.error)
+const cl27 = await call(`select register_close($1, 1001, 1000, '') r`, [s27?.id])
+const cl27b = await call(`select register_close($1, 1001, 1000, '') r`, [s27?.id])
+const m27 = Object.fromEntries((cl27.rows?.[0]?.r.byMethod ?? []).map((m) => [m.method, m.sales]))
+check('27e. El cajero cierra con su conteo: solo el efectivo se arquea, los medios quedan separados y no se cierra dos veces', cl27.ok && Number(cl27.rows[0].r.difference) === 0 && m27.credito === 1 && m27.debito === 2 && m27.transferencia === 1 && m27.efectivo === 1 && !cl27b.ok, cl27.error ?? JSON.stringify(m27))
+await as(SELLER)
+const none27 = (await one(`select register_save('{"name":"Caja 27b"}'::jsonb) r`)).r.id
+await as(CASHIER)
+const see27 = (await one('select registers_list() r')).r.find((x) => x.id === none27)
+check('27f. Quien no está habilitado ve que hay cajas pero no puede operarlas', see27 && !see27.canOperate && see27.session === null && see27.lastClosed === null && Number(see27.openingFund) === 0, JSON.stringify(see27))
+
+// 28. Solo cobra el responsable del turno (0028)
+await as(SELLER)
+const s28 = (await call(`select register_open($1, 0, $2) r`, [c27, CASHIER])).rows?.[0]?.r
+const own28 = await pay27('s28-a', { paymentMethod: 'efectivo' })
+const boss28 = (await one(`select register_save('{"name":"Caja 28"}'::jsonb) r`)).r.id
+const os28 = (await call(`select register_open($1, 0) r`, [boss28])).rows?.[0]?.r
+const mine28 = await pay27('s28-b', { paymentMethod: 'efectivo', registerId: boss28 })
+const vd28 = await call(`select sale_void($1, 'Prueba', $2) r`, [mine28.rows?.[0]?.r.id, c27])
+const mv28 = await call(`select cash_movement_add($1, 'ingreso', 500, 'Cambio chico') r`, [s28?.id])
+await as(CASHIER)
+const no28 = await pay27('s28-c', { paymentMethod: 'efectivo', registerId: boss28 })
+const ok28 = await pay27('s28-d', { paymentMethod: 'efectivo' })
+await as(SELLER)
+const cl28 = await call(`select register_close($1, $2, 0, '') r`, [s28?.id, 500 + Number(ok28.rows?.[0]?.r.total)])
+check('28a. El dueño no cobra ni anula en la caja del vendedor; sí en la suya', !own28.ok && /solo cobra su responsable/.test(own28.error) && mine28.ok && !vd28.ok && /solo cobra su responsable/.test(vd28.error), own28.error ?? mine28.error ?? vd28.error)
+check('28b. El vendedor cobra en su caja y no en la del dueño; el dueño anota movimientos y la cierra, sin diferencia', !no28.ok && ok28.ok && mv28.ok && cl28.ok && Number(cl28.rows[0].r.difference) === 0, no28.error ?? ok28.error ?? mv28.error ?? cl28.error)
 
 console.log(`\n${results.filter(Boolean).length}/${results.length} pruebas pasan`)
 process.exit(results.every(Boolean) ? 0 : 1)

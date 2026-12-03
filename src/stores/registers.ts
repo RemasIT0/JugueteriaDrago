@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { registersApi } from '@/services/registers'
+import { currentUser } from '@/services/session'
 import type { Register } from '@/types'
 
 /** Caja en la que trabaja este equipo (cada computadora del local elige la suya). */
@@ -32,6 +33,9 @@ export const useRegisters = create<State>((set, get) => ({
       // Si la caja de este equipo ya no se puede usar, se elige sola la única disponible (o ninguna).
       let deviceId = get().deviceId
       const usable = registers.filter((r) => r.active && r.canOperate)
+      // La caja abierta a nombre de quien ingresó es la suya: se elige sola.
+      const mine = usable.filter((r) => r.session && r.session.responsibleId === currentUser()?.id)
+      if (mine.length && !mine.some((r) => r.id === deviceId)) deviceId = mine[0].id
       if (!usable.some((r) => r.id === deviceId)) deviceId = usable.length === 1 ? usable[0].id : (usable.find((r) => r.session)?.id ?? null)
       set({ registers, status: 'ready', deviceId })
     } catch {

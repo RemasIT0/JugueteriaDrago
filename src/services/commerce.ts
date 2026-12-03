@@ -6,7 +6,7 @@
  */
 import { findCoupon, ivaContained, priceFor, round2 } from '@/lib/pricing'
 import { quote } from '@/lib/cards'
-import { paymentEntries, quotePayments } from '@/lib/payments'
+import { payDetail, paymentEntries, quotePayments } from '@/lib/payments'
 import { cashNoteProblem } from '@/lib/cash'
 import { localSaleSession } from './registers'
 import { formatPrice, uid } from '@/lib/format'
@@ -205,6 +205,8 @@ export interface CheckoutInput {
   paymentMethod: PaymentMethod
   payments?: PaymentPart[]
   paymentReference?: string
+  /** Con un solo medio: banco y últimos 4 dígitos de la tarjeta. */
+  cardDetail?: { bank?: string; last4?: string }
   /** Factura A si el cliente da CUIT; B a consumidor final. */
   invoiceType: InvoiceType
   test: boolean
@@ -215,6 +217,11 @@ export interface CheckoutInput {
   installments?: number
   /** Caja donde se cobra (con varias cajas). */
   registerId?: string | null
+}
+const localDetail = (method: PaymentMethod, reference?: string, detail?: { bank?: string; last4?: string }) => {
+  const d = payDetail({ method, reference, ...detail })
+  if (!d.ok) throw new ApiError(400, d.error)
+  return d.detail
 }
 const PAYMENT_IDS: PaymentMethod[] = ['efectivo', 'debito', 'credito', 'transferencia', 'mercadopago']
 
@@ -366,7 +373,7 @@ function recordCheckout(db: Tables, input: CheckoutInput): Sale {
     card: input.card || null,
     installments: q.installments,
     surcharge: split ? split.surcharge : q.surcharge,
-    payments: split ? split.payments : input.paymentReference?.trim() ? [{ method: input.paymentMethod, amount: total, reference: input.paymentReference.trim().slice(0, 120) }] : null,
+    payments: split ? split.payments : !reserve && input.paymentReference?.trim() ? [{ method: input.paymentMethod, amount: total, card: input.card || null, installments: q.installments, surcharge: q.surcharge, ...localDetail(input.paymentMethod, input.paymentReference, input.cardDetail) }] : null,
     iva: ivaContained(total, settings.ivaRate),
     paymentMethod: input.paymentMethod,
     status: reserve ? 'reservada' : 'completada',
@@ -441,9 +448,9 @@ export const ordersApi = {
   },
 
   /** Retiró y pagó: recién ahora es venta, recibe número de comprobante y cuenta en reportes con fecha de hoy. */
-  async complete(id: string, paymentMethod: PaymentMethod, card: string | null = null, installments = 1, registerId: string | null = null, payments?: PaymentPart[]): Promise<Sale> {
+  async complete(id: string, paymentMethod: PaymentMethod, card: string | null = null, installments = 1, registerId: string | null = null, payments?: PaymentPart[], single?: PaymentPart): Promise<Sale> {
     if (cloud && payments) return rpc('reservation_complete_combined', { p_id: id, p_register: registerId, p_payments: payments })
-    if (cloud) return rpc('reservation_complete', { p_id: id, p_payment: paymentMethod, p_card: card, p_installments: installments, ...(registerId ? { p_register: registerId } : {}) })
+    if (cloud) return rpc('reservation_complete', { p_id: id, p_payment: paymentMethod, p_card: card, p_installments: installments, ...(registerId ? { p_register: registerId } : {}), ...(single?.reference ? { p_reference: single.reference, p_detail: { bank: single.bank, last4: single.last4 } } : {}) })
     requirePermission('pedidos.gestionar')
     if (!PAYMENT_IDS.includes(paymentMethod)) throw new ApiError(400, 'Medio de pago inválido')
     const sale = await changeLocal(['sales'], (db) => {
@@ -459,7 +466,7 @@ export const ordersApi = {
       if (!q.ok) throw new ApiError(400, q.error)
       const split = payments && quotePayments(payments, round2(sale.total - (sale.surcharge ?? 0)), db.settings[0].cards ?? [])
       if (split && (!split.ok || split.balance !== 0)) throw new ApiError(400, split.ok ? 'Los importes no coinciden con el total' : split.error)
-      sale.payments = split ? split.payments : null
+      sale.payments = split ? split.payments : single?.reference ? [{ method: paymentMethod, amount: q.total, card, installments: q.installments, surcharge: q.surcharge, ...localDetail(paymentMethod, single.reference, single) }] : null
       sale.card = card
       sale.installments = q.installments
       sale.surcharge = split ? split.surcharge : q.surcharge
@@ -548,6 +555,9 @@ export interface ExchangeInput {
   paymentMethod: PaymentMethod
   payments?: PaymentPart[]
   paymentReference?: string
+  /** Con un solo medio: marca, banco y últimos 4 dígitos de la tarjeta. */
+  card?: string | null
+  cardDetail?: { bank?: string; last4?: string }
   reason?: string
   /** Identificador de la operación: repetida, devuelve lo ya registrado. */
   requestId?: string
@@ -729,7 +739,7 @@ function recordExchange(db: Tables, input: ExchangeInput) {
   if (input.payments || input.paymentReference?.trim()) {
     const split = input.payments && quotePayments(input.payments, Math.abs(net), [], true)
     if (split && (!split.ok || split.balance !== 0)) throw new ApiError(400, split.ok ? 'El reparto no coincide con la diferencia' : split.error)
-    const parts = split ? split.payments : [{ method: input.paymentMethod, amount: Math.abs(net), reference: input.paymentReference?.trim().slice(0, 120) }]
+    const parts = split ? split.payments : [{ method: input.paymentMethod, amount: Math.abs(net), card: input.card || null, ...localDetail(input.paymentMethod, input.paymentReference, input.cardDetail) }]
     credit.payments = net < 0 ? parts : []
     if (sale) sale.payments = net > 0 ? parts : []
   }

@@ -9,6 +9,7 @@ import { Shimmer } from '@/components/ui/Skeleton'
 import { toast } from '@/components/ui/Toaster'
 import { askText } from '@/lib/ask'
 import { formatDate, formatPrice } from '@/lib/format'
+import { stockRequestsApi } from '@/services/stockRequests'
 import { supplierClaimsApi } from '@/services/suppliers'
 import { receptionLabel, receptionsApi } from '@/services/receptions'
 import { openPrintable } from '@/lib/print'
@@ -66,7 +67,24 @@ export function SupplierDetail({ supplier, onClose, onChanged }: { supplier: Sup
   const request = async (c: SupplierClaim, r: 'cambio' | 'reembolso') => {
     try {
       await supplierClaimsApi.request(c.id, r)
-      toast({ tone: 'ok', text: r === 'cambio' ? 'Cambio pedido: cuando llegue, se recibe en Cargar stock' : 'Reembolso pedido' })
+      toast({ tone: 'ok', text: r === 'cambio' ? 'Cambio pedido: le aparece al repositor como entrega por llegar' : 'Reembolso pedido' })
+      await reload()
+      onChanged()
+    } catch (e) {
+      toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudo actualizar el reclamo.' })
+    }
+  }
+
+  /** El dueño revisó y no estaba dañado: las unidades apartadas vuelven al stock. */
+  const notDamaged = async (c: SupplierClaim) => {
+    try {
+      const row = (await stockRequestsApi.list()).find((r) => r.claimId === c.id && r.status === 'pendiente')
+      if (!row) return toast({ tone: 'error', text: 'Ese reclamo no tiene unidades por confirmar.' })
+      const note = await askText({ title: '¿No están dañados?', message: `${c.qty}× ${c.productName} vuelven al stock y el reclamo se cierra.`, label: 'Motivo', confirmLabel: 'Devolver al stock', maxLength: 300 })
+      if (!note) return
+      await stockRequestsApi.resolve(row.id, 'rechazada', note)
+      void useInventory.getState().refreshProducts()
+      toast({ tone: 'ok', text: `+${c.qty} ${c.productName} al stock` })
       await reload()
       onChanged()
     } catch (e) {
@@ -215,6 +233,11 @@ table{width:100%;border-collapse:collapse;margin-top:14px}th,td{padding:6px;bord
                             Pedir {r}
                           </Button>
                         ))}
+                      {c.request === 'sin definir' && c.stockDiscounted && !c.receptionId && (
+                        <Button size="sm" variant="ghost" onClick={() => void notDamaged(c)}>
+                          No está dañado
+                        </Button>
+                      )}
                       <Button size="sm" variant="secondary" onClick={() => setResolving(c.id)}>
                         Resuelto
                       </Button>

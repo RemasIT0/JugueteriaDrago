@@ -4,7 +4,7 @@ import { quote, type CardPlan } from '@/lib/cards'
 import { money } from '@/lib/cash'
 import { formatPrice } from '@/lib/format'
 import type { PaymentMethod } from '@/types'
-import { Input } from './Field'
+import { Input, Select } from './Field'
 
 /** Estilos por lugar: el panel usa los colores del sistema; la tienda, los de su mundo oscuro. */
 const SKINS = {
@@ -40,6 +40,7 @@ export function CardPicker({
   base,
   onChange,
   skin = 'panel',
+  brandOnly = false,
 }: {
   cards: CardPlan[]
   method: PaymentMethod
@@ -48,6 +49,8 @@ export function CardPicker({
   base: number
   onChange: (v: { card: string | null; installments: number }) => void
   skin?: keyof typeof SKINS
+  /** Solo la marca, sin cuotas (cambios: la diferencia va en un pago). */
+  brandOnly?: boolean
 }) {
   const k = SKINS[skin]
   if (method !== 'credito' && method !== 'debito') return null
@@ -57,7 +60,7 @@ export function CardPicker({
 
   return (
     <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-2">
-      <span className={k.label}>{method === 'credito' ? 'Tarjeta de crédito' : 'Tarjeta de débito (opcional)'}</span>
+      <span className={k.label}>{method === 'credito' ? 'Tarjeta de crédito' : skin === 'store' ? 'Tarjeta de débito (opcional)' : 'Tarjeta de débito'}</span>
       <div role="radiogroup" aria-label="Tarjeta" className="flex flex-wrap gap-1.5">
         {list.map((c) => (
           <button
@@ -65,15 +68,24 @@ export function CardPicker({
             type="button"
             role="radio"
             aria-checked={card === c.id}
-            onClick={() => onChange({ card: c.id, installments: method === 'credito' ? (c.installments.some((p) => p.n === installments) ? installments : (c.installments[0]?.n ?? 1)) : 1 })}
+            onClick={() => onChange({ card: c.id, installments: method === 'credito' && !brandOnly ? (c.installments.some((p) => p.n === installments) ? installments : (c.installments[0]?.n ?? 1)) : 1 })}
             className={k.pill(card === c.id)}
           >
             {c.name}
           </button>
         ))}
       </div>
+      {/* En el mostrador, en una línea: así los datos del comprobante quedan a la vista. */}
+      {skin === 'panel' && method === 'credito' && !brandOnly && selected && (
+        <Select aria-label="Cuotas" value={installments} onChange={(e) => onChange({ card: selected.id, installments: Number(e.target.value) })}>
+          {[...selected.installments].sort((a, b) => a.n - b.n).map((p) => {
+            const q = quote(cards, method, selected.id, p.n, base)
+            return q.ok && <option key={p.n} value={p.n}>{p.n === 1 ? '1 pago' : `${p.n} cuotas de ${formatPrice(q.perInstallment)}`} {p.surcharge ? `(+${p.surcharge}%)` : 'sin recargo'}</option>
+          })}
+        </Select>
+      )}
       <AnimatePresence initial={false} mode="wait">
-        {method === 'credito' &&
+        {method === 'credito' && !brandOnly && (skin === 'store' || !selected) &&
           (selected ? (
             <motion.div
               key={selected.id}

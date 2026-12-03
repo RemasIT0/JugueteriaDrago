@@ -128,7 +128,7 @@ export default function TeamTasksPage() {
       id: 'missing:' + p.itemId, title: 'Faltante · ' + p.productName, detail: p.qty + ' unidades · ' + p.supplierName,
       at: p.at, owner: manages ? 'Dueño' : 'Reposición', status: 'Pendiente', action: true, to: supplierLink(p.supplierId),
     })
-    for (const c of sources.claims.filter((c) => c.status === 'pendiente' && (manages || !!c.receptionId))) items.push({
+    for (const c of sources.claims.filter((c) => c.status === 'pendiente' && (manages || !!c.receptionId || c.request === 'cambio'))) items.push({
       id: 'claim:' + c.id, title: 'Reclamo · ' + c.productName, detail: c.qty + ' unidades · ' + c.supplierName, at: c.createdAt,
       owner: !manages && c.request === 'cambio' ? 'Reposición' : 'Dueño', status: c.request === 'sin definir' ? 'Falta decidir qué pedir' : 'Pide ' + c.request,
       action: manages || c.request === 'cambio', to: !manages && c.request === 'cambio' ? '/carga' : supplierLink(c.supplierId),

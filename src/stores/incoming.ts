@@ -5,6 +5,7 @@ import { can } from '@/lib/permissions'
 import { onExternalChange } from '@/services/localDb'
 import { purchaseLabel, purchaseOpen, purchaseRemaining, purchasesApi } from '@/services/purchases'
 import { receptionsApi } from '@/services/receptions'
+import { supplierClaimsApi } from '@/services/suppliers'
 import type { Purchase } from '@/types'
 import { useAuth } from './auth'
 
@@ -51,9 +52,11 @@ export function useIncoming() {
 /** Si algo de esto está en una compra por llegar, se pregunta antes de sumarlo aparte (entraría dos veces). */
 export async function confirmOutsidePurchase(productIds: string[], supplierId?: string) {
   await useIncomingStore.getState().load()
+  const swaps = (await supplierClaimsApi.list().catch(() => [])).filter((c) => c.status === 'pendiente' && c.request === 'cambio' && !!c.productId && productIds.includes(c.productId) && (!supplierId || c.supplierId === supplierId))
   const hits = useIncomingStore.getState().open
     .filter((c) => !supplierId || c.supplierId === supplierId)
     .flatMap((c) => c.items.filter((i) => purchaseRemaining(i) > 0 && productIds.includes(i.productId)).map((i) => `${i.productName} (${purchaseLabel(c.number)}, faltan ${purchaseRemaining(i)})`))
+    .concat(swaps.map((c) => `${c.productName} (cambio por dañados, ${c.qty})`))
   if (!hits.length) return true
   return ask({
     title: 'Esto está en una compra por llegar',

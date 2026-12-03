@@ -10,14 +10,16 @@ import {
   LuTimerOff as TimerOff,
   LuX as X,
 } from 'react-icons/lu'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
 import { Drawer } from '@/components/ui/Drawer'
 import { Input } from '@/components/ui/Field'
 import { CardPicker, CashChange } from '@/components/ui/PayExtras'
+import { CardFields, type PayDetail } from '@/components/ui/CardFields'
 import { CombinedPayment, parsePaymentRows, startCombined } from '@/components/ui/CombinedPayment'
+import { collectPayment, type Approved } from '@/lib/demoTerminal'
 import { paymentSummary, quotePayments } from '@/lib/payments'
 import { money } from '@/lib/cash'
 import { quote } from '@/lib/cards'
@@ -212,11 +214,17 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
   const [cash, setCash] = useState('')
   const [split, setSplit] = useState(false)
   const [paymentRows, setPaymentRows] = useState(startCombined)
+  const [cardDetail, setCardDetail] = useState<PayDetail>({})
+  const [reference, setReference] = useState('')
+  const approvals = useRef(new Map<string, Approved>())
   const [reason, setReason] = useState<string>(CANCEL_REASONS[0])
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
+    approvals.current.clear()
+    setCardDetail({})
+    setReference('')
     setMode(null)
     setPay(order?.paymentMethod ?? 'efectivo')
     setCard(order?.card ?? null)
@@ -238,7 +246,12 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
       if (split && (!splitQuote?.ok || splitQuote.balance !== 0)) throw new Error('Completa el reparto hasta que el saldo sea cero.')
       if (cashDue && cash.trim() && (!Number.isFinite(money(cash)) || money(cash) < cashDue)) throw new Error('El efectivo recibido no cubre su parte del pago.')
       if (!split && !pickQuote?.ok) throw new Error(pickQuote?.error ?? 'Revisa el medio de pago')
-      const sale = await complete(order.id, split ? 'efectivo' : pay, split ? null : card, split ? 1 : installments, deviceRegister.register?.id ?? null, parts)
+      const charged = await collectPayment({
+        pay: { method: pay, amount: totalDue, card, installments, reference: reference.trim() || undefined, ...cardDetail },
+        cards: settings?.cards ?? [], parts, quoted: splitQuote?.ok ? splitQuote.payments : undefined,
+      }, approvals.current)
+      if (!charged.ok) throw new Error(charged.error)
+      const sale = await complete(order.id, split ? 'efectivo' : pay, split ? null : card, split ? 1 : installments, deviceRegister.register?.id ?? null, charged.parts, split ? undefined : charged.pay)
       toast({ tone: 'ok', text: `Entregado. Se emitió ${invoiceLabel(sale)}.` })
       setMode(null)
     } catch (e) {
@@ -385,7 +398,7 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
                           type="button"
                           role="radio"
                           aria-checked={pay === m.id}
-                          onClick={() => (setPay(m.id), setCard(null), setInstallments(1))}
+                          onClick={() => (setPay(m.id), setCard(null), setInstallments(1), setCardDetail({}), setReference(''))}
                           className={clsx('h-10 rounded-xl border-2 px-3 text-sm font-extrabold transition-colors', pay === m.id ? 'border-ink bg-ink text-ground' : 'border-line text-ink-soft hover:text-ink')}
                         >
                           {m.label}
@@ -402,12 +415,12 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
                         onChange={(v) => (setCard(v.card), setInstallments(v.installments))}
                       />
                     )}
-                                        {pay !== 'efectivo' && <p className="text-xs font-semibold text-ink-soft">Confirma el pago en la terminal o aplicación.</p>}
+                    <CardFields method={pay} amount={totalDue} detail={cardDetail} reference={reference} onDetail={setCardDetail} onReference={setReference} label="la tarjeta u operación" />
                     </>}
                     <Button size="sm" variant="ghost" className="self-start" onClick={() => { setSplit(!split); setCash('') }}>{split ? 'Usar un solo medio' : 'Dividir pago'}</Button>
                     {cashDue > 0 && <CashChange total={cashDue} value={cash} onChange={setCash} />}
                     <div className="flex flex-wrap gap-2">
-                      <Button type="submit" variant="primary" disabled={busy || !validPayment}>
+                      <Button type="submit" variant="primary" disabled={busy || !validPayment || (deviceRegister.enabled && !deviceRegister.open)}>
                         {busy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" aria-hidden />} Cobrar {formatPrice(totalDue)} y entregar
                       </Button>
                       <Button variant="ghost" onClick={() => setMode(null)}>

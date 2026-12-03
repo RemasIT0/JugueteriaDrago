@@ -7,6 +7,8 @@ import clsx from 'clsx'
 import { Button, Kbd } from '@/components/ui/Button'
 import { Drawer } from '@/components/ui/Drawer'
 import { Field } from '@/components/ui/Field'
+import { DemoTerminal } from '@/components/ui/DemoTerminal'
+import { demoPayments } from '@/lib/demoTerminal'
 import { Dialogs } from '@/components/ui/Dialog'
 import { toast, Toaster } from '@/components/ui/Toaster'
 import { PasswordInput } from '@/features/auth/PasswordInput'
@@ -205,6 +207,7 @@ export function AppShell() {
       <Guide />
       <Toaster />
       <Dialogs />
+      {demoPayments && <DemoTerminal />}
     </div>
   )
 }

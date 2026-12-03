@@ -79,6 +79,7 @@ export function localSaleSession(db: Db, registerId: string | null | undefined):
   if (!canOperate(db, registerId)) throw new ApiError(403, 'No estás habilitado para operar esta caja.')
   const s = db.registerSessions.find((x) => x.registerId === registerId && !x.closedAt)
   if (!s) throw new ApiError(409, 'Esa caja está cerrada: ábrela en Caja para cobrar.')
+  if (s.responsibleId !== me()?.id) throw new ApiError(403, `Esa caja está a nombre de ${s.responsibleName}: solo cobra su responsable. Usa una caja abierta a tu nombre.`)
   return s
 }
 
@@ -91,18 +92,19 @@ export const registersApi = {
     const db = await loadDb()
     const mgr = isManager()
     return db.registers
-      .filter((r) => mgr || (r.active && r.userIds.includes(me()?.id ?? '')))
+      .filter((r) => mgr || r.active)
       .sort((a, b) => a.name.localeCompare(b.name, 'es'))
       .map((r) => {
-        const open = db.registerSessions.find((s) => s.registerId === r.id && !s.closedAt)
-        const last = db.registerSessions.filter((s) => s.registerId === r.id && s.closedAt).sort((a, b) => b.closedAt!.localeCompare(a.closedAt!))[0]
+        const mine = canOperate(db, r.id)
+        const open = mine ? db.registerSessions.find((s) => s.registerId === r.id && !s.closedAt) : undefined
+        const last = !mine ? undefined : db.registerSessions.filter((s) => s.registerId === r.id && s.closedAt).sort((a, b) => b.closedAt!.localeCompare(a.closedAt!))[0]
         return {
           id: r.id,
           name: r.name,
           active: r.active,
-          openingFund: r.openingFund ?? 0,
-          userIds: [...r.userIds],
-          canOperate: canOperate(db, r.id),
+          openingFund: mine ? (r.openingFund ?? 0) : 0,
+          userIds: mgr ? [...r.userIds] : [],
+          canOperate: mine,
           hasHistory: db.registerSessions.some((s) => s.registerId === r.id) || db.sales.some((s) => s.registerId === r.id),
           session: open ? { ...sessionJson(db, open, seesExpected()), ...(seesExpected() ? {} : { byMethod: [] }) } : null,
           lastClosed: last ? { responsibleName: last.responsibleName, closedByName: last.closedByName, closedAt: last.closedAt!, keptCash: last.keptCash } : null,
@@ -148,27 +150,28 @@ export const registersApi = {
     await audit('Caja eliminada', r.name)
   },
 
-  async open(registerId: string, opening: number): Promise<RegisterSession> {
-    if (cloud) return rpc('register_open', { p_register: registerId, p_opening: opening })
-    requirePermission('caja.cerrar')
+  /** Abre el dueño, a nombre de quien va a cobrar (por defecto, él mismo). */
+  async open(registerId: string, opening: number, responsibleId?: string): Promise<RegisterSession> {
+    if (cloud) return rpc('register_open', { p_register: registerId, p_opening: opening, ...(responsibleId && responsibleId !== me()?.id ? { p_responsible: responsibleId } : {}) })
+    if (!isManager()) throw new ApiError(403, 'La caja la abre el dueño. Pídele que la habilite para empezar a cobrar.')
     if (!(opening >= 0)) throw new ApiError(400, 'El fondo inicial no puede ser negativo')
     const db = await loadDb()
     const r = db.registers.find((x) => x.id === registerId)
     if (!r) throw new ApiError(404, 'La caja ya no existe')
     if (!r.active) throw new ApiError(409, 'La caja está desactivada')
-    if (!canOperate(db, registerId)) throw new ApiError(403, 'No estás habilitado para abrir esta caja.')
-    // El fondo lo fija el dueño: quien no administra cajas abre con ese monto.
-    if (!isManager()) opening = r.openingFund ?? 0
+    const resp = db.users.find((u) => u.id === (responsibleId ?? me()?.id))
+    if (!resp?.active) throw new ApiError(400, 'Elige un responsable activo')
+    if (resp.id !== me()?.id && !r.userIds.includes(resp.id)) throw new ApiError(400, `${resp.name} no está habilitado en esta caja.`)
     const o = db.registerSessions.find((s) => s.registerId === registerId && !s.closedAt)
     if (o) throw new ApiError(409, `${r.name} ya está abierta por ${o.responsibleName} desde las ${hhmm(o.openedAt)}`)
     const s: LocalSession = {
-      id: uid('ses'), registerId, responsibleId: me()?.id ?? '', responsibleName: me()?.name ?? 'Usuario', openedAt: new Date().toISOString(),
+      id: uid('ses'), registerId, responsibleId: resp.id, responsibleName: resp.name, openedAt: new Date().toISOString(),
       openingCash: round2(opening), closedAt: null, closedById: null, closedByName: null, expectedCash: null, countedCash: null, difference: null, keptCash: null, note: '',
     }
     db.registerSessions.unshift(s)
     await save('registerSessions')
     const prev = db.registerSessions.filter((x) => x.registerId === r.id && x.closedAt).sort((a, b) => b.closedAt!.localeCompare(a.closedAt!))[0]
-    await audit('Apertura de caja', `${r.name} · fondo ${formatPrice(s.openingCash)}${prev ? ` · recibe de ${prev.closedByName ?? prev.responsibleName} (dejó ${formatPrice(prev.keptCash ?? 0)})` : ''}`)
+    await audit('Apertura de caja', `${r.name} · responsable ${resp.name} · fondo ${formatPrice(s.openingCash)}${prev ? ` · recibe de ${prev.closedByName ?? prev.responsibleName} (dejó ${formatPrice(prev.keptCash ?? 0)})` : ''}`)
     return sessionJson(db, s, seesExpected())
   },
 

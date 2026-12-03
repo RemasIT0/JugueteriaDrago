@@ -5,13 +5,13 @@ import { useSearchParams } from 'react-router-dom'
 import clsx from 'clsx'
 import { Button } from '@/components/ui/Button'
 import { Drawer } from '@/components/ui/Drawer'
-import { Field, Input } from '@/components/ui/Field'
+import { Field, Input, Select } from '@/components/ui/Field'
 import { Shimmer } from '@/components/ui/Skeleton'
 import { toast } from '@/components/ui/Toaster'
 import { formatDate, formatPrice, formatTime } from '@/lib/format'
 import { round2 } from '@/lib/pricing'
 import { ask } from '@/lib/ask'
-import { CASH_NOTE_THRESHOLD, cashNoteProblem, diffText, diffTone, money } from '@/lib/cash'
+import { CASH_NOTE_THRESHOLD, cashNoteProblem, diffText, diffTone, methodGroups, money } from '@/lib/cash'
 import { paymentLabel } from '@/features/billing/invoiceHtml'
 import { registersApi } from '@/services/registers'
 import { useOfflineSales } from '@/services/offlineSales'
@@ -19,7 +19,7 @@ import { listUsers } from '@/services/auth'
 import { onExternalChange } from '@/services/localDb'
 import { useAuth, useCan } from '@/stores/auth'
 import { useRegisters } from '@/stores/registers'
-import type { PublicUser, Register, RegisterSession, SessionDetail } from '@/types'
+import type { CashMethodTotal, PublicUser, Register, RegisterSession, SessionDetail } from '@/types'
 
 const errText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback)
 
@@ -43,7 +43,11 @@ export function RegistersView({ onAdmin }: { onAdmin?: () => void }) {
     setHistoryKey((k) => k + 1)
   }, [load])
 
-  const shown = registers.filter((r) => r.active || canManage)
+  const shown = registers.filter((r) => canManage || (r.active && r.canOperate))
+  const [users, setUsers] = useState<PublicUser[]>([])
+  useEffect(() => {
+    if (canManage) listUsers().then(setUsers).catch(() => setUsers([]))
+  }, [canManage])
   const closeDetail = useCallback(() => setParams({}, { replace: true }), [setParams])
 
   return (
@@ -69,7 +73,7 @@ export function RegistersView({ onAdmin }: { onAdmin?: () => void }) {
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {shown.map((r) => (
-            <RegisterCard key={`${r.id}-${r.openingFund}`} r={r} here={r.id === deviceId} onChoose={() => choose(r.id)} onDetail={() => setParams({ caja: r.id })} onChanged={refresh} />
+            <RegisterCard key={`${r.id}-${r.openingFund}`} r={r} here={r.id === deviceId} users={users} onChoose={() => choose(r.id)} onDetail={() => setParams({ caja: r.id })} onChanged={refresh} />
           ))}
         </ul>
       )}
@@ -81,12 +85,17 @@ export function RegistersView({ onAdmin }: { onAdmin?: () => void }) {
   )
 }
 
-function RegisterCard({ r, here, onChoose, onDetail, onChanged }: { r: Register; here: boolean; onChoose: () => void; onDetail: () => void; onChanged: () => Promise<void> }) {
+function RegisterCard({ r, here, users, onChoose, onDetail, onChanged }: { r: Register; here: boolean; users: PublicUser[]; onChoose: () => void; onDetail: () => void; onChanged: () => Promise<void> }) {
   const canManage = useCan('cajas.gestionar')
   // El fondo lo fija el dueño: viene cargado; solo el dueño lo puede ajustar al abrir.
   const [fund, setFund] = useState(() => String(r.openingFund ?? 0))
   const [busy, setBusy] = useState(false)
   const s = r.session
+  // Quién cobra: el único habilitado, o el del turno anterior. Siempre puede ser quien abre.
+  const me = useAuth((st) => st.user)
+  const cashiers = users.filter((u) => u.active && u.id !== me?.id && r.userIds.includes(u.id))
+  const [who, setWho] = useState<string | null>(null)
+  const responsible = who ?? (cashiers.find((u) => u.name === r.lastClosed?.responsibleName) ?? cashiers[0])?.id ?? me?.id ?? ''
   const open = async () => {
     const amount = money(fund || '0')
     if (Number.isNaN(amount) || amount < 0)
@@ -96,8 +105,8 @@ function RegisterCard({ r, here, onChoose, onDetail, onChanged }: { r: Register;
       })
     setBusy(true)
     try {
-      await registersApi.open(r.id, amount)
-      onChoose()
+      await registersApi.open(r.id, amount, responsible)
+      if (responsible === me?.id) onChoose()
       toast({
         tone: 'ok',
         text: `${r.name} abierta con ${formatPrice(amount)} de fondo`,
@@ -116,7 +125,7 @@ function RegisterCard({ r, here, onChoose, onDetail, onChanged }: { r: Register;
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="truncate text-lg font-black">{r.name}</h2>
-          {here && <p className="text-xs font-extrabold text-ink-soft">Este equipo cobra acá</p>}
+          {here && (!s || s.responsibleId === me?.id) && <p className="text-xs font-extrabold text-ink-soft">Este equipo cobra acá</p>}
         </div>
         <span className={clsx('flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-black', s ? 'bg-turquesa-wash text-turquesa-ink' : 'bg-sunken text-ink-soft')}>
           {s ? <Unlock className="size-3.5" aria-hidden /> : <Lock className="size-3.5" aria-hidden />} {state}
@@ -132,16 +141,18 @@ function RegisterCard({ r, here, onChoose, onDetail, onChanged }: { r: Register;
             <span className="num text-2xl font-black">{s.expectedCash !== null ? formatPrice(s.expectedCash) : 'A ciegas'}</span>
           </div>
           <div className="flex flex-wrap gap-2">
-            {r.canOperate && !here && (
+            {s.responsibleId === me?.id && !here && (
               <Button size="sm" variant="secondary" onClick={onChoose}>
                 Cobrar en esta caja
               </Button>
             )}
             <Button size="sm" variant="primary" className="ml-auto" onClick={onDetail}>
-              Movimientos y cierre
+              {s.responsibleId === me?.id || canManage ? 'Cerrar caja' : 'Ver caja'}
             </Button>
           </div>
         </>
+      ) : r.active && r.canOperate && !canManage ? (
+        <p role="status" className="rounded-2xl bg-peligro-wash px-4 py-3 text-sm font-bold text-peligro">Todavía no puedes cobrar: falta que el dueño abra la caja. Esta pantalla se actualiza sola.</p>
       ) : r.active && r.canOperate ? (
         <>
         {r.lastClosed && (
@@ -156,13 +167,18 @@ function RegisterCard({ r, here, onChoose, onDetail, onChanged }: { r: Register;
             )}
           </p>
         )}
-        <form onSubmit={(e) => (e.preventDefault(), void open())} className="flex items-end gap-2">
-          <Field label="Fondo inicial" htmlFor={`fund-${r.id}`} className="flex-1" hint={canManage ? undefined : 'Lo fija el dueño'}>
+        <form onSubmit={(e) => (e.preventDefault(), void open())} className="flex flex-wrap items-end gap-2">
+          <Field label="Cobra" htmlFor={`who-${r.id}`} className="w-full">
+            <Select id={`who-${r.id}`} value={responsible} onChange={(e) => setWho(e.target.value)}>
+              {cashiers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+              {me && <option value={me.id}>{me.name} (yo)</option>}
+            </Select>
+          </Field>
+          <Field label="Fondo inicial" htmlFor={`fund-${r.id}`} className="min-w-0 flex-1">
             <Input
               id={`fund-${r.id}`}
               inputMode="decimal"
-              className={clsx('num', !canManage && 'bg-sunken')}
-              readOnly={!canManage}
+              className="num"
               value={fund}
               onChange={(e) => setFund(e.target.value)}
               placeholder="$ 0"
@@ -246,7 +262,9 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
   }
 
   const co = money(counted)
-  const ke = kept.trim() === '' ? 0 : money(kept)
+  // Queda de fondo lo que fijó el dueño (o todo lo contado, si no alcanza): nadie lo tiene que escribir.
+  const autoKept = Number.isNaN(co) ? 0 : Math.min(co, register?.openingFund ?? 0)
+  const ke = kept.trim() === '' ? autoKept : money(kept)
   const validClose = !Number.isNaN(co) && co >= 0 && !Number.isNaN(ke) && ke >= 0 && ke <= co
   const reassign = mayClose && register?.session?.responsibleId !== meId
 
@@ -314,6 +332,7 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
             <p className="font-black">Caja cerrada a las {formatTime(closed.closedAt!)}</p>
             <Row label="Efectivo esperado" value={formatPrice(closed.expectedCash ?? 0)} />
             <Row label="Efectivo contado" value={formatPrice(closed.countedCash ?? 0)} />
+            <MethodGroups by={closed.byMethod} />
             <p className={clsx('num text-lg font-black', diffTone(closed.difference ?? 0))}>{diffText(closed.difference ?? 0)}</p>
             {!explained && !closed.note && cashNoteProblem(closed.difference ?? 0, '') && (
               <form onSubmit={(e) => (e.preventDefault(), void explain())} className="flex flex-col gap-2">
@@ -337,9 +356,7 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
             </p>
             <section className="flex flex-col gap-1.5 rounded-2xl bg-sunken p-4 text-sm">
               <Row label="Fondo inicial" value={formatPrice(detail.openingCash)} />
-              {!blind && detail.byMethod.map((m) => (
-                <Row key={m.method} label={`${paymentLabel(m.method)} (${m.sales} venta${m.sales === 1 ? '' : 's'})`} value={formatPrice(m.amount)} />
-              ))}
+              {!blind && <MethodGroups by={detail.byMethod} />}
               <Row label="Ingresos" value={formatPrice(detail.cashIn)} />
               <Row label="Egresos" value={`− ${formatPrice(detail.cashOut)}`} />
               <div className="mt-1 flex items-baseline justify-between border-t border-line pt-2">
@@ -348,10 +365,47 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
               </div>
             </section>
 
-            <form onSubmit={(e) => (e.preventDefault(), void addMovement())} className="flex flex-col gap-3" aria-labelledby="rs-mov">
-              <h3 id="rs-mov" className="font-black">
-                Ingreso o egreso de efectivo
-              </h3>
+            {mayClose ? (
+              <form onSubmit={(e) => (e.preventDefault(), void close())} className="flex flex-col gap-3 rounded-2xl border-2 border-line p-4" aria-labelledby="rs-close">
+                <h3 id="rs-close" className="font-black">
+                  {reassign ? 'Cerrar y liberar la caja' : 'Cerrar la caja'}
+                </h3>
+                <p className="text-xs font-semibold text-ink-soft">Cuenta billetes y monedas del cajón. El sistema calcula si sobra o falta.</p>
+                <Field label="Efectivo contado" htmlFor="rs-count">
+                  <Input id="rs-count" inputMode="decimal" className="num" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="$ 0" />
+                </Field>
+                {validClose && counted.trim() !== '' && (
+                  <p className="text-sm font-semibold text-ink-soft">
+                    Quedan <span className="num font-extrabold text-ink">{formatPrice(ke)}</span> de fondo y se retiran <span className="num font-extrabold text-ink">{formatPrice(round2(co - ke))}</span>.
+                  </p>
+                )}
+                {canManage && <>
+                <Field label="Queda en la caja de fondo" htmlFor="rs-kept" error={!Number.isNaN(ke) && !Number.isNaN(co) && ke > co ? 'No puede ser más que lo contado' : undefined}>
+                  <Input id="rs-kept" inputMode="decimal" className="num" value={kept} onChange={(e) => setKept(e.target.value)} placeholder={String(autoKept)} />
+                </Field>
+                <Field label={blind ? 'Nota (opcional)' : `Nota (obligatoria si la diferencia supera ${formatPrice(CASH_NOTE_THRESHOLD)})`} htmlFor="rs-note" error={noteError ?? undefined}>
+                  <Input
+                    id="rs-note"
+                    maxLength={200}
+                    value={note}
+                    onChange={(e) => (setNote(e.target.value), setNoteError(null))}
+                    placeholder="Ej.: faltante por vuelto mal dado"
+                    aria-invalid={!!noteError}
+                  />
+                </Field>
+                </>}
+                <Button type="submit" variant="primary" className="h-12" disabled={busy || !validClose}>
+                  {busy ? <Loader2 className="size-5 animate-spin" /> : <Lock className="size-5" aria-hidden />} Cerrar caja
+                </Button>
+              </form>
+            ) : (
+              <p className="text-sm font-semibold text-ink-soft">Solo {detail.responsibleName} o el dueño pueden cerrar esta caja.</p>
+            )}
+
+            <details className="rounded-2xl bg-sunken/60 p-4">
+              <summary className="cursor-pointer font-black">Ingreso o egreso de efectivo</summary>
+              <div className="pt-3">
+            <form onSubmit={(e) => (e.preventDefault(), void addMovement())} className="flex flex-col gap-3" aria-label="Ingreso o egreso de efectivo">
               {!mayClose && <p className="text-sm font-semibold text-ink-soft">Los egresos los registra {detail.responsibleName} (responsable) o el dueño.</p>}
               <div className="flex gap-2" role="radiogroup" aria-label="Tipo de movimiento">
                 {(mayClose ? (['egreso', 'ingreso'] as const) : (['ingreso'] as const)).map((k) => (
@@ -397,11 +451,13 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
                 </ul>
               )}
             </form>
+              </div>
+            </details>
 
-            <section className="flex flex-col gap-2" aria-labelledby="rs-sales">
-              <h3 id="rs-sales" className="font-black">
-                Operaciones del turno ({detail.sales.length})
-              </h3>
+            <details className="rounded-2xl bg-sunken/60 p-4">
+              <summary className="cursor-pointer font-black">Operaciones del turno ({detail.sales.length})</summary>
+              <div className="pt-3">
+            <section className="flex flex-col gap-2" aria-label="Operaciones del turno">
               {detail.sales.length === 0 ? (
                 <p className="text-sm font-semibold text-ink-soft">Todavía no hubo operaciones en esta caja.</p>
               ) : (
@@ -421,42 +477,32 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
                 </ul>
               )}
             </section>
+              </div>
+            </details>
 
-            {mayClose ? (
-              <form onSubmit={(e) => (e.preventDefault(), void close())} className="flex flex-col gap-3 rounded-2xl border-2 border-line p-4" aria-labelledby="rs-close">
-                <h3 id="rs-close" className="font-black">
-                  {reassign ? 'Cerrar y liberar la caja' : 'Cerrar la caja'}
-                </h3>
-                <p className="text-xs font-semibold text-ink-soft">Cuenta billetes y monedas del cajón. El sistema muestra si sobra o falta al confirmar.</p>
-                <Field label="Efectivo contado" htmlFor="rs-count">
-                  <Input id="rs-count" inputMode="decimal" className="num" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="$ 0" />
-                </Field>
-                <Field label="Queda en la caja de fondo" htmlFor="rs-kept" error={!Number.isNaN(ke) && !Number.isNaN(co) && ke > co ? 'No puede ser más que lo contado' : undefined}>
-                  <Input id="rs-kept" inputMode="decimal" className="num" value={kept} onChange={(e) => setKept(e.target.value)} placeholder="$ 0" />
-                </Field>
-                <Field label={blind ? 'Nota (opcional)' : `Nota (obligatoria si la diferencia supera ${formatPrice(CASH_NOTE_THRESHOLD)})`} htmlFor="rs-note" error={noteError ?? undefined}>
-                  <Input
-                    id="rs-note"
-                    maxLength={200}
-                    value={note}
-                    onChange={(e) => (setNote(e.target.value), setNoteError(null))}
-                    placeholder="Ej.: faltante por vuelto mal dado"
-                    aria-invalid={!!noteError}
-                  />
-                </Field>
-                <Button type="submit" variant="primary" className="h-12" disabled={busy || !validClose}>
-                  {busy ? <Loader2 className="size-5 animate-spin" /> : <Lock className="size-5" aria-hidden />} Cerrar caja
-                </Button>
-              </form>
-            ) : (
-              <p className="text-sm font-semibold text-ink-soft">Solo {detail.responsibleName} o el dueño pueden cerrar esta caja.</p>
-            )}
           </>
         )}
       </div>
     </Drawer>
   )
 }
+
+/** Efectivo, tarjetas y otros medios, con el detalle cuando el grupo junta más de uno. */
+const MethodGroups = ({ by }: { by: CashMethodTotal[] }) => (
+  <>
+    {methodGroups(by).map((g) => (
+      <div key={g.label}>
+        <Row label={g.label} value={formatPrice(g.amount)} />
+        {g.label !== 'Efectivo' && g.rows.map((m) => (
+          <p key={m.method} className="flex justify-between gap-3 pl-3 text-xs font-semibold text-ink-soft">
+            <span>{paymentLabel(m.method)} ({m.sales} cobro{m.sales === 1 ? '' : 's'})</span>
+            <span className="num">{formatPrice(m.amount)}</span>
+          </p>
+        ))}
+      </div>
+    ))}
+  </>
+)
 
 const Row = ({ label, value }: { label: string; value: string }) => (
   <div className="flex justify-between gap-3">
