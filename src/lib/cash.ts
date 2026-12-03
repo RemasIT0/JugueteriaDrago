@@ -12,11 +12,11 @@ export function cashNoteProblem(difference: number, note: string) {
   return Math.abs(difference) > CASH_NOTE_THRESHOLD && !note.trim() ? `La diferencia es de más de $ ${CASH_NOTE_THRESHOLD.toLocaleString('es-AR')}: escribe en la nota qué pasó.` : null
 }
 
-/** "12.500,50" o "12500.5" → número; vacío o inválido → NaN. */
+/** "12.500,50", "12.500" o "12500.5" → número; vacío o inválido → NaN. Un punto cada tres cifras separa miles: "95.000" son 95 mil. */
 export const money = (v: string) => {
   const t = v.trim().replace(/\$/g, '').replace(/\s/g, '')
   if (!t) return NaN
-  const n = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t)
+  const n = Number(t.includes(',') || /^-?\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t)
   return Number.isFinite(n) ? n : NaN
 }
 /** Lo cobrado, separado como se controla: el efectivo contra el cajón, las tarjetas contra la terminal y el resto contra cada cuenta. */

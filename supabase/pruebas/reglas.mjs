@@ -180,18 +180,19 @@ check('9b. Dos cajas creadas; no se repite el nombre', !!c1 && !!c2 && !dup.ok, 
 const noReg = await sell({}, 'caja-0')
 check('9c. Con cajas creadas, el mostrador exige elegir caja', !noReg.ok && /Elige en qué caja/.test(noReg.error), noReg.error ?? 'vendió sin caja')
 await as(SELLER)
-const op1v = await call(`select register_open($1, 99999) r`, [c1])
 await as(OWNER)
 const op1x = await call(`select register_open($1, 5000, $2) r`, [c2, SELLER])
-const op1 = await call(`select register_open($1, 5000, $2) r`, [c1, SELLER])
+await as(SELLER)
+const op1 = await call(`select register_open($1, 99999) r`, [c1])
+await as(OWNER)
 const op1b = await call(`select register_open($1, 0) r`, [c1])
-check('9o. La caja la abre el dueño, a nombre de un vendedor habilitado', !op1v.ok && /dueño/.test(op1v.error) && !op1x.ok && /no está habilitado/.test(op1x.error) && op1.ok && op1.rows[0].r.responsibleName === 'Juan' && Number(op1.rows[0].r.openingCash) === 5000, op1.error ?? `fondo ${op1.rows[0].r.openingCash}`)
+check('9o. El vendedor asignado abre su caja con el fondo del dueño; no se abre a nombre de quien no está asignado', !op1x.ok && /no está habilitado/.test(op1x.error) && op1.ok && op1.rows[0].r.responsibleName === 'Juan' && Number(op1.rows[0].r.openingCash) === 5000, op1.error ?? `fondo ${op1.rows[0].r.openingCash}`)
 const fundOpen = await call(`select register_save($1::jsonb) r`, [JSON.stringify({ id: c1, name: 'Caja 1', userIds: [SELLER], openingFund: 1 })])
 check('9p. Con la caja abierta no se cambia el fondo inicial', !fundOpen.ok && /abierta/.test(fundOpen.error), fundOpen.error ?? 'lo cambió')
 check('9d. Una caja abierta no se abre otra vez', op1.ok && !op1b.ok && /ya está abierta por Juan/.test(op1b.error), op1.error ?? op1b.error)
 await as(SELLER)
 const op2 = await call(`select register_open($1, 0) r`, [c2])
-check('9e. El vendedor no abre una caja para la que no está autorizado', !op2.ok && /dueño/.test(op2.error), op2.error ?? 'la abrió')
+check('9e. El vendedor no abre una caja para la que no está autorizado', !op2.ok && /No estás habilitado/.test(op2.error), op2.error ?? 'la abrió')
 const sid = op1.rows[0].r.id
 const s9a = await sell({ registerId: c1 }, 'caja-1')
 const s9b = await sell({ registerId: c1, paymentMethod: 'debito' }, 'caja-2')
@@ -567,6 +568,7 @@ const lim22 = await call(`select settings_update('{"approvalLimit": 5000}'::json
 await as(CASHIER)
 const d22 = (await pay22('s22-d', 'efectivo')).rows[0].r
 const high22 = await back22(d22.id, 'efectivo', { requestId: 'r22-d' })
+await call(`select cash_movement_add($1, 'ingreso', 10000, 'Cambio') r`, [ses22.id])
 const eg22a = await call(`select cash_movement_add($1, 'egreso', 4000, 'Flete') r`, [ses22.id])
 const eg22b = await call(`select cash_movement_add($1, 'egreso', 2000, 'Flete') r`, [ses22.id])
 check('22d. Devoluciones y egresos que superan el monto quedan para el dueño (los egresos se suman en el turno)', lim22.ok && Number(d22.total) > 5000 && !high22.ok && /más de/.test(high22.error) && eg22a.ok && !eg22b.ok && /dueño/.test(eg22b.error), high22.error ?? eg22a.error ?? eg22b.error ?? 'ok')
@@ -715,8 +717,8 @@ check('27e. El cajero cierra con su conteo: solo el efectivo se arquea, los medi
 await as(SELLER)
 const none27 = (await one(`select register_save('{"name":"Caja 27b"}'::jsonb) r`)).r.id
 await as(CASHIER)
-const see27 = (await one('select registers_list() r')).r.find((x) => x.id === none27)
-check('27f. Quien no está habilitado ve que hay cajas pero no puede operarlas', see27 && !see27.canOperate && see27.session === null && see27.lastClosed === null && Number(see27.openingFund) === 0, JSON.stringify(see27))
+const see27 = (await one('select registers_list() r')).r
+check('27f. El vendedor ve solo sus cajas; de las demás ni el nombre', see27.every((x) => x.canOperate && x.lastClosed === null && x.userIds.length === 0) && see27.some((x) => x.id === c27) && !see27.some((x) => x.id === none27), JSON.stringify(see27.map((x) => x.name)))
 
 // 28. Solo cobra el responsable del turno (0028)
 await as(SELLER)
@@ -734,6 +736,67 @@ await as(SELLER)
 const cl28 = await call(`select register_close($1, $2, 0, '') r`, [s28?.id, 500 + Number(ok28.rows?.[0]?.r.total)])
 check('28a. El dueño no cobra ni anula en la caja del vendedor; sí en la suya', !own28.ok && /solo cobra su responsable/.test(own28.error) && mine28.ok && !vd28.ok && /solo cobra su responsable/.test(vd28.error), own28.error ?? mine28.error ?? vd28.error)
 check('28b. El vendedor cobra en su caja y no en la del dueño; el dueño anota movimientos y la cierra, sin diferencia', !no28.ok && ok28.ok && mv28.ok && cl28.ok && Number(cl28.rows[0].r.difference) === 0, no28.error ?? ok28.error ?? mv28.error ?? cl28.error)
+
+// 29. Cada vendedor ve solo su caja (0029)
+const SECOND = '55555555-5555-5555-5555-555555555555'
+await db.query(`insert into auth.users(id,email,raw_user_meta_data) values ($1,'cajero3@x','{"username":"cajero3","name":"Otro QA"}')`, [SECOND])
+await db.query("update profiles set approved = true, active = true, role = 'vendedor' where id = $1", [SECOND])
+await as(SELLER)
+await call('select register_save($1::jsonb) r', [JSON.stringify({ id: c27, name: 'Caja 27', active: true, userIds: [CASHIER, SECOND], openingFund: 1000 })])
+const s29 = (await call(`select register_open($1, 1000, $2) r`, [c27, CASHIER])).rows?.[0]?.r
+await as(SECOND)
+const list29 = (await one('select registers_list() r')).r
+const det29 = await call('select session_detail($1) r', [s29?.id])
+const mov29 = await call(`select cash_movement_add($1, 'ingreso', 10, 'Prueba') r`, [s29?.id])
+const pay29 = await pay27('s29', { paymentMethod: 'efectivo' })
+check('29a. Habilitado en la misma caja, otro vendedor no la ve ni la usa mientras no está a su nombre', list29.length === 1 && list29[0].id === 'ajena' && !JSON.stringify(list29).includes('Caja') && !det29.ok && !mov29.ok && !pay29.ok && /otra persona/.test(pay29.error), det29.error ?? mov29.error ?? JSON.stringify(list29))
+await as(CASHIER)
+const own29 = (await one('select registers_list() r')).r.find((x) => x.id === c27)
+const det29b = await call('select session_detail($1) r', [s29?.id])
+await as(SELLER)
+const all29 = (await one('select registers_list() r')).r
+check('29b. El responsable ve la suya y el dueño ve todas', own29?.session?.id === s29?.id && det29b.ok && all29.some((x) => x.id === c27) && all29.some((x) => x.id === none27), det29b.error ?? String(all29.length))
+
+// 30. La caja es del vendedor asignado (0030)
+const c30 = (await one(`select register_save($1::jsonb) r`, [JSON.stringify({ name: 'Caja 30', userIds: [], openingFund: 700 })])).r.id
+const o30 = (await call('select register_open($1, 0) r', [c30])).rows?.[0]?.r
+await call('select register_save($1::jsonb) r', [JSON.stringify({ id: c30, name: 'Caja 30', active: true, userIds: [SECOND] })])
+await as(SECOND)
+const l30 = (await one('select registers_list() r')).r.find((x) => x.id === c30)
+const t30 = await call('select register_open($1, 99999) r', [c30])
+const p30 = await pay27('s30-a', { paymentMethod: 'efectivo', registerId: c30 })
+check('30a. Una caja que quedó a nombre del dueño pasa al vendedor asignado al abrirla, y cobra', l30?.canOperate && l30.session === null && t30.ok && t30.rows[0].r.id === o30?.id && Number(t30.rows[0].r.openingCash) === 700 && p30.ok, t30.error ?? p30.error ?? JSON.stringify(l30))
+await call('select register_close($1, 0, 0, $2) r', [o30?.id, ''])
+await as(SELLER)
+const me30 = (await one('select auth.uid() u')).u
+const f30 = await call('select register_open($1, 700, $2) r', [c30, me30])
+check('30b. Con un vendedor asignado, la caja que abre el dueño queda a nombre del vendedor', f30.ok && f30.rows[0].r.responsibleId === SECOND, f30.error ?? f30.rows[0].r.responsibleName)
+const z30 = (await one(`select register_save('{"name":"Caja 30z"}'::jsonb) r`)).r.id
+await call('select register_open($1, 0) r', [z30])
+const sz30 = await pay27('s30-b', { paymentMethod: 'efectivo', registerId: z30 })
+await call('select register_save($1::jsonb) r', [JSON.stringify({ id: z30, name: 'Caja 30z', active: true, userIds: [CASHIER] })])
+await as(CASHIER)
+const nz30 = await call('select register_open($1, 0) r', [z30])
+check('30c. Si el dueño ya vendió en ella, primero la cierra: sus ventas no pasan al vendedor', sz30.ok && !nz30.ok && /tiene que cerrarla/.test(nz30.error), sz30.error ?? nz30.error ?? 'pasó')
+
+// 31. Caja segura (0031)
+await as(SELLER)
+const c31 = (await one(`select register_save('{"name":"Caja 31"}'::jsonb) r`)).r.id
+const o31 = (await call('select register_open($1, 0) r', [c31])).rows?.[0]?.r
+const bad31 = await pay27('s31-a', { paymentMethod: 'efectivo', registerId: c31, expectedTotal: 1 })
+const free31 = await pay27('s31-b', { paymentMethod: 'efectivo', registerId: c31 })
+const total31 = Number(free31.rows?.[0]?.r.total)
+const good31 = await pay27('s31-c', { paymentMethod: 'efectivo', registerId: c31, expectedTotal: total31 })
+check('31a. Si el total cambió no se registra; con el total que se vio, sí', !bad31.ok && /El total cambió/.test(bad31.error) && free31.ok && good31.ok, bad31.error ?? 'pasó')
+const have31 = total31 * 2
+const over31 = await call(`select cash_movement_add($1, 'egreso', $2, 'Retiro') r`, [o31?.id, have31 + 1])
+const all31 = await call(`select cash_movement_add($1, 'egreso', $2, 'Retiro') r`, [o31?.id, have31])
+check('31b. No sale más efectivo del que hay en la caja', !over31.ok && /No hay tanto efectivo/.test(over31.error) && all31.ok, over31.error ?? 'pasó')
+const name31 = free31.rows?.[0]?.r.items[0].name
+const q31 = name31.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(' ').reverse().join(' ')
+const find31 = (await one('select sales_for_return($1) r', [q31])).r
+const none31 = (await one('select sales_for_return($1) r', ['zzzz'])).r
+check('31c. La venta se encuentra por el nombre del juguete, sin tildes y en otro orden', find31.some((x) => x.id === free31.rows[0].r.id) && none31.length === 0, q31 + ' → ' + find31.length)
 
 console.log(`\n${results.filter(Boolean).length}/${results.length} pruebas pasan`)
 process.exit(results.every(Boolean) ? 0 : 1)

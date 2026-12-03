@@ -79,7 +79,7 @@ export function localSaleSession(db: Db, registerId: string | null | undefined):
   if (!canOperate(db, registerId)) throw new ApiError(403, 'No estás habilitado para operar esta caja.')
   const s = db.registerSessions.find((x) => x.registerId === registerId && !x.closedAt)
   if (!s) throw new ApiError(409, 'Esa caja está cerrada: ábrela en Caja para cobrar.')
-  if (s.responsibleId !== me()?.id) throw new ApiError(403, `Esa caja está a nombre de ${s.responsibleName}: solo cobra su responsable. Usa una caja abierta a tu nombre.`)
+  if (s.responsibleId !== me()?.id) throw new ApiError(403, 'Esa caja es de otra persona: solo cobra su responsable. Usa una caja abierta a tu nombre.')
   return s
 }
 
@@ -91,13 +91,13 @@ export const registersApi = {
     requirePermission('caja.cerrar')
     const db = await loadDb()
     const mgr = isManager()
-    return db.registers
-      .filter((r) => mgr || r.active)
+    const rows = db.registers
+      .filter((r) => mgr || (r.active && canOperate(db, r.id) && !db.registerSessions.some((s) => s.registerId === r.id && !s.closedAt && s.responsibleId !== me()?.id && r.userIds.includes(s.responsibleId))))
       .sort((a, b) => a.name.localeCompare(b.name, 'es'))
       .map((r) => {
         const mine = canOperate(db, r.id)
-        const open = mine ? db.registerSessions.find((s) => s.registerId === r.id && !s.closedAt) : undefined
-        const last = !mine ? undefined : db.registerSessions.filter((s) => s.registerId === r.id && s.closedAt).sort((a, b) => b.closedAt!.localeCompare(a.closedAt!))[0]
+        const open = mine ? db.registerSessions.find((s) => s.registerId === r.id && !s.closedAt && (mgr || s.responsibleId === me()?.id)) : undefined
+        const last = !mgr ? undefined : db.registerSessions.filter((s) => s.registerId === r.id && s.closedAt).sort((a, b) => b.closedAt!.localeCompare(a.closedAt!))[0]
         return {
           id: r.id,
           name: r.name,
@@ -110,6 +110,10 @@ export const registersApi = {
           lastClosed: last ? { responsibleName: last.responsibleName, closedByName: last.closedByName, closedAt: last.closedAt!, keptCash: last.keptCash } : null,
         }
       })
+    // Hay cajas pero ninguna suya: la pantalla se entera sin saber cuáles son.
+    if (!rows.length && !mgr && db.registers.some((r) => r.active))
+      return [{ id: 'ajena', name: '', active: true, openingFund: 0, userIds: [], canOperate: false, hasHistory: true, session: null, lastClosed: null }]
+    return rows
   },
 
   async save(input: { id?: string; name: string; active: boolean; userIds: string[]; openingFund?: number }): Promise<void> {
@@ -150,19 +154,37 @@ export const registersApi = {
     await audit('Caja eliminada', r.name)
   },
 
-  /** Abre el dueño, a nombre de quien va a cobrar (por defecto, él mismo). */
+  /** Abre el vendedor asignado (a su nombre, con el fondo del dueño) o el dueño a nombre del asignado. Misma regla que register_open (0030). */
   async open(registerId: string, opening: number, responsibleId?: string): Promise<RegisterSession> {
-    if (cloud) return rpc('register_open', { p_register: registerId, p_opening: opening, ...(responsibleId && responsibleId !== me()?.id ? { p_responsible: responsibleId } : {}) })
-    if (!isManager()) throw new ApiError(403, 'La caja la abre el dueño. Pídele que la habilite para empezar a cobrar.')
+    if (cloud) return rpc('register_open', { p_register: registerId, p_opening: opening, ...(responsibleId ? { p_responsible: responsibleId } : {}) })
+    requirePermission('caja.cerrar')
     if (!(opening >= 0)) throw new ApiError(400, 'El fondo inicial no puede ser negativo')
     const db = await loadDb()
     const r = db.registers.find((x) => x.id === registerId)
     if (!r) throw new ApiError(404, 'La caja ya no existe')
     if (!r.active) throw new ApiError(409, 'La caja está desactivada')
+    const assigned = db.users.filter((u) => u.active && r.userIds.includes(u.id))
+    if (!isManager()) {
+      if (!assigned.some((u) => u.id === me()?.id)) throw new ApiError(403, 'No estás habilitado para abrir esta caja.')
+      responsibleId = me()?.id
+      opening = r.openingFund ?? 0
+    } else if (assigned.length && !assigned.some((u) => u.id === responsibleId)) {
+      if (assigned.length > 1) throw new ApiError(400, 'Elige cuál de los vendedores asignados va a cobrar.')
+      responsibleId = assigned[0].id
+    }
     const resp = db.users.find((u) => u.id === (responsibleId ?? me()?.id))
     if (!resp?.active) throw new ApiError(400, 'Elige un responsable activo')
     if (resp.id !== me()?.id && !r.userIds.includes(resp.id)) throw new ApiError(400, `${resp.name} no está habilitado en esta caja.`)
     const o = db.registerSessions.find((s) => s.registerId === registerId && !s.closedAt)
+    if (o && assigned.some((u) => u.id === resp.id) && !assigned.some((u) => u.id === o.responsibleId)) {
+      if (db.sales.some((x) => x.sessionId === o.id || x.voidSessionId === o.id) || db.cashMovements.some((m) => m.sessionId === o.id))
+        throw new ApiError(409, `${o.responsibleName} ya hizo operaciones en esta caja: tiene que cerrarla para que la abras tú.`)
+      const from = o.responsibleName
+      Object.assign(o, { responsibleId: resp.id, responsibleName: resp.name, openingCash: round2(opening), openedAt: new Date().toISOString() })
+      await save('registerSessions')
+      await audit('Apertura de caja', `${r.name} · pasa de ${from} a ${resp.name} · fondo ${formatPrice(o.openingCash)}`)
+      return sessionJson(db, o, seesExpected())
+    }
     if (o) throw new ApiError(409, `${r.name} ya está abierta por ${o.responsibleName} desde las ${hhmm(o.openedAt)}`)
     const s: LocalSession = {
       id: uid('ses'), registerId, responsibleId: resp.id, responsibleName: resp.name, openedAt: new Date().toISOString(),
@@ -184,13 +206,13 @@ export const registersApi = {
     const s = db.registerSessions.find((x) => x.id === sessionId)
     if (!s) throw new ApiError(404, 'La sesión de caja ya no existe')
     if (s.closedAt) throw new ApiError(409, 'Esa caja ya se cerró')
-    if (!canOperate(db, s.registerId)) throw new ApiError(403, 'No estás habilitado para operar esta caja.')
+    if (s.responsibleId !== me()?.id && !isManager()) throw new ApiError(403, 'Solo puedes registrar movimientos en tu caja.')
     if (kind === 'egreso' && !isManager()) {
-      if (s.responsibleId !== me()?.id) throw new ApiError(403, `Los egresos los registra ${s.responsibleName}, responsable del turno, o el dueño.`)
       const limit = db.settings[0].approvalLimit ?? 50000
       const before = db.cashMovements.filter((m) => m.sessionId === s.id && m.kind === 'egreso' && m.userId === me()?.id).reduce((a, m) => a + m.amount, 0)
       if (round2(before + amount) > limit) throw new ApiError(403, `Los egresos de más de ${formatPrice(limit)} en el turno los registra el dueño.`)
     }
+    if (kind === 'egreso' && round2(amount) > sessionJson(db, s, true).expectedCash!) throw new ApiError(409, 'No hay tanto efectivo en esta caja.')
     db.cashMovements.push({ id: uid('mov'), sessionId, kind, amount: round2(amount), reason: reason.trim(), userId: me()?.id ?? null, userName: me()?.name ?? 'Usuario', at: new Date().toISOString() })
     await save('cashMovements')
     await audit(kind === 'ingreso' ? 'Ingreso de caja' : 'Egreso de caja', `${db.registers.find((r) => r.id === s.registerId)?.name} · ${formatPrice(amount)} · ${reason.trim()}`)
@@ -246,7 +268,7 @@ export const registersApi = {
     const db = await loadDb()
     const s = db.registerSessions.find((x) => x.id === sessionId)
     if (!s) throw new ApiError(404, 'La sesión de caja ya no existe')
-    if (!canOperate(db, s.registerId)) throw new ApiError(403, 'No estás habilitado para ver esta caja.')
+    if (s.responsibleId !== me()?.id && !isManager()) throw new ApiError(403, 'Solo puedes ver tu caja.')
     const users = new Map(db.users.map((u) => [u.id, u.name]))
     // A ciegas: con los importes de cada venta se podría sumar lo esperado.
     const blind = !s.closedAt && !seesExpected()

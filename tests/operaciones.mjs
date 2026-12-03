@@ -30,6 +30,9 @@ try {
   assert.equal(quotePayments([{ ...parts[0], amount: 0.005 }, parts[1]], 0.2, []).ok, false)
   assert.deepEqual(paymentEntries({ total: -100, paymentMethod: 'efectivo' }).map((p) => p.amount), [-100])
   assert.deepEqual(paymentEntries({ total: -100, payments: [], paymentMethod: 'efectivo' }), [])
+  const { money } = await vite.ssrLoadModule('/src/lib/cash.ts')
+  assert.deepEqual(['95.000', '1.250.000', '12.500,50', '12500.5', '20000', '$ 9.900', '0.50'].map(money), [95_000, 1_250_000, 12_500.5, 12_500.5, 20_000, 9_900, 0.5])
+  assert.ok(Number.isNaN(money('abc')))
   console.log('PASA reparto en centavos, validaciones y compatibilidad histórica')
 
   for (const serial of [1, 9, 34, 9999, 9_999_999_999]) {

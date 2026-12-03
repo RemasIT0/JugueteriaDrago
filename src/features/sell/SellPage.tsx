@@ -33,7 +33,7 @@ import { paymentDetail, quote } from '@/lib/cards'
 import { toast } from '@/components/ui/Toaster'
 import { formatDate, formatPrice, opId, uid } from '@/lib/format'
 import { priceFor, round2 } from '@/lib/pricing'
-import { discountsApi, invoiceLabel, returnsApi, RETURN_DAYS, type CheckoutInput, type ReturnCondition } from '@/services/commerce'
+import { discountsApi, invoiceLabel, settingsApi, returnsApi, RETURN_DAYS, type CheckoutInput, type ReturnCondition } from '@/services/commerce'
 import { paymentLabel, printInvoice } from '@/features/billing/invoiceHtml'
 import { ProductThumb } from '@/features/inventory/components/ProductThumb'
 import { CameraScanner, cameraScanSupported } from '@/features/quick-add/components/CameraScanner'
@@ -558,7 +558,7 @@ export default function SellPage() {
       registerId: deviceRegister.register?.id ?? null,
     }
     try {
-      const sale = await checkout(input)
+      const sale = await checkout({ ...input, expectedTotal: chargeTotal })
       setDone({ docs: [sale], change, net: sale.total })
       reset()
     } catch (e) {
@@ -578,6 +578,9 @@ export default function SellPage() {
         reset()
         return
       }
+      // Cambió un precio, una promoción o un recargo: se trae todo de nuevo para que el ticket muestre el total actual.
+      if (e instanceof ApiError && e.status === 409)
+        void Promise.all([useInventory.getState().refreshProducts(), discountsApi.list(), settingsApi.get()]).then(([, discounts, settings]) => useInventory.setState({ discounts, settings })).catch(() => {})
       setError(e instanceof Error ? e.message : 'No se pudo cobrar. Intenta de nuevo.')
     } finally {
       setBusy(false)
@@ -1330,13 +1333,13 @@ function FindOriginal({ onPick, onClose }: { onPick: (s: Sale) => void; onClose:
           </button>
         </div>
         <label className="relative">
-          <span className="sr-only">Número de comprobante, nombre o DNI</span>
+          <span className="sr-only">Número de comprobante, juguete, nombre o DNI</span>
           <Search className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-ink-soft" aria-hidden />
           <input
             autoFocus
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Número del ticket (ej. 12), nombre o DNI"
+            placeholder="Número del ticket (ej. 12), juguete, nombre o DNI"
             className="h-12 w-full rounded-xl border-2 border-line bg-ground pl-11 pr-10 font-bold placeholder:font-semibold placeholder:text-ink-soft/80 focus:border-turquesa focus:shadow-focus focus:outline-none"
           />
           {busy && <Loader2 className="absolute right-3.5 top-1/2 size-5 -translate-y-1/2 animate-spin text-ink-soft" />}
@@ -1344,7 +1347,7 @@ function FindOriginal({ onPick, onClose }: { onPick: (s: Sale) => void; onClose:
         {list && list.length > 0 && !q.trim() && <p className="text-xs font-extrabold text-ink-soft">Últimas ventas de la tienda</p>}
         {list &&
           (list.length === 0 ? (
-            <p className="rounded-2xl bg-sunken px-4 py-6 text-center text-sm font-semibold text-ink-soft">{q.trim() ? `No hay ventas cobradas de los últimos 6 meses con «${q}».` : 'Escribe el número del ticket, o el nombre o DNI del cliente.'}</p>
+            <p className="rounded-2xl bg-sunken px-4 py-6 text-center text-sm font-semibold text-ink-soft">{q.trim() ? `No hay ventas cobradas de los últimos 6 meses con «${q}».` : 'Escribe el número del ticket, el juguete, o el nombre o DNI del cliente.'}</p>
           ) : (
             <ul className="flex flex-col divide-y divide-line rounded-2xl border-2 border-line">
               {list.map((s) => (

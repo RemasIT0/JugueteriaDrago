@@ -6,6 +6,7 @@
  */
 import { findCoupon, ivaContained, priceFor, round2 } from '@/lib/pricing'
 import { quote } from '@/lib/cards'
+import { matches, toSearchable } from '@/lib/search'
 import { payDetail, paymentEntries, quotePayments } from '@/lib/payments'
 import { cashNoteProblem } from '@/lib/cash'
 import { localSaleSession } from './registers'
@@ -217,6 +218,8 @@ export interface CheckoutInput {
   installments?: number
   /** Caja donde se cobra (con varias cajas). */
   registerId?: string | null
+  /** El total que vio quien cobra: si cambió un precio mientras tanto, la venta no se registra. */
+  expectedTotal?: number
 }
 const localDetail = (method: PaymentMethod, reference?: string, detail?: { bank?: string; last4?: string }) => {
   const d = payDetail({ method, reference, ...detail })
@@ -348,6 +351,8 @@ function recordCheckout(db: Tables, input: CheckoutInput): Sale {
   const split = input.payments && quotePayments(input.payments, base, settings.cards ?? [])
   if (split && (!split.ok || split.balance !== 0)) throw new ApiError(400, split.ok ? 'Los importes no coinciden con el total' : split.error)
   const total = split ? split.total : q.total
+  if (input.expectedTotal !== undefined && round2(input.expectedTotal) !== total)
+    throw new ApiError(409, `El total cambió a ${formatPrice(total)} porque se actualizó un precio o una promoción. La venta no se registró: revisa el ticket y vuelve a cobrar.`)
 
   // La tienda reserva (sin número de comprobante); el mostrador cobra y numera.
   const number = reserve ? 0 : nextInvoiceNumber(db.sales, input.invoiceType)
@@ -598,7 +603,7 @@ export const returnsApi = {
     const db = await loadDb()
     return db.sales
       .filter((x) => x.status === 'completada' && !x.creditFor && Date.parse(x.at) > from)
-      .filter((x) => (digits && (x.number === num || x.customer.doc === digits || x.reservationCode === Number(digits))) || (x.customer.name.toLowerCase().includes(t) && !(blind && x.customer.name.toLowerCase() === 'consumidor final')))
+      .filter((x) => (digits && (x.number === num || x.customer.doc === digits || x.reservationCode === Number(digits))) || (t.length >= 3 && x.items.some((i) => matches(toSearchable(i.name), t))) || (x.customer.name.toLowerCase().includes(t) && !(blind && x.customer.name.toLowerCase() === 'consumidor final')))
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
       .slice(0, 10)
       .map((x) => ({ ...safeSale(x), returned: returnedOf(db.sales, x.id), outOfWindow: Date.parse(x.at) < limit }))

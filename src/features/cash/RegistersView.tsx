@@ -34,6 +34,7 @@ export function RegistersView({ onAdmin }: { onAdmin?: () => void }) {
   const [params, setParams] = useSearchParams()
   const [historyKey, setHistoryKey] = useState(0)
   const detailId = params.get('caja')
+  // Al cerrar, la caja sigue en el panel para mostrar el resultado.
   const detailReg = registers.find((r) => r.id === detailId) ?? null
 
   useEffect(() => onExternalChange((t) => CASH_TABLES.has(t) && void load()), [load])
@@ -43,7 +44,9 @@ export function RegistersView({ onAdmin }: { onAdmin?: () => void }) {
     setHistoryKey((k) => k + 1)
   }, [load])
 
-  const shown = registers.filter((r) => canManage || (r.active && r.canOperate))
+  // El vendedor ve solo su caja: la abierta a su nombre o, si no tiene, las suyas cerradas.
+  const ownOpen = registers.some((r) => r.session)
+  const shown = registers.filter((r) => canManage || (r.active && r.canOperate && (!ownOpen || !!r.session)))
   const [users, setUsers] = useState<PublicUser[]>([])
   useEffect(() => {
     if (canManage) listUsers().then(setUsers).catch(() => setUsers([]))
@@ -54,7 +57,7 @@ export function RegistersView({ onAdmin }: { onAdmin?: () => void }) {
     <div className="flex flex-col gap-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Cajas</h1>
+          <h1 className="text-2xl font-black tracking-tight sm:text-3xl">{canManage ? 'Cajas' : 'Mi caja'}</h1>
         </div>
         <div className="flex gap-2">
           <Button variant="secondary" size="sm" onClick={() => void refresh()}>
@@ -91,11 +94,11 @@ function RegisterCard({ r, here, users, onChoose, onDetail, onChanged }: { r: Re
   const [fund, setFund] = useState(() => String(r.openingFund ?? 0))
   const [busy, setBusy] = useState(false)
   const s = r.session
-  // Quién cobra: el único habilitado, o el del turno anterior. Siempre puede ser quien abre.
+  // Quién cobra: el único habilitado, o el del turno anterior. Con vendedores asignados nunca queda a nombre del dueño sin que lo elija.
   const me = useAuth((st) => st.user)
   const cashiers = users.filter((u) => u.active && u.id !== me?.id && r.userIds.includes(u.id))
   const [who, setWho] = useState<string | null>(null)
-  const responsible = who ?? (cashiers.find((u) => u.name === r.lastClosed?.responsibleName) ?? cashiers[0])?.id ?? me?.id ?? ''
+  const responsible = !canManage ? (me?.id ?? '') : who ?? (cashiers.find((u) => u.name === r.lastClosed?.responsibleName) ?? cashiers[0])?.id ?? (r.userIds.length ? '' : me?.id) ?? ''
   const open = async () => {
     const amount = money(fund || '0')
     if (Number.isNaN(amount) || amount < 0)
@@ -109,7 +112,7 @@ function RegisterCard({ r, here, users, onChoose, onDetail, onChanged }: { r: Re
       if (responsible === me?.id) onChoose()
       toast({
         tone: 'ok',
-        text: `${r.name} abierta con ${formatPrice(amount)} de fondo`,
+        text: `${r.name} abierta a nombre de ${responsible === me?.id ? me?.name : cashiers.find((u) => u.id === responsible)?.name} con ${formatPrice(amount)} de fondo`,
       })
       setFund(String(r.openingFund ?? 0))
       await onChanged()
@@ -134,8 +137,13 @@ function RegisterCard({ r, here, users, onChoose, onDetail, onChanged }: { r: Re
       {s ? (
         <>
           <p className="text-sm font-semibold text-ink-soft">
-            {s.responsibleName} · desde las {formatTime(s.openedAt)} · fondo {formatPrice(s.openingCash)}
+            Cobra {s.responsibleName} · desde las {formatTime(s.openedAt)} · fondo {formatPrice(s.openingCash)}
           </p>
+          {canManage && s.responsibleId === me?.id && cashiers.length > 0 && (
+            <p role="status" className="rounded-2xl bg-sol-wash px-4 py-3 text-sm font-bold text-sol-ink">
+              Es de {cashiers.map((u) => u.name).join(' o ')} y quedó abierta a tu nombre. Puede abrirla desde su usuario; si ya hiciste operaciones, ciérrala antes.
+            </p>
+          )}
           <div className="flex items-baseline justify-between rounded-2xl bg-sunken px-4 py-3">
             <span className="text-sm font-extrabold text-ink-soft">Efectivo esperado</span>
             <span className="num text-2xl font-black">{s.expectedCash !== null ? formatPrice(s.expectedCash) : 'A ciegas'}</span>
@@ -152,7 +160,12 @@ function RegisterCard({ r, here, users, onChoose, onDetail, onChanged }: { r: Re
           </div>
         </>
       ) : r.active && r.canOperate && !canManage ? (
-        <p role="status" className="rounded-2xl bg-peligro-wash px-4 py-3 text-sm font-bold text-peligro">Todavía no puedes cobrar: falta que el dueño abra la caja. Esta pantalla se actualiza sola.</p>
+        <div className="flex flex-col gap-3">
+          <p role="status" className="text-sm font-semibold text-ink-soft">Fondo inicial <span className="num font-extrabold text-ink">{formatPrice(r.openingFund ?? 0)}</span> (lo fija el dueño).</p>
+          <Button variant="primary" className="h-12" disabled={busy} onClick={() => void open()}>
+            {busy ? <Loader2 className="size-4 animate-spin" /> : <Unlock className="size-4" aria-hidden />} Abrir mi caja
+          </Button>
+        </div>
       ) : r.active && r.canOperate ? (
         <>
         {r.lastClosed && (
@@ -170,8 +183,9 @@ function RegisterCard({ r, here, users, onChoose, onDetail, onChanged }: { r: Re
         <form onSubmit={(e) => (e.preventDefault(), void open())} className="flex flex-wrap items-end gap-2">
           <Field label="Cobra" htmlFor={`who-${r.id}`} className="w-full">
             <Select id={`who-${r.id}`} value={responsible} onChange={(e) => setWho(e.target.value)}>
+              {!responsible && <option value="">Elegir quién cobra…</option>}
               {cashiers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-              {me && <option value={me.id}>{me.name} (yo)</option>}
+              {me && !r.userIds.length && <option value={me.id}>{me.name} (yo)</option>}
             </Select>
           </Field>
           <Field label="Fondo inicial" htmlFor={`fund-${r.id}`} className="min-w-0 flex-1">
@@ -184,7 +198,7 @@ function RegisterCard({ r, here, users, onChoose, onDetail, onChanged }: { r: Re
               placeholder="$ 0"
             />
           </Field>
-          <Button type="submit" variant="primary" disabled={busy}>
+          <Button type="submit" variant="primary" disabled={busy || !responsible}>
             {busy ? <Loader2 className="size-4 animate-spin" /> : <Unlock className="size-4" aria-hidden />} Abrir
           </Button>
         </form>
@@ -406,7 +420,6 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
               <summary className="cursor-pointer font-black">Ingreso o egreso de efectivo</summary>
               <div className="pt-3">
             <form onSubmit={(e) => (e.preventDefault(), void addMovement())} className="flex flex-col gap-3" aria-label="Ingreso o egreso de efectivo">
-              {!mayClose && <p className="text-sm font-semibold text-ink-soft">Los egresos los registra {detail.responsibleName} (responsable) o el dueño.</p>}
               <div className="flex gap-2" role="radiogroup" aria-label="Tipo de movimiento">
                 {(mayClose ? (['egreso', 'ingreso'] as const) : (['ingreso'] as const)).map((k) => (
                   <button

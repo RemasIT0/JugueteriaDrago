@@ -36,7 +36,7 @@ const BODY: Record<string, string> = {
   '/pedidos': 'Las reservas de la tienda online. El cliente paga cuando viene a buscarlas.',
   '/carga': 'Donde se recibe la mercadería. Lo bueno entra al stock; lo dañado y lo que falta se informa.',
   '/temporadas': 'Las fechas fuertes del año y qué conviene pedir antes de cada una.',
-  '/caja': 'La abre el dueño a nombre de quien cobra. Al terminar, se cuenta el efectivo y se cierra.',
+  '/caja': 'Cada vendedor abre la que le asignó el dueño. Al terminar, se cuenta el efectivo y se cierra.',
   '/reportes': 'Cuánto vendiste, ganaste y compraste, y qué juguetes salen más.',
   '/facturacion': 'Todos los comprobantes emitidos.',
   '/descuentos': 'Promociones por juguete, categoría o temporada, y cupones.',
