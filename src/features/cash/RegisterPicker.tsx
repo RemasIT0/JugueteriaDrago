@@ -32,11 +32,11 @@ export function useDeviceRegister(): { enabled: boolean; register: Register | nu
  * Caja de este equipo: abierta o cerrada, responsable y desde qué hora. Si está cerrada se abre acá mismo
  * con el fondo fijado por el dueño, sin salir de la venta (el ticket en curso no se pierde).
  */
-export function RegisterPicker({ className }: { className?: string }) {
+export function RegisterPicker({ className, view }: { className?: string; /** chip: solo si está abierta, en una línea corta. alert: solo si falta abrirla o elegirla. */ view?: 'chip' | 'alert' }) {
   const { registers, deviceId, choose, load } = useRegisters()
   const { enabled, register, open } = useDeviceRegister()
   const [busy, setBusy] = useState(false)
-  if (!enabled) return null
+  if (!enabled || (view === 'chip' && !open) || (view === 'alert' && open)) return null
   const usable = registers.filter((r) => r.active && r.canOperate)
 
   const openNow = async () => {
@@ -67,9 +67,11 @@ export function RegisterPicker({ className }: { className?: string }) {
           ))}
         </select>
       </label>
-      <span className="font-bold">
+      <span className="font-bold" title={open ? `Responsable ${register!.session!.responsibleName} desde las ${time(register!.session!.openedAt)}` : undefined}>
         {!register
           ? 'Elige en qué caja cobras'
+          : view === 'chip'
+          ? 'Abierta'
           : open
             ? `Abierta · responsable ${register.session!.responsibleName} desde las ${time(register.session!.openedAt)}`
             : `Cerrada${register.lastClosed?.keptCash != null ? ` · ${register.lastClosed.closedByName ?? register.lastClosed.responsibleName} dejó ${formatPrice(register.lastClosed.keptCash)}` : ''}`}
@@ -85,8 +87,8 @@ export function RegisterPicker({ className }: { className?: string }) {
         </button>
       )}
       {register && (
-        <Link to={open ? `/caja?caja=${register.id}` : '/caja'} className={clsx('font-black underline underline-offset-2', open && 'ml-auto')}>
-          {open ? 'Movimientos y cierre' : 'Ver caja'}
+        <Link to={open ? `/caja?caja=${register.id}` : '/caja'} className={clsx('font-black underline underline-offset-2', open && view !== 'chip' && 'ml-auto')}>
+          {view === 'chip' ? 'Ver caja' : open ? 'Movimientos y cierre' : 'Ver caja'}
         </Link>
       )}
     </div>

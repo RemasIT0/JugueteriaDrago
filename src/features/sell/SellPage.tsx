@@ -21,7 +21,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import clsx from 'clsx'
-import { Button } from '@/components/ui/Button'
+import { Button, Kbd } from '@/components/ui/Button'
 import { Field, Input } from '@/components/ui/Field'
 import { CardPicker, CashChange } from '@/components/ui/PayExtras'
 import { CombinedPayment, parsePaymentRows, startCombined } from '@/components/ui/CombinedPayment'
@@ -38,7 +38,6 @@ import { CameraScanner, cameraScanSupported } from '@/features/quick-add/compone
 import { useScannerDetection } from '@/features/quick-add/hooks/useScannerDetection'
 import { normalize } from '@/features/quick-add/parseList'
 import { matches, toSearchable } from '@/lib/search'
-import { unitsSold } from '@/lib/forecast'
 import { useAuth, useCan } from '@/stores/auth'
 import { clearTicket, loadHeld, loadTicket, MAX_HELD, saveHeld, saveTicket, type HeldTicket } from './ticketStore'
 import { ask, askText } from '@/lib/ask'
@@ -110,6 +109,7 @@ export default function SellPage() {
   const moreOpen = more || invoice === 'A' || !!coupon || !!name.trim() || !!doc.trim()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [detail, setDetail] = useState(false)
   const [done, setDone] = useState<Done | null>(null)
   const [camera, setCamera] = useState(false)
   const search = useRef<HTMLInputElement>(null)
@@ -218,25 +218,21 @@ export default function SellPage() {
 
   // Texto de búsqueda de cada producto, calculado una vez (rápido con catálogos de miles de juguetes).
   const haystack = useMemo(() => new Map(products.map((p) => [p.id, toSearchable(`${p.name} ${p.brand}`)])), [products])
+  // «12*» antes del nombre o del código: carga 12 de una vez.
+  const times = /^\s*(\d{1,3})\s*\*/.exec(q)
+  const mult = Math.max(1, Number(times?.[1] ?? 1))
+  const term = times ? q.slice(times[0].length) : q
   const results = useMemo(() => {
-    if (!normalize(q)) return []
+    if (!normalize(term)) return []
     return products
       .filter((p) => !p.syncState)
-      .filter((p) => p.sku.includes(q.trim()) || matches(haystack.get(p.id)!, q))
+      .filter((p) => p.sku.includes(term.trim()) || matches(haystack.get(p.id)!, term))
       .sort((a, b) => Number(b.stock > 0) - Number(a.stock > 0) || a.name.localeCompare(b.name, 'es'))
       .slice(0, 30)
-  }, [products, q])
-
-  // Accesos rápidos antes de buscar: lo más vendido del último mes (o, sin ventas a la vista, lo que hay en stock).
-  const sales = useSales((s) => s.sales)
-  const quick = useMemo(() => {
-    const sold = unitsSold(sales, Date.now() - 30 * 864e5, Date.now())
-    return products
-      .filter((p) => !p.syncState && p.stock > 0 && !p.pricePending)
-      .sort((a, b) => (sold.get(b.id) ?? 0) - (sold.get(a.id) ?? 0) || a.name.localeCompare(b.name, 'es'))
-      .slice(0, 8)
-  }, [products, sales])
-  const topSellers = quick.some((p) => sales.some((s) => s.items.some((i) => i.productId === p.id)))
+  }, [products, term])
+  // Resultado marcado con las flechas (−1 = ninguno).
+  const [hi, setHi] = useState(-1)
+  useEffect(() => setHi(-1), [term])
 
   const rows = lines
     .map((l) => {
@@ -274,24 +270,46 @@ export default function SellPage() {
   const cashN = money(cash)
   const change = cashDue > 0 && (!exchange || net > 0) && cash.trim() && Number.isFinite(cashN) ? round2(cashN - cashDue) : null
 
-  const add = (id: string) => {
+  const add = (id: string, n = mult) => {
     if (original && returnMode !== 'cambio') return
     const p = byId.get(id)
     if (!p) return
     if (p.pricePending) return toast({ tone: 'error', text: 'El dueño todavía tiene que aprobar el precio de este producto.' })
     const inTicket = lines.find((l) => l.productId === id)?.qty ?? 0
-    if (inTicket >= p.stock) {
+    if (inTicket + n > p.stock) {
       toast({ tone: 'error', text: p.stock ? `Solo hay ${p.stock} de «${p.name}» en stock.` : `«${p.name}» no tiene stock.` })
       return
     }
     setEmptied(null)
-    setLines((ls) => (inTicket ? ls.map((l) => (l.productId === id ? { ...l, qty: l.qty + 1 } : l)) : [...ls, { productId: id, qty: 1 }]))
+    setLines((ls) => (inTicket ? ls.map((l) => (l.productId === id ? { ...l, qty: l.qty + n } : l)) : [...ls, { productId: id, qty: n }]))
+    if (times) setQ('')
     setError(null)
     setDone(null)
   }
   const setQty = (id: string, qty: number) => {
     const max = byId.get(id)?.stock ?? 0
     setLines((ls) => (qty <= 0 ? ls.filter((l) => l.productId !== id) : ls.map((l) => (l.productId === id ? { ...l, qty: Math.min(qty, max) } : l))))
+  }
+  const [removed, setRemoved] = useState<{ line: Line; at: number; name: string } | null>(null)
+  useEffect(() => {
+    if (!removed) return
+    const t = setTimeout(() => setRemoved(null), 8000)
+    return () => clearTimeout(t)
+  }, [removed])
+  const removeLine = (id: string) => {
+    const at = lines.findIndex((l) => l.productId === id)
+    if (at < 0) return
+    setRemoved({ line: lines[at], at, name: byId.get(id)?.name ?? 'El juguete' })
+    setLines((ls) => ls.filter((l) => l.productId !== id))
+    search.current?.focus()
+  }
+  const undoRemove = () => {
+    if (!removed) return
+    const { line, at } = removed
+    // Si mientras tanto lo volvieron a cargar, no se duplica.
+    setLines((ls) => (ls.some((l) => l.productId === line.productId) ? ls : [...ls.slice(0, at), line, ...ls.slice(at)]))
+    setRemoved(null)
+    search.current?.focus()
   }
   const setReturn = (productId: string, patch: Partial<ReturnLine>) =>
     setReturns((r) => {
@@ -331,6 +349,7 @@ export default function SellPage() {
   }
 
   const reset = () => {
+    setRemoved(null)
     setLines([])
     setCash('')
     setSplit(false)
@@ -545,25 +564,54 @@ export default function SellPage() {
     } finally { setBusy(false); charging.current = false }
   }
 
+  // F2 busca, F4 efectivo, F9 dos veces cobra (la primera solo avisa, para no cobrar sin querer).
+  const [armed, setArmed] = useState(false)
+  useEffect(() => setArmed(false), [lines, pay, split, paymentRows, cash, coupon, card, installments, returns, returnMode])
+  useEffect(() => {
+    if (!armed) return
+    const t = setTimeout(() => setArmed(false), 4000)
+    return () => clearTimeout(t)
+  }, [armed])
+  const canCharge = showTotals && (!exchange || !!returnMode) && !busy && splitOk && (!exchange || (returningUnits > 0 && (returnMode !== 'cambio' || rows.length > 0)))
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {})
+  keys.current = (e) => {
+    if (!['F2', 'F4', 'F9'].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return
+    if (camera || finding || document.querySelector('[aria-modal="true"]')) return
+    e.preventDefault()
+    if (e.key === 'F2') (search.current?.focus(), search.current?.select())
+    else if (e.key === 'F4') rows.length > 0 && (setSplit(false), setPay('efectivo'), setCard(null), setInstallments(1))
+    else if (canCharge) armed ? (setArmed(false), void charge()) : setArmed(true)
+  }
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => keys.current(e)
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [])
+
   const actionLabel = exchange ? (net > 0 ? `Cobrar diferencia ${formatPrice(net)}` : net < 0 ? `Devolver ${formatPrice(-net)}` : 'Confirmar cambio') : `Cobrar ${formatPrice(chargeTotal)}`
 
+  // Venta común en la computadora: la pantalla entra entera, sin bajar. Cambios y búsquedas largas usan el alto que necesiten.
+  const fit = !exchange && !finding && !promotionsOpen
+
   return (
-    <div className="flex flex-col gap-5">
-      <SellTabs />
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Vender</h1>
-          <p className="mt-1 text-sm font-semibold text-ink-soft">Venta en el local: escanea o busca, arma el ticket y cobra. Descuenta stock y emite el comprobante.</p>
-        </div>
-        {canReturn && !exchange && (
-          <Button variant="secondary" onClick={() => setFinding((f) => !f)} aria-expanded={finding}>
-            <Repeat className="size-4" aria-hidden /> Cambio o devolución
+    <div className={clsx('flex flex-col gap-4', fit && 'lg:-mb-6 lg:h-[calc(100dvh-3rem)] lg:min-h-[35rem]')}>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="sr-only">Vender</h1>
+        <SellTabs />
+        <RegisterPicker view="chip" />
+        <div className="ml-auto flex flex-wrap gap-2">
+          <Button variant="secondary" size="sm" className="h-10" aria-expanded={promotionsOpen} onClick={() => setPromotionsOpen(!promotionsOpen)}>
+            <Ticket className="size-4" aria-hidden /> Promociones vigentes
           </Button>
-        )}
+          {canReturn && !exchange && (
+            <Button variant="secondary" size="sm" className="h-10" onClick={() => setFinding((f) => !f)} aria-expanded={finding}>
+              <Repeat className="size-4" aria-hidden /> Cambio o devolución
+            </Button>
+          )}
+        </div>
       </header>
 
-      <RegisterPicker />
-      <Button variant="secondary" size="sm" className="self-start" aria-expanded={promotionsOpen} onClick={() => setPromotionsOpen(!promotionsOpen)}>Promociones vigentes</Button>
+      <RegisterPicker view="alert" />
       {promotionsOpen && <section className="rounded-2xl bg-surface p-4 shadow-card" aria-label="Promociones vigentes">
         {discounts.some((d) => d.active && (!d.startsAt || Date.parse(d.startsAt) <= Date.now()) && (!d.endsAt || Date.parse(d.endsAt) > Date.now())) ? <ul className="space-y-2">
           {discounts.filter((d) => d.active && (!d.startsAt || Date.parse(d.startsAt) <= Date.now()) && (!d.endsAt || Date.parse(d.endsAt) > Date.now())).map((d) => (
@@ -606,8 +654,8 @@ export default function SellPage() {
         } catch (error) { toast({ tone: 'error', text: error instanceof Error ? error.message : 'No se pudo enviar la solicitud.' }) }
       }}>Solicitar autorización fuera de plazo</Button>}
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_26rem]">
-        <div className="flex flex-col gap-5">
+      <div className={clsx('grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1fr)_24rem] 2xl:grid-cols-[minmax(0,1fr)_26rem]', fit && 'lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)]')}>
+        <div className={clsx('flex flex-col gap-5', fit && 'lg:h-full lg:min-h-0')}>
           {original && (
             <ReturnPicker
               sale={original}
@@ -629,14 +677,15 @@ export default function SellPage() {
             </div>
           </section>}
           {/* Buscar y agregar */}
-          {(!exchange || returnMode === 'cambio') && <section className="flex flex-col gap-3 rounded-3xl bg-surface p-4 shadow-card sm:p-5" aria-label={exchange ? 'Lo que se lleva a cambio' : 'Agregar productos'}>
+          {(!exchange || returnMode === 'cambio') && <section className={clsx('flex flex-col gap-3 rounded-3xl bg-surface p-4 shadow-card', fit && 'lg:min-h-0 lg:flex-1')} aria-label={exchange ? 'Lo que se lleva a cambio' : 'Agregar productos'}>
             {exchange && <h2 className="font-black">¿Se lleva algo a cambio? (opcional)</h2>}
             <form
               className="flex gap-2"
               onSubmit={(e) => {
                 e.preventDefault()
                 if (!q.trim()) return
-                if (products.some((p) => p.sku === q.trim())) addByCode(q)
+                if (products.some((p) => p.sku === term.trim())) addByCode(term)
+                else if (results[hi]) add(results[hi].id)
                 else if (results.length === 1) (add(results[0].id), setQ(''))
               }}
             >
@@ -648,9 +697,25 @@ export default function SellPage() {
                   autoFocus
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setQ('')
+                    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && results.length) {
+                      e.preventDefault()
+                      const next = e.key === 'ArrowDown' ? Math.min(results.length - 1, hi + 1) : Math.max(0, hi - 1)
+                      setHi(next)
+                      document.getElementById(`res-${next}`)?.scrollIntoView({ block: 'nearest' })
+                    }
+                  }}
+                  aria-activedescendant={hi >= 0 ? `res-${hi}` : undefined}
                   placeholder="Escanea o escribe nombre, marca o código"
-                  className="h-12 w-full rounded-xl border-2 border-line bg-ground pl-11 pr-4 font-bold placeholder:font-semibold placeholder:text-ink-soft/80 focus:border-turquesa focus:shadow-focus focus:outline-none"
+                  className="h-12 w-full rounded-xl border-2 border-line bg-ground pl-11 pr-12 font-bold placeholder:font-semibold placeholder:text-ink-soft/80 focus:border-turquesa focus:shadow-focus focus:outline-none"
                 />
+                {!q && <Kbd className="absolute right-3.5 top-1/2 hidden -translate-y-1/2 text-ink-soft lg:inline-flex">F2</Kbd>}
+                {q && (
+                  <button type="button" onClick={() => (setQ(''), search.current?.focus())} aria-label="Borrar búsqueda" className="absolute right-1.5 top-1.5 grid size-9 place-items-center rounded-lg text-ink-soft hover:bg-sunken hover:text-ink">
+                    <X className="size-5" aria-hidden />
+                  </button>
+                )}
               </label>
               {cameraScanSupported() && (
                 <Button type="button" variant="secondary" className="h-12" onClick={() => setCamera(true)} aria-label="Escanear con la cámara">
@@ -659,55 +724,31 @@ export default function SellPage() {
               )}
             </form>
 
-            {!q.trim() ? (
-              <>
-                <p className="rounded-2xl bg-sunken px-4 py-4 text-center text-sm font-semibold text-ink-soft">
+            {!term.trim() ? (
+              times ? (
+                <p className="rounded-2xl bg-sunken px-4 py-3 text-sm font-bold">Se cargan {mult} de una vez: escanea o escribe el juguete.</p>
+              ) : (
+              rows.length === 0 && (
+                <p className="rounded-2xl bg-sunken px-4 py-10 text-center text-sm font-semibold text-ink-soft">
                   {exchange
                     ? 'Si solo devuelve, déjalo vacío: se le devuelve el dinero. Si cambia, escanea lo que se lleva.'
-                    : 'Con lector de códigos, solo escanea: el producto se suma al ticket. Si no, escribe parte del nombre o toca uno de abajo.'}
+                    : 'Escanea el código o escribe parte del nombre. Los juguetes que agregues aparecen acá con su precio.'}
                 </p>
-                {quick.length > 0 && (
-                  <div className="flex flex-col gap-2">
-                    <h2 className="text-sm font-black text-ink-soft">{topSellers ? 'Los más vendidos del mes' : 'Con stock'}</h2>
-                    <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      {quick.map((p) => {
-                        const inTicket = lines.find((l) => l.productId === p.id)?.qty ?? 0
-                        const out = p.stock - inTicket <= 0 || !!p.pricePending
-                        return (
-                          <li key={p.id}>
-                            <button
-                              onClick={() => add(p.id)}
-                              disabled={out}
-                              className="relative flex h-full w-full flex-col gap-2 rounded-2xl border-2 border-line p-2.5 text-left transition-colors hover:border-turquesa hover:bg-turquesa-wash/40 disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                              <ProductThumb category={categories.find((c) => c.id === p.categoryId)} imageUrl={p.photos[0]} />
-                              <span className="line-clamp-2 text-xs font-extrabold leading-snug">{p.name}</span>
-                              <span className="num mt-auto text-sm font-black">{formatPrice(priceFor(p, discounts).final)}</span>
-                              {inTicket > 0 && (
-                                <span className="num absolute right-1.5 top-1.5 grid h-6 min-w-6 place-items-center rounded-full bg-turquesa px-1.5 text-xs font-black text-on-fill">{inTicket}</span>
-                              )}
-                            </button>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  </div>
-                )}
-              </>
+              ))
             ) : results.length === 0 ? (
-              <p className="rounded-2xl bg-sunken px-4 py-8 text-center text-sm font-semibold text-ink-soft">Ningún producto coincide con «{q}».</p>
+              <p className="rounded-2xl bg-sunken px-4 py-8 text-center text-sm font-semibold text-ink-soft">Ningún producto coincide con «{term}».</p>
             ) : (
-              <ul className="flex max-h-[60vh] flex-col divide-y divide-line overflow-y-auto rounded-2xl border-2 border-line">
-                {results.map((p) => {
+              <ul className="flex max-h-[45vh] flex-col divide-y lg:min-h-[9rem] lg:max-h-none lg:flex-1 lg:basis-0 divide-line overflow-y-auto rounded-2xl border-2 border-line">
+                {results.map((p, i) => {
                   const price = priceFor(p, discounts)
                   const inTicket = lines.find((l) => l.productId === p.id)?.qty ?? 0
                   const out = p.stock - inTicket <= 0
                   return (
-                    <li key={p.id}>
+                    <li key={p.id} id={`res-${i}`}>
                       <button
                         onClick={() => add(p.id)}
                         disabled={out}
-                        className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-sunken/70 disabled:cursor-not-allowed disabled:opacity-50"
+                        className={clsx('flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-sunken/70 disabled:cursor-not-allowed disabled:opacity-50', hi === i && 'bg-turquesa-wash')}
                       >
                         <span className="w-11 shrink-0">
                           <ProductThumb category={categories.find((c) => c.id === p.categoryId)} imageUrl={p.photos[0]} />
@@ -730,11 +771,64 @@ export default function SellPage() {
                 })}
               </ul>
             )}
+
+            {/* Lo que ya se agregó: una sola lista, lo último arriba. */}
+            {rows.length > 0 && (
+              <div className={clsx('flex flex-col', fit && 'lg:min-h-0', fit && term.trim() && 'lg:max-h-[48%] lg:shrink-0')}>
+                <div aria-hidden className={clsx('hidden items-center gap-2 border-b-2 border-line pb-1.5 pr-2 text-xs font-extrabold text-ink-soft', ROW_COLS)}>
+                  <span />
+                  <span>Juguete</span>
+                  <span className="text-right">Precio</span>
+                  <span className="text-center">Cantidad</span>
+                  <span className="text-right">Importe</span>
+                  <span />
+                </div>
+                <ul aria-label={exchange ? 'Se lleva' : 'Juguetes agregados'} className={clsx('flex flex-col divide-y divide-line pr-2', fit && 'lg:min-h-0 lg:overflow-y-auto')}>
+                  {[...rows].reverse().map((r) => {
+                    const compact = rows.length > 15 || !!term.trim()
+                    const many = r.qty >= MANY
+                    return (
+                      <li key={r.productId} className={clsx('grid grid-cols-[2.25rem_minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1 [grid-template-areas:"t_n_n_x"_"u_u_q_p"]', ROW_COLS, compact ? 'py-1' : 'py-1.5')}>
+                        <span className={clsx('[grid-area:t] [&>*]:!size-9', compact && 'min-[1340px]:[&>*]:!size-8')}>
+                          <ProductThumb category={categories.find((c) => c.id === r.p.categoryId)} imageUrl={r.p.photos[0]} />
+                        </span>
+                        <span className={clsx('min-w-0 font-extrabold leading-tight [grid-area:n]', compact ? 'truncate text-sm' : 'line-clamp-2 text-[0.9375rem]')} title={r.p.name}>
+                          {r.p.name}
+                        </span>
+                        <span title={r.price.percent > 0 ? `Antes ${formatPrice(r.price.list)}` : undefined} className="num whitespace-nowrap text-sm font-bold leading-tight [grid-area:u] min-[1340px]:text-right">
+                          {formatPrice(r.price.final)}
+                          {r.price.percent > 0 && (
+                            <span className="block font-extrabold text-coral-ink">
+                              −{r.price.percent}%
+                            </span>
+                          )}
+                        </span>
+                        <span className={clsx('justify-self-end rounded-xl [grid-area:q]', many && 'ring-2 ring-sol')} title={many ? `Son ${r.qty}: revisa que sea correcto` : undefined}>
+                          <QtyInput value={r.qty} onChange={(n) => setQty(r.productId, n)} max={r.p.stock} name={r.p.name} compact={compact} onDone={() => search.current?.focus()} />
+                        </span>
+                        <span className="num min-w-[6.25rem] whitespace-nowrap text-right font-black [grid-area:p]">{formatPrice(r.total)}</span>
+                        <button type="button" onClick={() => removeLine(r.productId)} aria-label={`Eliminar ${r.p.name}`} title="Eliminar" className="grid size-9 justify-self-end place-items-center rounded-xl text-ink-soft [grid-area:x] hover:bg-peligro-wash hover:text-peligro">
+                          <Trash2 className="size-4" aria-hidden />
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            )}
+            {removed && (
+              <p role="status" className="flex shrink-0 items-center justify-between gap-3 rounded-xl bg-sunken px-3 py-1.5 text-sm font-bold">
+                <span className="min-w-0 truncate">Quitaste {removed.line.qty}× {removed.name}</span>
+                <Button size="sm" variant="secondary" onClick={undoRemove}>
+                  Deshacer
+                </Button>
+              </p>
+            )}
           </section>}
         </div>
 
         {/* Ticket */}
-        <section aria-label="Ticket" className="flex flex-col gap-4 rounded-3xl bg-surface p-4 shadow-card sm:p-5 lg:sticky lg:top-6">
+        <section aria-label="Ticket" className={clsx('flex flex-col gap-3 rounded-3xl bg-surface p-4 shadow-card', fit ? 'lg:max-h-full lg:min-h-0 lg:gap-2' : 'lg:sticky lg:top-6')}>
           <AnimatePresence initial={false}>
             {done?.offline && (
               <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0 }} className="flex flex-col gap-2 rounded-2xl bg-sol-wash p-4" role="status">
@@ -838,43 +932,48 @@ export default function SellPage() {
             </div>
           )}
 
-          {rows.length === 0 ? (
-            !exchange && (
-              <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-line px-4 py-10 text-center">
-                <ReceiptText className="size-8 text-ink-soft" strokeWidth={1.8} aria-hidden />
-                <p className="text-sm font-bold text-ink-soft">El ticket está vacío</p>
-              </div>
-            )
-          ) : (
-            <ul className="flex flex-col divide-y divide-line">
-              {exchange && <li className="pb-1 text-xs font-extrabold text-ink-soft">Se lleva</li>}
-              <AnimatePresence initial={false}>
-                {rows.map((r) => (
-                  <motion.li key={r.productId} layout initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, height: 0 }} className="flex flex-col gap-1.5 py-2.5">
-                    <span className="flex items-baseline gap-3">
-                      <span className="min-w-0 flex-1 text-sm font-extrabold leading-snug">{r.p.name}</span>
-                      <span className="num shrink-0 whitespace-nowrap font-black">{formatPrice(r.total)}</span>
-                    </span>
-                    <span className="flex items-center gap-3">
-                      <span className="num min-w-0 flex-1 text-xs font-semibold text-ink-soft">
-                        {formatPrice(r.price.final)} c/u{r.price.percent > 0 && <span className="font-bold text-coral-ink"> · −{r.price.percent}%</span>}
-                      </span>
-                      <Stepper
-                        value={r.qty}
-                        onChange={(n) => setQty(r.productId, n)}
-                        max={r.p.stock}
-                        name={r.p.name}
-                      />
-                    </span>
-                  </motion.li>
-                ))}
-              </AnimatePresence>
-            </ul>
+          {rows.length === 0 && !exchange && (
+            <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-line px-4 py-10 text-center">
+              <ReceiptText className="size-8 text-ink-soft" strokeWidth={1.8} aria-hidden />
+              <p className="text-sm font-bold text-ink-soft">El ticket está vacío</p>
+            </div>
           )}
 
           {showTotals && (!exchange || !!returnMode) && (
             <>
-              <dl className="flex flex-col gap-1 text-sm">
+              {rows.length > 0 && (
+                <div className="flex shrink-0 items-baseline justify-between gap-3">
+                  <p className="num text-lg font-black">
+                    {units} {units === 1 ? 'juguete' : 'juguetes'}
+                    {units !== rows.length && <span className="text-sm font-bold text-ink-soft"> · {rows.length} {rows.length === 1 ? 'distinto' : 'distintos'}</span>}
+                  </p>
+                  <button type="button" onClick={() => setDetail(!detail)} aria-expanded={detail} className="text-sm font-extrabold text-turquesa-ink hover:underline">
+                    {detail ? 'Ocultar detalle' : 'Ver detalle'}
+                  </button>
+                </div>
+              )}
+              {/* Cada juguete con su importe; si son muchos, se desplaza solo esta lista. */}
+              {rows.length > 0 && detail && (
+                <ul aria-label="Detalle del ticket" className={clsx('flex flex-col divide-y divide-line', fit && 'lg:min-h-[5.5rem] lg:shrink-[20] lg:overflow-y-auto')}>
+                  {[...rows].reverse().map((r) => (
+                    <li key={r.productId} className="flex items-baseline gap-2 py-1.5 text-sm">
+                      <span className="num w-8 shrink-0 font-black text-turquesa-ink">{r.qty}×</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-extrabold" title={r.p.name}>{r.p.name}</span>
+                        {r.qty > 1 && (
+                          <span className="num block truncate text-xs font-semibold text-ink-soft">
+                            {formatPrice(r.price.final)} c/u
+                          </span>
+                        )}
+                      </span>
+                      {r.price.percent > 0 && <span className="num shrink-0 text-xs font-black text-coral-ink">−{r.price.percent}%</span>}
+                      <span className="num shrink-0 font-black">{formatPrice(r.total)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className={clsx('flex flex-col gap-2', fit && 'lg:min-h-[8rem] lg:shrink lg:overflow-y-auto')}>
+              <dl className="flex flex-col gap-1 border-t-2 border-line pt-2 text-sm">
                 {exchange ? (
                   <>
                     <div className="flex justify-between font-semibold text-ink-soft">
@@ -906,28 +1005,28 @@ export default function SellPage() {
                     <dd className="num">+{formatPrice(payQuote.surcharge)}</dd>
                   </div>
                 )}
-                <div className="mt-1 flex items-baseline justify-between border-t-2 border-line pt-2">
-                  <dt className="font-black">{exchange ? (net > 0 ? 'Paga la diferencia' : net < 0 ? 'Se le devuelve' : 'Sin diferencia') : 'Total'}</dt>
-                  <dd className="num text-3xl font-black">{formatPrice(Math.abs(exchange ? net : chargeTotal))}</dd>
-                </div>
               </dl>
 
               {(!exchange || net !== 0) && (
                 <div className="flex flex-col gap-2">
-                  <span className="text-xs font-extrabold text-ink-soft">{exchange && net < 0 ? 'Se devuelve con' : 'Medio de pago'}</span>
+                  {exchange && net < 0 && <span className="text-xs font-extrabold text-ink-soft">Se devuelve con</span>}
                   {split ? <CombinedPayment rows={paymentRows} onChange={setPaymentRows} base={exchange ? Math.abs(net) : newTotal} cards={settings?.cards ?? []} exchange={exchange} /> : <>
-                  <div role="radiogroup" aria-label="Medio de pago" className="flex flex-wrap gap-1.5">
+                  <div role="radiogroup" aria-label="Medio de pago" className="grid grid-cols-3 gap-1.5">
                     {PAYMENTS.map((m) => (
                       <button
                         key={m.id}
                         role="radio"
                         aria-checked={pay === m.id}
                         onClick={() => (setPay(m.id), setCard(null), setInstallments(1))}
-                        className={clsx('h-9 rounded-xl border-2 px-2.5 text-sm font-extrabold transition-colors', pay === m.id ? 'border-ink bg-ink text-ground' : 'border-line text-ink-soft hover:text-ink')}
+                        className={clsx('h-9 truncate rounded-xl border-2 px-1 text-sm font-extrabold transition-colors', pay === m.id ? 'border-ink bg-ink text-ground' : 'border-line text-ink-soft hover:text-ink')}
                       >
                         {m.label}
+                        {m.id === 'efectivo' && !exchange && <Kbd className="ml-1 hidden lg:inline-flex">F4</Kbd>}
                       </button>
                     ))}
+                    <button type="button" onClick={() => { setSplit(true); setCash('') }} className="h-9 truncate rounded-xl border-2 border-dashed border-line px-1 text-sm font-extrabold text-ink-soft hover:text-ink">
+                      Dividir pago
+                    </button>
                   </div>
                   {!exchange && settings && (
                     <CardPicker
@@ -944,14 +1043,29 @@ export default function SellPage() {
                     <p className="text-xs font-semibold text-ink-soft">El sistema registra el pago. Verifícalo en la terminal o aplicación.</p>
                   </div>}
                   </>}
-                  <Button size="sm" variant="ghost" className="self-start" onClick={() => { setSplit(!split); setCash('') }}>{split ? 'Usar un solo medio' : 'Dividir pago'}</Button>
+                  {split && <Button size="sm" variant="ghost" className="self-start" onClick={() => { setSplit(false); setCash('') }}>Usar un solo medio</Button>}
                   {cashDue > 0 && (!exchange || net > 0) && <CashChange total={cashDue} value={cash} onChange={setCash} />}
                 </div>
               )}
 
               {!exchange && (
                 <div className="flex flex-col gap-2">
-                  <Button size="sm" variant="secondary" className="self-start" aria-expanded={couponOpen} onClick={() => setCouponOpen(!couponOpen)}>{coupon ? 'Ver cupón aplicado' : 'Aplicar cupón'}</Button>
+                  {/* Lo que no hace falta en una venta común queda plegado en una fila. */}
+                  <div className="flex gap-1.5">
+                    <Button size="sm" variant="secondary" className="h-9 shrink-0" aria-expanded={couponOpen} onClick={() => setCouponOpen(!couponOpen)}>{coupon ? `Cupón −${coupon.percent}%` : 'Aplicar cupón'}</Button>
+                    <button
+                      type="button"
+                      onClick={() => setMore((v) => !v)}
+                      aria-expanded={moreOpen}
+                      aria-label="Datos del cliente y comprobante"
+                      title="Datos del cliente y comprobante"
+                      disabled={invoice === 'A'}
+                      className="flex h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-xl bg-sunken px-3 text-left text-sm font-extrabold text-ink-soft transition-colors hover:text-ink disabled:cursor-default"
+                    >
+                      <span className="min-w-0 truncate">{invoice === 'X' ? 'Comprob. X' : `Factura ${invoice}`} · {name.trim() || 'Consumidor final'}</span>
+                      {invoice !== 'A' && <span className="shrink-0 text-turquesa-ink">{moreOpen ? 'Ocultar' : 'Cambiar'}</span>}
+                    </button>
+                  </div>
                   {couponOpen && <>
                 {coupon ? (
                   <p className="flex items-center gap-2 rounded-xl bg-coral-wash px-3 py-2 text-sm font-bold text-coral-ink">
@@ -969,20 +1083,6 @@ export default function SellPage() {
                   </form>
                 )}
                   </>}
-                  {/* Lo que no hace falta en una venta común queda plegado en una línea con su resumen. */}
-                  <button
-                    type="button"
-                    onClick={() => setMore((v) => !v)}
-                    aria-expanded={moreOpen}
-                    disabled={invoice === 'A'}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-sunken/70 px-3 py-2 text-left text-sm font-extrabold text-ink-soft transition-colors hover:text-ink disabled:cursor-default"
-                  >
-                    <span className="min-w-0 truncate">
-                      {invoice === 'X' ? 'Comprob. X' : `Factura ${invoice}`} · {name.trim() || 'Consumidor final'}
-                      {coupon ? ` · cupón ${coupon.code}` : ''}
-                    </span>
-                    {invoice !== 'A' && <span className="shrink-0 text-turquesa-ink">{moreOpen ? 'Ocultar' : 'Datos del cliente y comprobante'}</span>}
-                  </button>
                   {moreOpen && (
                     <>
                       <div role="radiogroup" aria-label="Comprobante" className="grid grid-cols-3 gap-1.5">
@@ -1021,6 +1121,13 @@ export default function SellPage() {
                 </div>
               )}
 
+              </div>
+              <dl>
+                <div className="flex items-baseline justify-between border-t-2 border-line pt-2">
+                  <dt className="font-black">{exchange ? (net > 0 ? 'Paga la diferencia' : net < 0 ? 'Se le devuelve' : 'Sin diferencia') : 'Total'}</dt>
+                  <dd className="num text-3xl font-black">{formatPrice(Math.abs(exchange ? net : chargeTotal))}</dd>
+                </div>
+              </dl>
               {error && (
                 <p role="alert" className="rounded-xl bg-peligro-wash px-3 py-2 text-sm font-bold text-peligro">
                   {error}
@@ -1028,8 +1135,9 @@ export default function SellPage() {
               )}
 
               <div ref={chargeRef} className="flex flex-col">
-                <Button variant={exchange && net < 0 ? 'danger' : 'primary'} className="h-14 text-lg" disabled={busy || !splitOk || (exchange && (!returningUnits || (returnMode === 'cambio' && !rows.length)))} onClick={() => void charge()}>
-                  {busy ? <Loader2 className="size-5 animate-spin" /> : exchange ? <Repeat className="size-5" aria-hidden /> : <Check className="size-5" strokeWidth={3} aria-hidden />} {actionLabel}
+                <Button variant={exchange && net < 0 ? 'danger' : 'primary'} className="h-14 text-lg lg:h-12" disabled={busy || !splitOk || (exchange && (!returningUnits || (returnMode === 'cambio' && !rows.length)))} onClick={() => void charge()}>
+                  {busy ? <Loader2 className="size-5 animate-spin" /> : exchange ? <Repeat className="size-5" aria-hidden /> : <Check className="size-5" strokeWidth={3} aria-hidden />} {armed ? `F9 otra vez: ${actionLabel.toLowerCase()}` : actionLabel}
+                  {!armed && <Kbd className="hidden lg:inline-flex">F9</Kbd>}
                 </Button>
               </div>
             </>
@@ -1072,9 +1180,52 @@ export default function SellPage() {
   )
 }
 
-function Stepper({ value, onChange, max, min = 0, name }: { value: number; onChange: (n: number) => void; max: number; min?: number; name: string }) {
+/** Columnas de la lista en pantallas anchas; más angosto, cada juguete va en dos líneas. */
+const ROW_COLS = 'min-[1340px]:grid min-[1340px]:grid-cols-[2.25rem_minmax(0,1fr)_6.5rem_6.5rem_6.75rem_2.25rem] min-[1340px]:[grid-template-areas:"t_n_u_q_p_x"]'
+/** Desde cuántas unidades iguales se marca el renglón para revisarlo. */
+const MANY = 10
+
+/** Cantidad con − y +, que también se puede escribir. Baja hasta 1: para quitar el juguete está la papelera. */
+function QtyInput({ value, onChange, max, name, compact, onDone }: { value: number; onChange: (n: number) => void; max: number; name: string; compact?: boolean; onDone: () => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const commit = () => {
+    if (draft === null) return
+    const n = Number(draft)
+    setDraft(null)
+    if (!draft || n < 1) return
+    if (n > max) toast({ tone: 'error', text: `Solo hay ${max} de «${name}» en stock.` })
+    onChange(Math.min(n, max))
+  }
+  const btn = clsx('grid place-items-center rounded-xl hover:bg-line disabled:opacity-40', compact ? 'size-8' : 'h-9 w-8')
   return (
     <span className="flex shrink-0 items-center rounded-xl bg-sunken">
+      <button type="button" onClick={() => onChange(value - 1)} disabled={value <= 1} aria-label={`Quitar uno de ${name}`} className={btn}>
+        <Minus className="size-4" aria-hidden />
+      </button>
+      <input
+        inputMode="numeric"
+        maxLength={4}
+        value={draft ?? value}
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => setDraft(e.target.value.replace(/\D/g, ''))}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.preventDefault(), commit(), onDone())
+          if (e.key === 'Escape') setDraft(null)
+        }}
+        aria-label={`Cantidad de ${name}`}
+        className="num h-8 w-9 rounded-lg bg-transparent text-center font-black hover:bg-surface focus:bg-surface focus:shadow-focus focus:outline-none"
+      />
+      <button type="button" onClick={() => onChange(value + 1)} disabled={value >= max} aria-label={`Sumar uno de ${name}`} className={btn}>
+        <Plus className="size-4" aria-hidden />
+      </button>
+    </span>
+  )
+}
+
+function Stepper({ value, onChange, max, min = 0, name }: { value: number; onChange: (n: number) => void; max: number; min?: number; name: string }) {
+  return (
+    <span className="flex shrink-0 items-center rounded-xl bg-ground">
       <button onClick={() => onChange(value - 1)} disabled={value <= min} aria-label={`Quitar uno de ${name}`} className="grid size-9 place-items-center rounded-xl hover:bg-line disabled:opacity-40">
         {value === 1 && min === 0 ? <Trash2 className="size-4" aria-hidden /> : <Minus className="size-4" aria-hidden />}
       </button>

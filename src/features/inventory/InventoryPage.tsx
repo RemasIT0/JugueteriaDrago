@@ -1,5 +1,4 @@
-import { motion } from 'framer-motion'
-import { LuDownload as Download, LuPackageSearch as PackageSearch, LuSearch as Search, LuTag as Tag, LuTrendingUp as TrendingUp, LuZap as Zap } from 'react-icons/lu'
+import { LuChevronDown as ChevronDown, LuDownload as Download, LuPackageSearch as PackageSearch, LuSearch as Search, LuTrendingUp as TrendingUp, LuZap as Zap } from 'react-icons/lu'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useSessionState } from '@/hooks/useSessionState'
 import { matches, toSearchable } from '@/lib/search'
@@ -8,7 +7,6 @@ import { Link, useSearchParams } from 'react-router-dom'
 import clsx from 'clsx'
 import { Button, Kbd } from '@/components/ui/Button'
 import { TableSkeleton } from '@/components/ui/Skeleton'
-import { BOARD } from '@/lib/colors'
 import { STOCK_LABEL, stockLevel } from '@/lib/format'
 import { bestDiscount } from '@/lib/pricing'
 import { useInventory } from '@/stores/inventory'
@@ -116,6 +114,7 @@ export default function InventoryPage() {
   const onSort = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'name' ? 'asc' : 'desc' }))
 
+  const clearFilters = () => (setQuery(''), setCat(null), setLevel(null), setSeason(null), setPromo(false))
   const filtered = !!(query || cat || level || season || promo)
 
   return (
@@ -160,55 +159,18 @@ export default function InventoryPage() {
             />
             <Kbd className="absolute right-3.5 top-1/2 -translate-y-1/2 text-ink-soft">/</Kbd>
           </label>
-          <div role="group" aria-label="Filtrar por stock" className="flex gap-1 rounded-xl bg-sunken p-1">
-            {(['bajo', 'medio', 'alto'] as const).map((l) => (
-              <button
-                key={l}
-                aria-pressed={level === l}
-                onClick={() => setLevel(level === l ? null : l)}
-                className={clsx(
-                  'num flex h-10 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg px-1.5 text-xs font-extrabold transition-colors sm:gap-2 sm:px-3 sm:text-sm lg:flex-none',
-                  level === l ? 'bg-surface text-ink shadow-card' : 'text-ink-soft hover:text-ink',
-                )}
-              >
-                <span className={clsx('size-2 rounded-full', l === 'bajo' ? 'bg-peligro' : l === 'medio' ? 'bg-sol' : 'bg-turquesa')} aria-hidden />
-                {STOCK_LABEL[l]} <span className="text-ink-soft">{counts[l]}</span>
-              </button>
-            ))}
-          </div>
         </div>
-        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label="Filtrar por categoría">
-          {onPromo.size > 0 && (
-            <button
-              aria-pressed={promo}
-              onClick={() => setPromo(!promo)}
-              className={clsx(
-                'flex h-9 shrink-0 items-center gap-1.5 rounded-full border-2 px-3.5 text-sm font-extrabold transition-colors',
-                promo ? 'border-coral bg-coral text-on-fill' : 'border-coral/50 bg-coral-wash text-coral-ink hover:border-coral',
-              )}
-            >
-              <Tag className="size-4" aria-hidden /> En promoción <span className="num">{onPromo.size}</span>
-            </button>
+        <div role="group" aria-label="Filtros" className="grid grid-cols-2 gap-2 lg:flex lg:flex-wrap lg:items-center">
+          <FilterSelect label="Tipo" value={cat} onChange={setCat} options={categories.map((c) => [c.id, c.name])} />
+          {seasons.length > 0 && <FilterSelect label="Temporada" value={season} onChange={setSeason} options={seasons.map((t) => [t.id, t.name])} />}
+          <FilterSelect label="Stock" value={level} onChange={(v) => setLevel(v as typeof level)} options={(['bajo', 'medio', 'alto'] as const).map((l) => [l, `${STOCK_LABEL[l]} (${counts[l]})`])} />
+          {(onPromo.size > 0 || promo) && <FilterSelect label="Promoción" value={promo ? 'si' : null} onChange={(v) => setPromo(!!v)} options={[['si', `En promoción (${onPromo.size})`]]} />}
+          {filtered && (
+            <Button variant="ghost" className="h-11" onClick={clearFilters}>
+              Quitar filtros
+            </Button>
           )}
-          <FilterChip on={!cat} onClick={() => setCat(null)}>
-            Todas
-          </FilterChip>
-          {categories.map((c) => (
-            <FilterChip key={c.id} on={cat === c.id} onClick={() => setCat(cat === c.id ? null : c.id)} dot={BOARD[c.color].fill}>
-              {c.name}
-            </FilterChip>
-          ))}
         </div>
-        {seasons.length > 0 && (
-          <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label="Filtrar por temporada">
-            <span className="shrink-0 text-xs font-extrabold text-ink-soft">Temporada</span>
-            {seasons.map((t) => (
-              <FilterChip key={t.id} on={season === t.id} onClick={() => setSeason(season === t.id ? null : t.id)} dot={BOARD[t.color].fill}>
-                {t.name}
-              </FilterChip>
-            ))}
-          </div>
-        )}
       </div>
 
       <section className="overflow-hidden rounded-3xl bg-surface pt-3 shadow-card">
@@ -224,7 +186,7 @@ export default function InventoryPage() {
               {filtered ? 'Prueba con otra categoría o borra la búsqueda.' : 'Carga el primer lote desde Cargar productos.'}
             </p>
             {filtered && (
-              <Button variant="secondary" onClick={() => (setQuery(''), setCat(null), setLevel(null), setSeason(null), setPromo(false))}>
+              <Button variant="secondary" onClick={clearFilters}>
                 Quitar filtros
               </Button>
             )}
@@ -240,19 +202,27 @@ export default function InventoryPage() {
   )
 }
 
-function FilterChip({ on, onClick, dot, children }: { on: boolean; onClick: () => void; dot?: string; children: React.ReactNode }) {
+/** Lista desplegable de un filtro: cerrada dice qué filtra; con algo elegido, muestra la elección resaltada. */
+function FilterSelect({ label, value, onChange, options }: { label: string; value: string | null; onChange: (v: string | null) => void; options: (readonly [string, string])[] }) {
   return (
-    <button
-      aria-pressed={on}
-      onClick={onClick}
-      className={clsx(
-        'relative flex h-9 shrink-0 items-center gap-2 rounded-full px-3.5 text-sm font-extrabold transition-colors',
-        on ? 'text-ground' : 'bg-sunken text-ink-soft hover:text-ink',
-      )}
-    >
-      {on && <motion.span layoutId="inv-cat" className="absolute inset-0 rounded-full bg-ink" transition={{ type: 'spring', stiffness: 600, damping: 38 }} />}
-      {dot && <span className={clsx('relative size-2.5 rounded-full', dot)} aria-hidden />}
-      <span className="relative">{children}</span>
-    </button>
+    <label className="relative min-w-0 lg:w-48">
+      <span className="sr-only">Filtrar por {label.toLowerCase()}</span>
+      <select
+        value={value ?? ''}
+        onChange={(e) => onChange(e.target.value || null)}
+        className={clsx(
+          'h-11 w-full cursor-pointer appearance-none truncate rounded-xl border-2 pl-3.5 pr-9 text-sm font-extrabold transition-colors focus:border-turquesa focus:shadow-focus focus:outline-none',
+          value ? 'border-turquesa bg-turquesa-wash text-turquesa-ink' : 'border-line bg-ground text-ink',
+        )}
+      >
+        <option value="" className="bg-surface text-ink">{value ? `${label}: ver todo` : label}</option>
+        {options.map(([v, t]) => (
+          <option key={v} value={v} className="bg-surface text-ink">
+            {t}
+          </option>
+        ))}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-ink-soft" aria-hidden />
+    </label>
   )
 }

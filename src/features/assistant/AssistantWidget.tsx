@@ -138,7 +138,7 @@ export function AssistantWidget() {
   // En las pantallas de cobro y arqueo el asistente no tapa nada: va abajo a la izquierda del contenido
   // (en la computadora) y en el celular se oculta; sigue disponible en las demás pantallas.
   const work = WORK_PATHS.includes(pathname)
-  const side = work ? 'bottom-24 left-4 max-lg:hidden lg:bottom-6 lg:left-[17.5rem]' : 'bottom-24 right-4 lg:bottom-6 lg:right-6'
+  const side = work ? 'bottom-24 left-4 max-lg:hidden lg:bottom-24 lg:left-[11.75rem]' : 'bottom-24 right-4 lg:bottom-6 lg:right-6'
 
   useEffect(() => {
     if (open && canSales) void loadSales()

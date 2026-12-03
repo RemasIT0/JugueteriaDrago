@@ -59,12 +59,12 @@ export const SCENES: Record<string, Scene> = {
     title: 'Mostrador',
     color: 'hoja',
     cols: [
-      [b('input', 'q', ['Escanea o busca', '7750123…', '']), b('tiles', 'top', '', { items: ['Oso', 'Auto', 'Bloques', 'Yo-yo'] })],
-      [b('row', 't1', 'Auto Rally', { value: '$ 12.000', from: 1 }), b('tabs', 'pay', '', { items: ['Efectivo', 'Tarjeta'], active: [0, 0, 1, 1] }), b('btn', 'cobrar', ['Cobrar', 'Cobrar $ 12.000', 'Cobrar $ 12.000', 'Cobrado'], { color: 'sol' })],
+      [b('input', 'q', ['Escanea o busca', '7750123…', ' ']), b('row', 't1', 'Auto Rally', { value: '$ 12.000', from: 1 })],
+      [b('stat', 'tot', 'Total', { value: ['$ 0', '$ 12.000'], color: 'hoja' }), b('tabs', 'pay', '', { items: ['Efectivo', 'Tarjeta'], active: [0, 0, 1, 1] }), b('btn', 'cobrar', ['Cobrar', 'Cobrar $ 12.000', 'Cobrar $ 12.000', 'Cobrado'], { color: 'sol' })],
     ],
     steps: [
       { on: 'q', say: 'Escanea el código o busca el juguete.' },
-      { on: 't1', say: 'Cae en el ticket con su precio.' },
+      { on: 't1', say: 'Aparece abajo con su precio y cantidad.' },
       { on: 'pay', say: 'Elige cómo paga el cliente.' },
       { on: 'cobrar', say: 'Toca «Cobrar»: baja el stock y sale el comprobante.' },
     ],
