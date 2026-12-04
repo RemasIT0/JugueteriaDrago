@@ -96,7 +96,7 @@ async function refreshOrders() {
   await useOrders.getState().load(true)
   if (!wasReady) return
   for (const o of useOrders.getState().orders)
-    if (!before.has(o.id) && o.status === 'reservada')
+    if (!before.has(o.id) && (o.status === 'reservada' || !!o.toDeliver))
       toast({ tone: 'ok', text: `Nuevo pedido online: ${reservationLabel(o.reservationCode!)} de ${o.customer.name} (${formatPrice(o.total)})` })
 }
 

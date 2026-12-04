@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
-import { ordersApi } from '@/services/commerce'
+import { awaitingPickup, ordersApi } from '@/services/commerce'
 import type { PaymentMethod, PaymentPart, Sale } from '@/types'
 import { useInventory } from './inventory'
 import { useSales } from './sales'
@@ -69,5 +69,5 @@ export const useOrders = create<OrdersState>((set, get) => {
 export function usePendingOrders() {
   // Se filtra fuera del selector: devolver un arreglo nuevo en cada lectura haría re-renderizar sin fin.
   const orders = useOrders((s) => s.orders)
-  return useMemo(() => orders.filter((o) => o.status === 'reservada'), [orders])
+  return useMemo(() => orders.filter(awaitingPickup), [orders])
 }

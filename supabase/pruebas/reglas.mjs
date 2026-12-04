@@ -810,23 +810,23 @@ check('33b. Encendido: sin pago no hay pedido ni se aparta stock', tries33.every
 const ok33 = await web33('w33-d', { paymentReference: 'DT-12345678' })
 const r33 = ok33.rows?.[0]?.r
 const again33 = await web33('w33-d', { paymentReference: 'DT-12345678' })
-check('33c. Con el pago se crea una sola vez, sin vencimiento', ok33.ok && r33.expiresAt === null && r33.payments[0].reference === 'DT-12345678' && Number(r33.payments[0].amount) === Number(r33.total) && again33.rows?.[0]?.r.id === r33.id && (await stock33()) === s33 - 1, ok33.error ?? JSON.stringify(r33.payments))
+check('33c. Con el pago se crea una sola vez: ya es venta numerada, sin vencimiento y por entregar', ok33.ok && r33.status === 'completada' && r33.number > 0 && r33.toDeliver === true && r33.sessionId === null && r33.expiresAt === null && r33.payments[0].reference === 'DT-12345678' && Number(r33.payments[0].amount) === Number(r33.total) && again33.rows?.[0]?.r.id === r33.id && (await stock33()) === s33 - 1, ok33.error ?? JSON.stringify(r33.payments))
 await db.query('select expire_due_reservations()')
 await as(SELLER)
 const again33b = [await call("select reservation_complete($1, 'efectivo', null, 1, $2) r", [r33.id, c31]), await call('select reservation_complete_combined($1,$2,$3::jsonb) r', [r33.id, c31, '[]'])]
-check('33d. Un pedido pagado no se cobra otra vez', again33b.every((x) => !x.ok && /ya está pagado/.test(x.error)), again33b.map((x) => x.error ?? 'pasó').join(' / '))
+check('33d. Un pedido pagado no se cobra otra vez', again33b.every((x) => !x.ok), again33b.map((x) => x.error ?? 'pasó').join(' / '))
 await as(CASHIER)
 const void33 = await call('select reservation_cancel($1, $2) r', [r33.id, 'No vino'])
 const give33 = await call('select reservation_deliver($1) r', [r33.id])
 const d33 = give33.rows?.[0]?.r
 const twice33 = await call('select reservation_deliver($1) r', [r33.id])
-check('33e. El vendedor lo entrega sin caja y no puede cancelarlo', !void33.ok && /devolver la plata/.test(void33.error) && give33.ok && d33.status === 'completada' && d33.number > 0 && d33.sessionId === null && d33.payments[0].method === 'mercadopago' && !twice33.ok, void33.error + ' / ' + (give33.error ?? d33.status))
+check('33e. El vendedor lo entrega sin caja y no puede cancelarlo', !void33.ok && /devolver la plata/.test(void33.error) && give33.ok && d33.status === 'completada' && d33.toDeliver === false && d33.number === r33.number && d33.sessionId === null && d33.payments[0].method === 'mercadopago' && !twice33.ok, void33.error + ' / ' + (give33.error ?? d33.status))
 const two33 = (await web33('w33-e', { paymentReference: 'DT-22345678' })).rows[0].r
 await as(SELLER)
 const left33 = await stock33()
 const back33 = await call('select reservation_cancel($1, $2) r', [two33.id, 'Se arrepintió'])
 const log33 = await one("select detail from audit where action = 'Reserva cancelada' order by at desc limit 1").catch((e) => ({ detail: e.message }))
-check('33f. El dueño lo cancela: vuelve el stock y queda anotado que hay que devolver', back33.ok && (await stock33()) === left33 + 1 && /devolver/.test(log33.detail), back33.error ?? log33.detail)
+check('33f. El dueño lo cancela: se anula, vuelve el stock y queda anotado que hay que devolver', back33.ok && back33.rows[0].r.status === 'anulada' && (await stock33()) === left33 + 1 && /devolver/.test(log33.detail), back33.error ?? log33.detail)
 await db.query('update settings set online_payments = false where id = 1')
 
 console.log(`\n${results.filter(Boolean).length}/${results.length} pruebas pasan`)

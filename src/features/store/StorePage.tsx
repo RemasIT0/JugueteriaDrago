@@ -764,6 +764,28 @@ const payOnline = async () => {
   return `DT-${String(crypto.getRandomValues(new Uint32Array(1))[0] % 100_000_000).padStart(8, '0')}`
 }
 
+/** Revisa la tarjeta que escribe el cliente. Estos datos nunca salen del navegador. */
+function cardProblem({ num, exp, cvv }: { num: string; exp: string; cvv: string }) {
+  const n = num.replace(/\D/g, '')
+  if (n.length < 15) return 'El número de la tarjeta tiene 16 dígitos.'
+  const m = /^(\d{2})\/(\d{2})$/.exec(exp)
+  if (!m || +m[1] < 1 || +m[1] > 12) return 'El vencimiento va como MM/AA, por ejemplo 05/27.'
+  // Vale hasta el último día del mes de vencimiento.
+  if (new Date(2000 + +m[2], +m[1]) <= new Date()) return 'Esa tarjeta está vencida.'
+  if (!/^\d{3,4}$/.test(cvv)) return 'El código de seguridad tiene 3 o 4 números.'
+  return null
+}
+
+/** «5/27» o «527» → «05/27»: un mes de una cifra lleva cero adelante. */
+function expiry(raw: string) {
+  let d = raw.replace(/\D/g, '')
+  if (/^\d\//.test(raw) || /^[2-9]/.test(d)) d = '0' + d
+  d = d.slice(0, 4)
+  return d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d
+}
+
+const NO_CARD = { num: '', exp: '', cvv: '' }
+
 function CartPanel({ open, onClose, catalog, onDone, cards, online }: { online: boolean; open: boolean; onClose: () => void; catalog: Catalog | null; onDone: (s: Sale) => void; cards: CardPlan[] }) {
   const { lines, setQty, remove, clear } = useCart()
   const [step, setStep] = useState<'carrito' | 'datos' | 'pago'>('carrito')
@@ -785,9 +807,13 @@ function CartPanel({ open, onClose, catalog, onDone, cards, online }: { online: 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [fieldErr, setFieldErr] = useState<{ name?: string; doc?: string; card?: string }>({})
+  // Datos de la tarjeta: solo para el paso de pago; no se envían ni se guardan.
+  const [cardForm, setCardForm] = useState(NO_CARD)
+  const [cardErr, setCardErr] = useState<string | null>(null)
+  const needsCard = online && (pay === 'debito' || pay === 'credito')
 
   useEffect(() => {
-    if (!open) setStep('carrito')
+    if (!open) (setStep('carrito'), setCardForm(NO_CARD), setCardErr(null))
   }, [open])
 
   useEffect(() => {
@@ -830,6 +856,11 @@ function CartPanel({ open, onClose, catalog, onDone, cards, online }: { online: 
     if (problems.doc) return document.getElementById('co-doc')?.focus()
     if (problems.card) return
     if (online && step !== 'pago') return setStep('pago')
+    if (needsCard) {
+      const bad = cardProblem(cardForm)
+      setCardErr(bad)
+      if (bad) return
+    }
     setBusy(true)
     try {
       const paid = online ? await payOnline() : null
@@ -857,6 +888,7 @@ function CartPanel({ open, onClose, catalog, onDone, cards, online }: { online: 
       setPay('efectivo')
       setCard(null)
       setInstallments(1)
+      setCardForm(NO_CARD)
       onDone(sale)
     } catch (e) {
       const why = e instanceof Error ? e.message : 'No se pudo confirmar la compra.'
@@ -979,6 +1011,49 @@ function CartPanel({ open, onClose, catalog, onDone, cards, online }: { online: 
                           </div>
                         ))}
                       </dl>
+                      {needsCard && (
+                        <fieldset className="flex flex-col gap-3">
+                          <legend className="mb-2 font-display text-xl">Datos de la tarjeta</legend>
+                          <label className="flex flex-col gap-1.5 text-sm font-bold">
+                            Número de la tarjeta
+                            <input
+                              value={cardForm.num}
+                              inputMode="numeric"
+                              autoComplete="off"
+                              placeholder="0000 0000 0000 0000"
+                              onChange={(e) => (setCardErr(null), setCardForm((c) => ({ ...c, num: e.target.value.replace(/\D/g, '').slice(0, 16).replace(/(\d{4})(?=\d)/g, '$1 ') })))}
+                              className={clsx(field, 'num tracking-wider')}
+                            />
+                          </label>
+                          <div className="grid grid-cols-2 gap-3">
+                            <label className="flex flex-col gap-1.5 text-sm font-bold">
+                              Vencimiento
+                              <input
+                                value={cardForm.exp}
+                                inputMode="numeric"
+                                autoComplete="off"
+                                placeholder="MM/AA"
+                                onChange={(e) => (setCardErr(null), setCardForm((c) => ({ ...c, exp: expiry(e.target.value) })))}
+                                className={clsx(field, 'num')}
+                              />
+                            </label>
+                            <label className="flex flex-col gap-1.5 text-sm font-bold">
+                              Código de seguridad
+                              <input
+                                type="password"
+                                value={cardForm.cvv}
+                                inputMode="numeric"
+                                autoComplete="off"
+                                placeholder="•••"
+                                onChange={(e) => (setCardErr(null), setCardForm((c) => ({ ...c, cvv: e.target.value.replace(/\D/g, '').slice(0, 4) })))}
+                                className={clsx(field, 'num')}
+                              />
+                            </label>
+                          </div>
+                          {cardErr && <p role="alert" className="text-sm font-bold text-[rgb(var(--sw-alert))]">{cardErr}</p>}
+                          <p className="text-xs font-semibold text-[rgb(var(--sw-sage))]">Los datos de la tarjeta no se guardan.</p>
+                        </fieldset>
+                      )}
                       <ul className="flex flex-col gap-2 text-sm font-semibold text-[rgb(var(--sw-sage))]">
                         {rows.map(({ l, p }) => (
                           <li key={p.id} className="flex gap-3">

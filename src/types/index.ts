@@ -362,6 +362,8 @@ export interface Sale {
   voidReason?: string
   /** Solo pedidos de la tienda: código R-0001 que el cliente muestra al retirar. */
   reservationCode?: number | null
+  /** Pagado online: ya es venta y falta entregarlo en el local. */
+  toDeliver?: boolean
   reservedAt?: string | null
   /** Hasta cuándo se guarda la reserva. */
   expiresAt?: string | null

@@ -234,7 +234,9 @@ const localDetail = (method: PaymentMethod, reference?: string, detail?: { bank?
 /** Medios con los que se paga un pedido en la tienda online. */
 export const ONLINE_METHODS: PaymentMethod[] = ['debito', 'credito', 'mercadopago']
 /** Pedido que ya se pagó en la tienda: solo falta entregarlo. */
-export const isPrepaid = (s: Sale) => s.status === 'reservada' && !!s.payments
+export const isPrepaid = (s: Sale) => !!s.toDeliver
+/** Pedido que todavía hay que entregar: reserva sin pagar o pagado online. */
+export const awaitingPickup = (s: Sale) => s.status === 'reservada' || !!s.toDeliver
 const PAYMENT_IDS: PaymentMethod[] = ['efectivo', 'debito', 'credito', 'transferencia', 'mercadopago']
 
 /** Sin costos para quien no puede verlos (cliente de la tienda, vendedor). */
@@ -366,7 +368,7 @@ function recordCheckout(db: Tables, input: CheckoutInput): Sale {
     throw new ApiError(409, `El total cambió a ${formatPrice(total)} porque se actualizó un precio o una promoción. La venta no se registró: revisa el ticket y vuelve a cobrar.`)
 
   // La tienda reserva (sin número de comprobante); el mostrador cobra y numera.
-  const number = reserve ? 0 : nextInvoiceNumber(db.sales, input.invoiceType)
+  const number = reserve && !online ? 0 : nextInvoiceNumber(db.sales, input.invoiceType)
   const reservedAt = new Date().toISOString()
   const sale: Sale = {
     id: uid('vta'),
@@ -393,7 +395,8 @@ function recordCheckout(db: Tables, input: CheckoutInput): Sale {
     payments: split ? split.payments : (online || !reserve) && input.paymentReference?.trim() ? [{ method: input.paymentMethod, amount: total, card: input.card || null, installments: q.installments, surcharge: q.surcharge, ...localDetail(input.paymentMethod, input.paymentReference, input.cardDetail) }] : null,
     iva: ivaContained(total, settings.ivaRate),
     paymentMethod: input.paymentMethod,
-    status: reserve ? 'reservada' : 'completada',
+    status: reserve && !online ? 'reservada' : 'completada',
+    ...(online && { toDeliver: true }),
     test: input.test,
     userId: currentUser()?.id ?? null,
     requestId: input.requestId ?? null,
@@ -508,12 +511,11 @@ export const ordersApi = {
     const sale = await changeLocal(['sales'], (db) => {
       const sale = db.sales.find((s) => s.id === id)
       if (!sale) throw new ApiError(404, 'La reserva ya no existe')
-      if (sale.status !== 'reservada') throw new ApiError(409, 'Esta reserva ya se resolvió')
-      if (!isPrepaid(sale)) throw new ApiError(409, 'Este pedido todavía no está pagado')
-      Object.assign(sale, { status: 'completada', number: nextInvoiceNumber(db.sales, sale.invoiceType), at: new Date().toISOString(), userId: currentUser()?.id ?? null })
+      if (!isPrepaid(sale) || sale.status !== 'completada') throw new ApiError(409, 'Este pedido ya se resolvió')
+      sale.toDeliver = false
       return sale
     })
-    await audit('Pedido pagado online entregado', `${reservationLabel(sale.reservationCode!)} → ${invoiceLabel(sale)} · ${formatPrice(sale.total)}`)
+    await audit('Pedido pagado online entregado', `${reservationLabel(sale.reservationCode!)} · ${invoiceLabel(sale)}`)
     return safeSale(sale)
   },
 
@@ -525,9 +527,12 @@ export const ordersApi = {
     const sale = await changeLocal(saleTables, (db) => {
       const sale = db.sales.find((s) => s.id === id)
       if (!sale) throw new ApiError(404, 'La reserva ya no existe')
-      if (sale.status !== 'reservada') throw new ApiError(409, 'Esta reserva ya se resolvió')
-      if (isPrepaid(sale) && !can(currentUser()?.role, 'ventas.anular')) throw new ApiError(403, 'El pedido está pagado: lo cancela el dueño, porque hay que devolver la plata.')
+      const paid = isPrepaid(sale) && sale.status === 'completada'
+      if (sale.status !== 'reservada' && !paid) throw new ApiError(409, 'Esta reserva ya se resolvió')
+      if (paid && !can(currentUser()?.role, 'ventas.anular')) throw new ApiError(403, 'El pedido está pagado: lo cancela el dueño, porque hay que devolver la plata.')
       cancelReservation(db, sale, reason.trim(), currentUser()?.id)
+      // Ya era venta: queda anulada (sale de los reportes) y hay que devolver la plata.
+      if (paid) Object.assign(sale, { status: 'anulada', toDeliver: false })
       return sale
     })
     await audit('Reserva cancelada', `${reservationLabel(sale.reservationCode!)} · ${sale.customer.name} · Motivo: ${sale.voidReason}${sale.payments ? ` · Estaba pagado online: devolver ${formatPrice(sale.total)}` : ''}`)

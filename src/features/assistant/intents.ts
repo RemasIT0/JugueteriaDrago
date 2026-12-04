@@ -282,7 +282,7 @@ export const INTENTS: Intent[] = [
     async answer() {
       const st = useOrders.getState()
       if (st.status !== 'ready') await st.load()
-      const list = useOrders.getState().orders.filter((o) => o.status === 'reservada').sort((a, b) => a.at.localeCompare(b.at))
+      const list = useOrders.getState().orders.filter((o) => o.status === 'reservada' || !!o.toDeliver).sort((a, b) => a.at.localeCompare(b.at))
       if (!list.length) return { text: 'No hay pedidos esperando: cuando alguien reserve en la tienda online aparece acá y en la pestaña Pedidos.' }
       return {
         text: `${plural(list.length, 'pedido espera', 'pedidos esperan')} que el cliente venga a retirar.`,

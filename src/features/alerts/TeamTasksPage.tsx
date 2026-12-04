@@ -13,7 +13,7 @@ import { receptionsApi } from '@/services/receptions'
 import { stockRequestsApi } from '@/services/stockRequests'
 import { supplierClaimsApi } from '@/services/suppliers'
 import { teamRequestsApi } from '@/services/teamRequests'
-import { reservationLabel } from '@/services/commerce'
+import { awaitingPickup, reservationLabel } from '@/services/commerce'
 import type { Purchase, PendingReception, StockAdjustmentRequest, SupplierClaim, TeamRequest } from '@/types'
 
 interface Item {
@@ -153,11 +153,11 @@ export default function TeamTasksPage() {
     })
   }
   if (sells) {
-    for (const order of orders.filter((o) => o.status === 'reservada' || (o.status === 'cancelada' && !!o.voidedAt && Date.parse(o.voidedAt) >= Date.now() - 7 * 86_400_000))) items.push({
+    for (const order of orders.filter((o) => awaitingPickup(o) || (o.status === 'cancelada' && !!o.voidedAt && Date.parse(o.voidedAt) >= Date.now() - 7 * 86_400_000))) items.push({
       id: 'order:' + order.id, title: reservationLabel(order.reservationCode!),
-      detail: order.status === 'reservada' ? order.customer.name + ' · por retirar' : (order.voidReason ?? 'Cancelada'),
-      at: order.voidedAt ?? order.reservedAt ?? order.at, owner: 'Mostrador', status: order.status === 'reservada' ? 'Por retirar' : 'Cancelada',
-      action: order.status === 'reservada', to: '/pedidos?pedido=' + encodeURIComponent(order.id),
+      detail: awaitingPickup(order) ? order.customer.name + ' · por retirar' : (order.voidReason ?? 'Cancelada'),
+      at: order.voidedAt ?? order.reservedAt ?? order.at, owner: 'Mostrador', status: awaitingPickup(order) ? 'Por retirar' : 'Cancelada',
+      action: awaitingPickup(order), to: '/pedidos?pedido=' + encodeURIComponent(order.id),
     })
     for (const d of discounts.filter((d) => d.active && (!d.startsAt || Date.parse(d.startsAt) <= Date.now()) && (!d.endsAt || Date.parse(d.endsAt) > Date.now()))) items.push({
       id: 'promo:' + d.id, title: 'Promoción · ' + d.name, detail: d.percent + '% de descuento', at: d.startsAt ?? d.createdAt,

@@ -27,7 +27,7 @@ import { Shimmer } from '@/components/ui/Skeleton'
 import { toast } from '@/components/ui/Toaster'
 import { askText } from '@/lib/ask'
 import { formatDate, formatPrice, formatTime } from '@/lib/format'
-import { invoiceLabel, isExpired, isPrepaid, reservationLabel } from '@/services/commerce'
+import { awaitingPickup, invoiceLabel, isExpired, isPrepaid, reservationLabel } from '@/services/commerce'
 import { printInvoice } from '@/features/billing/invoiceHtml'
 import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
@@ -77,13 +77,13 @@ export default function OrdersPage() {
     void load(true)
   }, [load])
 
-  const pending = orders.filter((o) => o.status === 'reservada')
+  const pending = orders.filter(awaitingPickup)
 
   const rows = useMemo(() => {
     const t = q.trim().toLowerCase().replace(/^r-?/, '')
     const want = tab === 'pendientes' ? 'reservada' : tab === 'retirados' ? 'completada' : null
     return orders
-      .filter((o) => (!o.test || tab === 'pendientes') && (want ? o.status === want || (tab === 'retirados' && o.status === 'anulada') : o.status === 'cancelada'))
+      .filter((o) => (!o.test || tab === 'pendientes') && (tab === 'pendientes' ? awaitingPickup(o) : want ? (o.status === want && !o.toDeliver) || (tab === 'retirados' && o.status === 'anulada') : o.status === 'cancelada'))
       .filter(
         (o) =>
           !t ||
@@ -179,7 +179,7 @@ export default function OrdersPage() {
                     </span>
                     <span className="truncate text-xs font-semibold text-ink-soft sm:text-sm">{summary(o)}</span>
                     <span className="text-right text-xs font-extrabold">
-                      {o.status === 'reservada' ? (
+                      {awaitingPickup(o) ? (
                         <span className={clsx('inline-flex items-center gap-1', late ? 'text-peligro' : isPrepaid(o) ? 'text-turquesa-ink' : 'text-ink-soft')}>
                           {isPrepaid(o) ? <Check className="size-3.5" aria-hidden /> : <Clock className="size-3.5" aria-hidden />} {expiryText(o)}
                         </span>
@@ -360,7 +360,7 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
               )}
             </p>
             <p className="mt-1 font-semibold text-ink-soft">
-              Pidió {order.invoiceType === 'A' ? 'factura A' : order.invoiceType === 'B' ? 'factura B' : 'comprobante X'} · {order.status === 'reservada' && !order.payments ? 'pagará con' : 'pagó con'}{' '}
+              Pidió {order.invoiceType === 'A' ? 'factura A' : order.invoiceType === 'B' ? 'factura B' : 'comprobante X'} · {order.status === 'reservada' ? 'pagará con' : 'pagó con'}{' '}
               {paymentSummary(order, settings?.cards)}
             </p>
           </div>
@@ -393,7 +393,7 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
 
           {canExtend && !!order.expiresAt && order.status === 'reservada' && !isExpired(order) && <Button variant="secondary" disabled={busy} onClick={() => void extendOrder()}>Extender reserva</Button>}
 
-          {order.status === 'reservada' && !isExpired(order) && (
+          {awaitingPickup(order) && !isExpired(order) && (
             <div className="mt-auto flex flex-col gap-3 border-t-2 border-line pt-5">
               <AnimatePresence initial={false} mode="wait">
                 {mode === 'cobrar' ? (
