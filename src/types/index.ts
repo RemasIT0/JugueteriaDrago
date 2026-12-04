@@ -352,7 +352,7 @@ export interface Sale {
   /** Importes absolutos. null representa una operación histórica de un solo medio. */
   payments?: SalePayment[] | null
   /**
-   * reservada: pedido de la tienda que separa stock, sin cobrar ni numerar (no cuenta en reportes).
+   * reservada: pedido de la tienda que separa stock, sin numerar (no cuenta en reportes). Con payments, ya está pagado online.
    * completada: venta cobrada con comprobante. anulada: venta cobrada que se anuló.
    * cancelada: reserva que no se retiró (el stock volvió).
    */
@@ -503,6 +503,8 @@ export interface Settings {
   business: { name: string; cuit: string; address: string; ivaCondition: string }
   /** Días que se guarda una reserva de la tienda online antes de vencer (lo define la dueña). */
   reservationDays: number
+  /** La tienda cobra al reservar. Falta si la base no tiene la 0033. */
+  onlinePayments?: boolean
   /** Monto desde el que una devolución o un egreso necesita al dueño. Falta si la base no tiene la 0024. */
   approvalLimit?: number
   /** Tarjetas aceptadas y sus planes de cuotas con recargo. */

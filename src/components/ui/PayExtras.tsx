@@ -40,6 +40,7 @@ export function CardPicker({
   base,
   onChange,
   skin = 'panel',
+  required,
   brandOnly = false,
 }: {
   cards: CardPlan[]
@@ -49,6 +50,8 @@ export function CardPicker({
   base: number
   onChange: (v: { card: string | null; installments: number }) => void
   skin?: keyof typeof SKINS
+  /** La tienda con pago online exige elegir la tarjeta. */
+  required?: boolean
   /** Solo la marca, sin cuotas (cambios: la diferencia va en un pago). */
   brandOnly?: boolean
 }) {
@@ -60,7 +63,7 @@ export function CardPicker({
 
   return (
     <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-2">
-      <span className={k.label}>{method === 'credito' ? 'Tarjeta de crédito' : skin === 'store' ? 'Tarjeta de débito (opcional)' : 'Tarjeta de débito'}</span>
+      <span className={k.label}>{method === 'credito' ? 'Tarjeta de crédito' : skin === 'store' && !required ? 'Tarjeta de débito (opcional)' : 'Tarjeta de débito'}</span>
       <div role="radiogroup" aria-label="Tarjeta" className="flex flex-wrap gap-1.5">
         {list.map((c) => (
           <button

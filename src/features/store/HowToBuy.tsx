@@ -28,6 +28,12 @@ const STEPS = [
   { title: 'Retira y paga en el local', text: 'Pagas al retirar, con el medio que elegiste.', scene: 'hoja' as BoardColor },
 ]
 
+const STEPS_ONLINE = [
+  STEPS[0],
+  { title: 'Paga online', text: 'Con débito, crédito o Mercado Pago. Con el pago, los juguetes quedan apartados a tu nombre.', scene: 'lila' as BoardColor },
+  { title: 'Retira en el local', text: 'Muestra tu código de retiro y te los llevas.', scene: 'hoja' as BoardColor },
+]
+
 const PAYS = [
   { icon: LuBanknote, label: 'Efectivo' },
   { icon: LuCreditCard, label: 'Débito y crédito' },
@@ -39,7 +45,8 @@ const PAYS = [
  * Los tres pasos para comprar como un camino del valle: un azulejo viaja entre las estaciones
  * y cada paso tiene su escena animada. Avanza solo hasta que la persona toca algo.
  */
-export function HowToBuy({ categories, cartCount, address, days, onOpenCart }: { categories: Category[]; cartCount: number; address: string; days: number; onOpenCart: () => void }) {
+export function HowToBuy({ categories, cartCount, address, days, online, onOpenCart }: { categories: Category[]; cartCount: number; address: string; days: number; online: boolean; onOpenCart: () => void }) {
+  const steps = online ? STEPS_ONLINE : STEPS
   const [step, setStep] = useState(0)
   const [touched, setTouched] = useState(false)
   const [hover, setHover] = useState(false)
@@ -50,12 +57,12 @@ export function HowToBuy({ categories, cartCount, address, days, onOpenCart }: {
 
   useEffect(() => {
     if (touched || hover || reduce || !inView) return
-    const t = setTimeout(() => setStep((s) => (s + 1) % STEPS.length), 5200)
+    const t = setTimeout(() => setStep((s) => (s + 1) % steps.length), 5200)
     return () => clearTimeout(t)
   }, [step, touched, hover, reduce, inView])
 
   const go = (i: number, focus = false) => {
-    const n = (i + STEPS.length) % STEPS.length
+    const n = (i + steps.length) % steps.length
     setTouched(true)
     setStep(n)
     if (focus) tabs.current[n]?.focus()
@@ -91,12 +98,12 @@ export function HowToBuy({ categories, cartCount, address, days, onOpenCart }: {
             strokeWidth="2"
             vectorEffect="non-scaling-stroke"
             initial={false}
-            animate={{ pathLength: step / (STEPS.length - 1) }}
+            animate={{ pathLength: step / (steps.length - 1) }}
             transition={{ type: 'spring', stiffness: 120, damping: 22 }}
           />
         </svg>
         <div role="tablist" aria-label="Pasos para comprar" className="relative grid grid-cols-3">
-          {STEPS.map((s, i) => {
+          {steps.map((s, i) => {
             const on = i === step
             return (
               <button
@@ -146,10 +153,10 @@ export function HowToBuy({ categories, cartCount, address, days, onOpenCart }: {
         <div className="organic relative aspect-[16/10] overflow-hidden border-2 border-[rgb(var(--sw-rim))]">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div key={step} className="absolute inset-0" initial={{ opacity: 0, scale: 1.04 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.98 }} transition={{ duration: 0.35 }}>
-              <CardScene seed={step * 5 + 3} color={STEPS[step].scene} bare={step === 2} className="absolute inset-0 size-full" />
+              <CardScene seed={step * 5 + 3} color={steps[step].scene} bare={step === (online ? 1 : 2)} className="absolute inset-0 size-full" />
               {step === 0 && <ChooseStage categories={categories} />}
-              {step === 1 && <ReserveStage />}
-              {step === 2 && <PickupStage />}
+              {step === (online ? 2 : 1) && <ReserveStage />}
+              {step === (online ? 1 : 2) && <PickupStage />}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -157,8 +164,8 @@ export function HowToBuy({ categories, cartCount, address, days, onOpenCart }: {
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={step} initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ type: 'spring', stiffness: 260, damping: 26 }}>
             <p className="num font-display text-[1.1rem] text-[rgb(var(--sw-moss))]">Paso {step + 1} de 3</p>
-            <h3 className="mt-2 font-display text-[1.9rem] leading-tight sm:text-[2.3rem]">{STEPS[step].title}</h3>
-            <p className="mt-3 max-w-md font-semibold leading-relaxed text-[rgb(var(--sw-sage))]">{step === 1 ? `Deja tu nombre y cómo vas a pagar. Te los guardamos ${days} día${days === 1 ? '' : 's'} con un código de retiro.` : STEPS[step].text}</p>
+            <h3 className="mt-2 font-display text-[1.9rem] leading-tight sm:text-[2.3rem]">{steps[step].title}</h3>
+            <p className="mt-3 max-w-md font-semibold leading-relaxed text-[rgb(var(--sw-sage))]">{!online && step === 1 ? `Deja tu nombre y cómo vas a pagar. Te los guardamos ${days} día${days === 1 ? '' : 's'} con un código de retiro.` : steps[step].text}</p>
 
             {step === 0 && (
               <a href="#juguetes" className="mt-6 inline-flex h-12 items-center gap-2 rounded-full border-2 border-[rgb(var(--sw-ink)/0.85)] px-5 font-display text-lg hover:bg-[rgb(var(--sw-ink))] hover:text-[rgb(var(--sw-ground))]">
@@ -173,13 +180,13 @@ export function HowToBuy({ categories, cartCount, address, days, onOpenCart }: {
             )}
             {step === 2 && (
               <div className="mt-6 flex flex-col gap-4">
-                <ul className="flex flex-wrap gap-2">
+                {!online && <ul className="flex flex-wrap gap-2">
                   {PAYS.map(({ icon: Icon, label }) => (
                     <li key={label} className="flex h-10 items-center gap-2 rounded-full border-2 border-[rgb(var(--sw-line))] px-4 text-sm font-extrabold text-[rgb(var(--sw-sage))]">
                       <Icon className="size-4" aria-hidden /> {label}
                     </li>
                   ))}
-                </ul>
+                </ul>}
                 {address && (
                   <p className="flex items-center gap-2 font-bold">
                     <LuMapPin className="size-5 shrink-0 text-[rgb(var(--sw-ember))]" aria-hidden /> {address}

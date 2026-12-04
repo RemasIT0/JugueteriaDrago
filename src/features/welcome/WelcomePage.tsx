@@ -121,10 +121,10 @@ const TOUR: Stop[] = [
     to: '/caja',
     color: 'lila',
     label: 'Caja',
-    lead: 'Cada caja se abre con un fondo y un responsable, y se cierra contando lo que hay.',
+    lead: 'Cada caja se abre con un responsable, y se cierra contando lo que hay.',
     shot: 'caja',
     spots: [
-      { x: 22.1, y: 20.9, title: 'Cada caja', text: 'Quién la tiene, desde cuándo y con cuánto empezó.' },
+      { x: 22.1, y: 20.9, title: 'Cada caja', text: 'Quién la tiene y desde cuándo.' },
       { x: 23.2, y: 35.3, title: 'Efectivo esperado', text: 'Cuánto debería haber en el cajón en este momento.' },
       { x: 33.5, y: 40.4, title: 'Movimientos y cierre', text: 'Ingresos, egresos y el conteo final. Si hay diferencia, se ve al cerrar.' },
       { x: 20.7, y: 48.9, title: 'Cierres anteriores', text: 'El historial, para revisar cualquier día.' },

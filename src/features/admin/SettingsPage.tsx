@@ -57,7 +57,7 @@ export default function SettingsPage() {
         )}
         {canRegisters && (
           <Card icon={<Wallet className="size-5 text-sol-ink" aria-hidden />} title="Cajas" action={<Button variant="secondary" size="sm" onClick={() => setPanel('cajas')}>Administrar</Button>}>
-            {active.length ? `${active.length} caja${active.length === 1 ? '' : 's'} activa${active.length === 1 ? '' : 's'}: ${active.map((r) => `${r.name} (fondo ${formatPrice(r.openingFund ?? 0)})`).join(', ')}` : 'Sin cajas: se usa un solo cierre para toda la tienda.'}
+            {active.length ? `${active.length} caja${active.length === 1 ? '' : 's'} activa${active.length === 1 ? '' : 's'}: ${active.map((r) => r.name).join(', ')}` : 'Sin cajas: se usa un solo cierre para toda la tienda.'}
           </Card>
         )}
         <Card icon={<ShoppingBag className="size-5 text-coral-ink" aria-hidden />} title="Pedidos online">

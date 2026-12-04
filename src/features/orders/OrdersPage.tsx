@@ -27,7 +27,7 @@ import { Shimmer } from '@/components/ui/Skeleton'
 import { toast } from '@/components/ui/Toaster'
 import { askText } from '@/lib/ask'
 import { formatDate, formatPrice, formatTime } from '@/lib/format'
-import { invoiceLabel, isExpired, reservationLabel } from '@/services/commerce'
+import { invoiceLabel, isExpired, isPrepaid, reservationLabel } from '@/services/commerce'
 import { printInvoice } from '@/features/billing/invoiceHtml'
 import { useCan } from '@/stores/auth'
 import { useInventory } from '@/stores/inventory'
@@ -50,7 +50,7 @@ const CANCEL_REASONS = ['No vino a retirar', 'El cliente canceló', 'Sin stock r
 
 /** «Vence en 2 días», «Vence hoy», «Venció hace 1 día». */
 export function expiryText(s: Sale, now = Date.now()) {
-  if (!s.expiresAt) return ''
+  if (!s.expiresAt) return isPrepaid(s) ? 'Pagado online' : ''
   const ms = Date.parse(s.expiresAt) - now
   const days = Math.round(Math.abs(ms) / 86_400_000)
   if (ms < 0) return days < 1 ? 'Venció hoy' : `Venció hace ${days} día${days > 1 ? 's' : ''}`
@@ -180,8 +180,8 @@ export default function OrdersPage() {
                     <span className="truncate text-xs font-semibold text-ink-soft sm:text-sm">{summary(o)}</span>
                     <span className="text-right text-xs font-extrabold">
                       {o.status === 'reservada' ? (
-                        <span className={clsx('inline-flex items-center gap-1', late ? 'text-peligro' : 'text-ink-soft')}>
-                          <Clock className="size-3.5" aria-hidden /> {expiryText(o)}
+                        <span className={clsx('inline-flex items-center gap-1', late ? 'text-peligro' : isPrepaid(o) ? 'text-turquesa-ink' : 'text-ink-soft')}>
+                          {isPrepaid(o) ? <Check className="size-3.5" aria-hidden /> : <Clock className="size-3.5" aria-hidden />} {expiryText(o)}
                         </span>
                       ) : o.status === 'cancelada' ? (
                         <span className="text-ink-soft">{o.voidReason}</span>
@@ -204,7 +204,7 @@ export default function OrdersPage() {
 
 function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => void }) {
   const settings = useInventory((s) => s.settings)
-  const { complete, cancel, extend, load } = useOrders()
+  const { complete, deliver, cancel, extend, load } = useOrders()
   const canExtend = useCan('ventas.anular')
   const deviceRegister = useDeviceRegister()
   const [mode, setMode] = useState<'cobrar' | 'cancelar' | null>(null)
@@ -261,6 +261,19 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
     }
   }
 
+  const doDeliver = async () => {
+    if (!order || busy) return
+    setBusy(true)
+    try {
+      const sale = await deliver(order.id)
+      toast({ tone: 'ok', text: `Entregado. Se emitió ${invoiceLabel(sale)}.` })
+    } catch (e) {
+      toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudo entregar.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const doCancel = async () => {
     if (!order) return
     const why = reason === 'Otro' ? note.trim() : note.trim() ? `${reason}: ${note.trim()}` : reason
@@ -268,7 +281,7 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
     setBusy(true)
     try {
       await cancel(order.id, why)
-      toast({ tone: 'ok', text: `${reservationLabel(order.reservationCode!)} cancelada. El stock volvió a la tienda.` })
+      toast({ tone: 'ok', text: `${reservationLabel(order.reservationCode!)} cancelada. El stock volvió a la tienda.${order.payments ? ` Hay que devolver ${formatPrice(order.total)}.` : ''}` })
       setMode(null)
     } catch (e) {
       toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudo cancelar.' })
@@ -315,13 +328,17 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
             </p>
           </div>
 
-          {order.status === 'reservada' ? (
+          {isPrepaid(order) ? (
+            <p className="flex items-center gap-2 rounded-2xl bg-turquesa-wash px-4 py-3 text-sm font-bold text-turquesa-ink">
+              <Check className="size-4 shrink-0" aria-hidden /> Pagado online. No hay que cobrar nada: solo entregarlo.
+            </p>
+          ) : order.status === 'reservada' ? (
             <p className={clsx('flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-bold', isExpired(order) ? 'bg-peligro-wash text-peligro' : 'bg-sol-wash text-sol-ink')}>
               <Clock className="size-4 shrink-0" aria-hidden /> {expiryText(order)} · guardado hasta el {formatDate(order.expiresAt!)} {formatTime(order.expiresAt!)}
             </p>
           ) : order.status === 'cancelada' ? (
             <p className="rounded-2xl bg-peligro-wash px-4 py-3 text-sm font-bold text-peligro">
-              Cancelado el {formatDate(order.voidedAt!)}: {order.voidReason}. El stock volvió al inventario.
+              Cancelado el {formatDate(order.voidedAt!)}: {order.voidReason}. El stock volvió al inventario.{order.payments && ` Estaba pagado online: hay que devolver ${formatPrice(order.total)}.`}
             </p>
           ) : (
             <p className="rounded-2xl bg-turquesa-wash px-4 py-3 text-sm font-bold text-turquesa-ink">
@@ -343,7 +360,7 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
               )}
             </p>
             <p className="mt-1 font-semibold text-ink-soft">
-              Pidió {order.invoiceType === 'A' ? 'factura A' : order.invoiceType === 'B' ? 'factura B' : 'comprobante X'} · {order.status === 'reservada' ? 'pagará con' : 'pagó con'}{' '}
+              Pidió {order.invoiceType === 'A' ? 'factura A' : order.invoiceType === 'B' ? 'factura B' : 'comprobante X'} · {order.status === 'reservada' && !order.payments ? 'pagará con' : 'pagó con'}{' '}
               {paymentSummary(order, settings?.cards)}
             </p>
           </div>
@@ -374,7 +391,7 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
             <Printer className="size-4" aria-hidden /> {order.status === 'completada' || order.status === 'anulada' ? 'Imprimir comprobante' : 'Imprimir reserva'}
           </Button>
 
-          {canExtend && order.status === 'reservada' && !isExpired(order) && <Button variant="secondary" disabled={busy} onClick={() => void extendOrder()}>Extender reserva</Button>}
+          {canExtend && !!order.expiresAt && order.status === 'reservada' && !isExpired(order) && <Button variant="secondary" disabled={busy} onClick={() => void extendOrder()}>Extender reserva</Button>}
 
           {order.status === 'reservada' && !isExpired(order) && (
             <div className="mt-auto flex flex-col gap-3 border-t-2 border-line pt-5">
@@ -470,12 +487,14 @@ function OrderDrawer({ order, onClose }: { order: Sale | null; onClose: () => vo
                   </motion.form>
                 ) : (
                   <motion.div key="acciones" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex flex-wrap gap-2">
-                    <Button variant="primary" onClick={() => setMode('cobrar')}>
-                      <PackageCheck className="size-4" aria-hidden /> Retiró y pagó
+                    <Button variant="primary" disabled={busy} onClick={() => (isPrepaid(order) ? void doDeliver() : setMode('cobrar'))}>
+                      <PackageCheck className="size-4" aria-hidden /> {isPrepaid(order) ? 'Entregar' : 'Retiró y pagó'}
                     </Button>
-                    <Button variant="danger" onClick={() => setMode('cancelar')}>
-                      <X className="size-4" aria-hidden /> No vino / cancelar
-                    </Button>
+                    {(!isPrepaid(order) || canExtend) && (
+                      <Button variant="danger" onClick={() => setMode('cancelar')}>
+                        <X className="size-4" aria-hidden /> {isPrepaid(order) ? 'Cancelar y devolver la plata' : 'No vino / cancelar'}
+                      </Button>
+                    )}
                   </motion.div>
                 )}
               </AnimatePresence>

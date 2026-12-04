@@ -1,0 +1,78 @@
+0: DragoToY: guion de presentación
+1: Duración aproximada: 12 minutos, 6 cada uno, más la pregunta final. Lo que está en color es lo que se muestra en pantalla mientras se habla.
+2: Antes de empezar
+3: Datos de ejemplo cargados, con una caja asignada a Juan y cerrada, una reserva por retirar, una compra en camino y un reclamo sin decidir. Cuatro ventanas abiertas: la tienda, el vendedor, el repositor y el dueño. El informe en PDF a mano por si falla internet.
+4: Parte 1. Ever: vender más y atender mejor
+5: 1. Un sábado en la juguetería (1 min)
+6: En pantalla: el ingreso al sistema.
+7: Buenas. Imaginen un sábado antes de Navidad en su juguetería. Hay cola en el mostrador, suena el teléfono para preguntar si queda un juguete, y alguien va al depósito a fijarse. A la noche cuentan la caja, falta plata y nadie sabe por qué.
+8: Ninguno de esos problemas es por vender mal. Pasan porque la información está repartida: un cuaderno, una planilla, la memoria de cada empleado.
+9: DragoToY junta todo eso en un solo lugar: la tienda online, el mostrador, el depósito y las cuentas del negocio. Les vamos a mostrar un día de trabajo completo.
+10: 2. Su vidriera, abierta a toda hora (1 min 30)
+11: En pantalla: la tienda. Filtrar por edad, abrir un juguete, agregarlo y reservar.
+12: Empecemos por su cliente. Son las once de la noche y una mamá busca un regalo. Entra a la tienda desde el celular, filtra por la edad del nene, ve el precio y lo reserva. No necesita crear una cuenta ni pagar por internet.
+13: Recibe un código y pasa a buscarlo. Desde ese momento el juguete queda separado, así que nadie se lo vende a otro. Y si no viene a buscarlo, al vencer el plazo vuelve al stock solo.
+14: ¿Qué gana usted? Alguien que quizás iba a preguntar mañana, hoy ya eligió comprarle a usted. Y cuando viene a retirar, entra al local.
+15: 3. Un mostrador que no hace esperar (2 min)
+16: En pantalla: ingresar como Juan, «Abrir mi caja», agregar dos juguetes y cobrar con crédito en 3 cuotas.
+17: Ahora el local. Juan entra y llega directo a Vender: no ve nada que no necesite. Abre su caja con el fondo que fijó usted y ya está cobrando.
+18: Escanea el código con el lector o con la cámara del celular. Si el cliente paga con tarjeta, elige la marca y las cuotas, y el recargo se calcula solo con los planes que usted configuró. Si paga una parte en efectivo y otra por transferencia, se divide en el mismo ticket.
+19: Aclaración: la tarjeta que ven es una terminal de demostración, no se cobra dinero real. En la venta queda registrada la marca, las cuotas y los últimos cuatro números, nunca la tarjeta completa.
+20: Si el cliente se acordó de algo y volvió a la góndola, el ticket queda en espera y se atiende al siguiente.
+21: 4. Cambios y entregas sin discusiones (1 min)
+22: En pantalla: entregar la reserva de la tienda; mostrar «Cambio o devolución».
+23: La reserva de anoche ya está acá. Se cobra, se entrega y sale el comprobante.
+24: ¿Y el que viene a cambiar un regalo? Se busca el ticket, se marca qué devuelve y qué se lleva, y el sistema dice cuánto es la diferencia. Nadie saca cuentas en una servilleta.
+25: Pase (15 seg)
+26: Hasta acá vieron lo que vive su cliente y su vendedor. Pero usted, como dueño, quiere saber otra cosa: si la mercadería está, si la plata está y si el negocio gana. Eso se lo muestra Exequiel.
+27: Parte 2. Exequiel: cuidar la mercadería y la plata
+28: 5. Cada caja con su responsable (1 min 30)
+29: En pantalla: cerrar la caja de Juan con $200 de menos y ver el resultado.
+30: Gracias, Ever. Arranco por lo que más duele: la plata. Cada vendedor tiene su caja, y en esa caja solo cobra él. Ni otro compañero ni el dueño pueden meter una venta ahí.
+31: Al cerrar, Juan cuenta los billetes sin saber cuánto espera el sistema. Recién después aparece la diferencia. Acá faltan 200 pesos, y Juan escribe qué pasó.
+32: Esto lo cuida a usted, porque sabe en qué turno faltó. Y también cuida a su empleado, porque responde por lo suyo y no por lo de otro.
+33: 6. La mercadería que pagó es la que recibe (1 min 30)
+34: En pantalla: como repositor, recibir la compra en camino y anotar un dañado. Como dueño, elegir «Pedir cambio».
+35: Usted encargó veinte juguetes y llegaron diecinueve, uno roto. ¿Cuántas veces eso se termina perdiendo?
+36: Acá el repositor anota lo que llegó. Lo bueno entra al stock, lo que falta queda pendiente y lo roto se aparta para que nadie lo venda. A usted le llega el aviso y decide si pide el cambio o el reembolso. El reclamo no se cierra hasta que se resuelve.
+37: Y fíjense en un detalle: el repositor trabaja sin ver costos ni ventas. Cada uno ve lo que necesita para su tarea.
+38: 7. Las respuestas del negocio, a mano (1 min 30)
+39: En pantalla: Inicio del dueño; Reportes; «¿Cuánto me falta vender?».
+40: Esta es su pantalla al abrir el local: cuánto se vendió, qué cajas están abiertas, qué hay que reponer y qué está sin resolver.
+41: En Reportes ve cuánto entró por cada medio de pago, qué juguetes se venden más y cuáles no se mueven. Y la pregunta que todo dueño se hace: cuánto me falta vender este mes para cubrir los gastos. Acá está, en pesos y en cantidad de juguetes.
+42: Si cambian los precios del proveedor, aumenta una categoría completa en un paso y antes de aplicar ve cada precio nuevo.
+43: 8. Tranquilidad (1 min)
+44: En pantalla: Actividad y la lista de usuarios.
+45: Todo queda registrado: quién vendió, quién devolvió, quién cambió un precio. Una devolución grande necesita su autorización. Y los permisos no dependen de esconder un botón: la base de datos vuelve a controlar cada operación.
+46: Probamos esas reglas con 126 pruebas automáticas, por ejemplo que la última unidad no se venda dos veces o que un doble clic no cobre doble.
+47: 9. Cierre (1 min)
+48: En pantalla: volver a la tienda.
+49: Resumiendo, con DragoToY usted gana tres cosas. Vende también cuando el local está cerrado. Sabe dónde está cada peso y cada juguete. Y decide con números, no con corazonadas.
+50: Lo puede usar en la computadora, en la tablet o en el celular, y hay una versión de escritorio que funciona sin internet.
+51: Todavía no emite factura electrónica ni cobra con tarjeta de verdad: son los próximos pasos. Lo demás es lo que acaban de ver funcionando.
+52: La propuesta es simple: empiece con una caja y una categoría, pruébelo con su equipo, y después decida. Gracias. ¿Qué les gustaría ver de nuevo?
+53: Preguntas probables
+54: Pregunta
+55: Responde
+56: Respuesta corta
+57: ¿Es difícil de aprender?
+58: Ever
+59: Cada empleado entra directo a su pantalla y ve pocas opciones. Hay un recorrido guiado por rol y un asistente.
+60: ¿Qué pasa si se corta internet?
+61: Exequiel
+62: El sistema avisa que no hay conexión. Existe una versión aparte, sin conexión, que guarda en esa PC; no comparte datos con la tienda online.
+63: ¿Por qué la reserva no se paga online?
+64: Ever
+65: Porque la venta se cuenta cuando el cliente retira y paga. Así los reportes y la caja muestran plata que entró de verdad.
+66: ¿Cómo evitan vender dos veces el último?
+67: Exequiel
+68: La base hace cada venta completa o no la hace. Si dos personas quieren el último, solo una lo consigue.
+69: ¿Guardan datos de tarjetas?
+70: Exequiel
+71: Marca, banco, cuotas, últimos cuatro y autorización. El número completo se rechaza.
+72: ¿Qué costo tiene?
+73: Ever
+74: Es un proyecto académico y no fijamos un precio. Los gastos serían el alojamiento, la base de datos y el soporte.
+75: ¿Usaron inteligencia artificial?
+76: Los dos
+77: Sí, y está declarado en el informe: ayudó con el código, las pruebas, el diseño y la redacción. Las decisiones de cómo funciona el negocio fueron nuestras.

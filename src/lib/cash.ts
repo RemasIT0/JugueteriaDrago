@@ -31,5 +31,8 @@ export const methodGroups = (by: CashMethodTotal[]) =>
     return { label: g.label, rows, amount: rows.reduce((a, m) => a + Math.round(m.amount * 100), 0) / 100 }
   }).filter((g) => g.rows.length)
 
+/** Total cobrado por todos los medios (neto de devoluciones). */
+export const soldTotal = (by: CashMethodTotal[]) => by.reduce((a, m) => a + Math.round(m.amount * 100), 0) / 100
+
 export const diffText = (d: number) => (Math.abs(d) < 0.005 ? 'Sin diferencia' : d > 0 ? `Sobran ${formatPrice(d)}` : `Faltan ${formatPrice(-d)}`)
 export const diffTone = (d: number) => (Math.abs(d) < 0.005 ? 'text-turquesa-ink' : d > 0 ? 'text-sol-ink' : 'text-peligro')

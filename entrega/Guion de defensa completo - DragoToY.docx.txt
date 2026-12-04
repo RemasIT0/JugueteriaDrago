@@ -1,0 +1,360 @@
+0: DragoToY: guion de defensa
+1: Técnicas Avanzadas de Programación
+2: Duración aproximada: unos 35 minutos con la demostración, más preguntas. Lo sombreado es lo que se muestra o se hace.
+3: La charla tiene cinco partes. En cada una la primera mitad la dice Exequiel y la segunda Ever. En la demostración, el que no habla maneja las ventanas.
+4: Tiempos
+5: Parte
+6: Exequiel
+7: Ever
+8: Tiempo
+9: Parte 1. Presentación
+10: 1. Presentación
+11: 2. Qué es el sistema
+12: 4 min 30
+13: Parte 2. Partes del sistema
+14: 3. Ocho secciones
+15: 4. Otras ocho secciones
+16: 8 min
+17: Parte 3. Demostración
+18: 5. Tienda y venta
+19: 6. Pedidos, recepción y caja
+20: 9 min
+21: Parte 4. Cómo está hecho
+22: 7. Backend
+23: 8. Frontend
+24: 9 min 30
+25: Parte 5. Final
+26: 9. Cómo trabajamos
+27: 10. Por qué le conviene y 11. Cierre
+28: 4 min 30
+30: Preparación antes de entrar
+31: • Datos de ejemplo: una caja cerrada asignada a Juan, stock, una compra en camino de veinte unidades de un juguete y un reclamo sin decidir.
+32: • Cuatro ventanas con sesiones separadas (perfiles distintos del navegador): tienda, vendedor, repositor y dueño.
+33: • Compilar con VITE_DEMO_PAYMENTS=1 para tener la terminal de demostración.
+34: • Tener el informe abierto por si falla internet.
+35: Parte 1: Presentación
+36: 1. Presentación (1 min 30) · Exequiel
+37: [Pantalla de ingreso de DragoToY.]
+38: EXEQUIEL: Buenas tardes. Soy Exequiel Aidar Marsilli y mi compañero es Ever Molina. Nosotros desarrollamos DragoToY, un sistema de gestión para jugueterías, que incluye una tienda online.
+39: El sistema maneja el inventario, las ventas, las cajas, las reservas de la tienda, las compras a proveedores y los reportes. Yo estuve a cargo del backend y Ever del frontend.
+40: Lo hicimos porque en un negocio así es común que el stock esté en una planilla, las ventas en un cuaderno y los reclamos a proveedores en ningún lado. Eso trae tres problemas: no se sabe bien qué hay, la caja no cierra y no se sabe por qué, y se pierde mercadería que llegó rota y nadie reclamó.
+41: Primero le contamos qué hace el sistema y se lo mostramos funcionando. Después explicamos cómo está hecho y por qué le conviene usarlo. Ahora Ever le cuenta qué es el sistema.
+42: 2. Qué es el sistema (3 min) · Ever
+43: [Mostrar la Figura 1 del informe o la pantalla de ingreso.]
+44: EVER: El sistema tiene dos partes. Una es la tienda online, donde el cliente ve los juguetes y los reserva. La otra es el panel interno, donde trabaja el personal. Las dos usan la misma base de datos, entonces si se vende un juguete en el mostrador, deja de estar disponible en la tienda.
+45: Hay cuatro tipos de usuario. El vendedor cobra, entrega pedidos y hace cambios. El repositor recibe mercadería y carga productos. El dueño maneja precios, compras, cajas y reportes. Y el administrador se ocupa de los usuarios y la configuración.
+46: Cada uno ve solamente lo que necesita. El vendedor, por ejemplo, no ve los costos ni las cajas de los demás. El repositor no ve ventas ni plata.
+47: Además, cada rol entra directo a su pantalla de trabajo: el vendedor a vender y el repositor a cargar stock. Eso hace que sea más fácil de aprender, porque cada persona usa una parte chica del sistema.
+48: ¿Qué beneficios tiene para el negocio? En las ventas, el cliente puede reservar aunque el local esté cerrado. En el trabajo diario, se busca un producto y se sabe si hay, sin ir al depósito. Y en la administración, el dueño ve cuánto se vendió, con qué medio de pago, y qué tiene que reponer.
+49: También queda registrado quién hizo cada operación, así que si hay una diferencia se puede revisar. Ahora Exequiel empieza a explicar cada sección.
+50: Parte 2: Partes del sistema
+51: 3. Partes del sistema, primera mitad (4 min) · Exequiel
+52: [Abrir cada sección mientras se explica. Mostrar, sin hacer toda la operación.]
+53: Tienda online
+54: EXEQUIEL: Qué es. Es la página pública donde el cliente ve los juguetes del local.
+55: Qué se puede hacer. Filtrar por edad, categoría o temporada, ver precios y promociones, y reservar.
+56: Cómo se usa. El cliente elige los juguetes, los agrega al carrito, pone sus datos y recibe un código para retirar.
+57: Inicio
+58: EXEQUIEL: Qué es. Es la primera pantalla del dueño, con el resumen del día.
+59: Qué se puede hacer. Ver cuánto se vendió, qué cajas están abiertas, qué hay que reponer y qué reclamos faltan resolver.
+60: Cómo se usa. Se toca cada aviso y el sistema lleva a la pantalla donde se resuelve.
+61: Mostrador
+62: EXEQUIEL: Qué es. Es la pantalla del vendedor para cobrar.
+63: Qué se puede hacer. Vender, aplicar cupones, cobrar en efectivo, tarjeta, transferencia o Mercado Pago, y hacer cambios o devoluciones.
+64: Cómo se usa. Se escanea o se busca el juguete, se elige el medio de pago y se toca Cobrar. El stock baja y sale el comprobante.
+65: Pedidos
+66: EXEQUIEL: Qué es. Es la lista de reservas que llegan desde la tienda online.
+67: Qué se puede hacer. Buscar un pedido, entregarlo y cobrarlo, o cancelarlo.
+68: Cómo se usa. El cliente trae su código, se busca el pedido y se toca «Retiró y pagó». Si se cancela o se vence, el stock vuelve.
+69: Caja
+70: EXEQUIEL: Qué es. Es el control del efectivo de cada turno. Cada caja tiene un responsable.
+71: Qué se puede hacer. Abrirla, cobrar con ella y cerrarla. El dueño crea las cajas, las asigna y ve las diferencias.
+72: Cómo se usa. El vendedor la abre con el fondo que fijó el dueño. Al terminar cuenta el efectivo, lo escribe y el sistema muestra si sobra o falta.
+73: Comprobantes
+74: EXEQUIEL: Qué es. Es el historial de todo lo que se cobró y se devolvió.
+75: Qué se puede hacer. El dueño puede buscar una venta, volver a imprimirla o anularla.
+76: Cómo se usa. Se busca por número o cliente y se abre el comprobante. Son comprobantes internos, todavía no factura de ARCA.
+77: Inventario
+78: EXEQUIEL: Qué es. Es la lista de todos los juguetes con su precio y su stock.
+79: Qué se puede hacer. Buscar, filtrar por stock bajo y exportar a Excel. Editar un juguete o su precio, solo el dueño.
+80: Cómo se usa. Se busca por nombre, marca o código y se abre la ficha, donde están todos los movimientos del juguete.
+81: Categorías
+82: EXEQUIEL: Qué es. Son los tipos de juguete, como peluches o bloques.
+83: Qué se puede hacer. Crearlas y definir valores comunes, como la edad mínima y el stock mínimo.
+84: Cómo se usa. Se crea la categoría una vez y, al cargar un juguete nuevo, esos valores se completan solos.
+85: EXEQUIEL: Ahora Ever sigue con las otras secciones.
+86: 4. Partes del sistema, segunda mitad (4 min) · Ever
+87: [Seguir abriendo cada sección.]
+88: Cargar stock
+89: EVER: Qué es. Es la pantalla del repositor para recibir mercadería.
+90: Qué se puede hacer. Recibir una compra, marcar lo dañado o lo que falta, y dar de alta juguetes nuevos.
+91: Cómo se usa. Se abre la entrega, se escribe cuánto llegó y se confirma. Lo bueno entra al stock y lo dañado se aparta.
+92: Proveedores
+93: EVER: Qué es. Es el registro de las empresas a las que se les compra.
+94: Qué se puede hacer. Ver sus juguetes, sus compras y los reclamos por mercadería dañada o que no llegó.
+95: Cómo se usa. El dueño abre el reclamo, pide cambio o reembolso y lo cierra cuando el proveedor responde.
+96: Compras
+97: EVER: Qué es. Es donde el dueño registra los pedidos a proveedores.
+98: Qué se puede hacer. Armar la compra con cantidades y costos, y ver lo que está en camino.
+99: Cómo se usa. Se elige el proveedor, se marcan los juguetes, se cargan cantidad y costo, y se registra. Al repositor le aparece para recibir.
+100: Promociones
+101: EVER: Qué es. Son los descuentos y cupones del local.
+102: Qué se puede hacer. Aplicarlos a un juguete, una categoría o una temporada, o crear un cupón, con fecha de inicio y de fin.
+103: Cómo se usa. Se elige a qué se aplica, se escribe el porcentaje, se ve el precio final y se guarda.
+104: Temporadas
+105: EVER: Qué es. Es el calendario de fechas fuertes, como Navidad o Reyes.
+106: Qué se puede hacer. Ver cuánto falta y cuánto conviene pedir de cada juguete.
+107: Cómo se usa. Se abre la fecha y el sistema muestra la cantidad sugerida y de qué dato sale.
+108: Reportes
+109: EVER: Qué es. Es el resumen del negocio para el dueño.
+110: Qué se puede hacer. Ver ventas, ganancia, medios de pago y los juguetes más vendidos.
+111: Cómo se usa. Se elige el período y se ven los números y los gráficos. También se exporta a Excel.
+112: Usuarios
+113: EVER: Qué es. Es la administración de las cuentas del personal.
+114: Qué se puede hacer. Crear usuarios y darles un rol: vendedor, repositor o dueño. El administrador es la cuenta que creó el sistema.
+115: Cómo se usa. Se toca «Nuevo usuario», se completan los datos y se elige el rol, que decide qué ve y qué puede hacer.
+116: Actividad y configuración
+117: EVER: Qué es. Actividad es el registro de quién hizo cada cosa. Configuración son las reglas del local.
+118: Qué se puede hacer. Filtrar por persona o acción, y cambiar los datos del comprobante, las tarjetas y cuotas, y el plazo de las reservas.
+119: Cómo se usa. Se entra a la sección, se filtra o se edita, y el cambio queda registrado.
+120: EVER: Ahora Exequiel muestra un recorrido completo.
+121: Parte 3: Demostración
+122: 5. Demostración: tienda y venta (4 min 45) · Exequiel
+123: Tienda y reserva (1 min 45)
+124: [Tienda en tamaño celular. Filtrar por edad, abrir un juguete, agregarlo al carrito y reservar.]
+125: EXEQUIEL: Voy a mostrar el sistema con el recorrido de un día de trabajo. Esta es la tienda que ve el cliente. Puede filtrar por categoría, por edad o por temporada, como Navidad o Reyes. Entra a un juguete, ve el precio y la descripción, y lo agrega al carrito.
+126: Para reservar no necesita crear una cuenta ni pagar por internet. Pone su nombre, elige cómo va a pagar cuando lo retire, y recibe un código y un comprobante en PDF.
+127: Cuando reserva, la unidad se descuenta del stock disponible, así no se la venden a otra persona. Si no la viene a buscar dentro del plazo, que lo configura el dueño, el stock vuelve.
+128: Los costos y los proveedores no llegan a la tienda. No es que estén ocultos en la pantalla: no se envían.
+129: Venta en el mostrador (3 min)
+130: [Ingresar como vendedor. Abrir la caja. Agregar dos juguetes. Elegir crédito en 3 cuotas y aprobar en la terminal de demostración.]
+131: EXEQUIEL: Ahora entramos como Juan, que es vendedor. Su caja está cerrada y la abre desde acá. El fondo inicial lo fijó el dueño y Juan no lo puede cambiar.
+132: Para agregar un producto se usa el lector de códigos, la cámara del celular o se escribe parte del nombre. No importa el orden de las palabras ni las tildes.
+133: Se puede cobrar en efectivo, con tarjeta, por transferencia o con Mercado Pago, y también dividir el pago en varios medios. Si es en cuotas, se elige la tarjeta y el recargo se calcula solo, con los planes que configuró el dueño.
+134: Esta ventana es una terminal de demostración. No cobra plata real. La hicimos para poder probar los casos de tarjeta aprobada, sin fondos o cobro cancelado. Un cobro real necesitaría conectarse con un proveedor de pagos, y eso queda a futuro.
+135: De la tarjeta guardamos la marca, el banco, las cuotas, los últimos cuatro números y la autorización. El número completo no se guarda.
+136: Si el cliente se olvidó algo, el ticket se puede dejar en espera y atender a otro mientras tanto. Ahora Ever sigue con los pedidos.
+137: 6. Demostración: pedidos, recepción y caja (4 min 15) · Ever
+138: Entrega de la reserva y cambio de un producto (1 min 30)
+139: [Pestaña Pedidos: marcar que retiró y pagó. Después, Cambio o devolución y buscar un ticket por número.]
+140: EVER: Acá aparece la reserva que hicimos en la tienda. El cliente viene con el código, se elige con qué paga y se entrega. Recién en ese momento cuenta como venta.
+141: Para un cambio se busca el ticket, se marca qué devuelve y qué se lleva, y el sistema calcula la diferencia. Se genera una nota de crédito vinculada a la venta original, y no se puede devolver más de lo que se compró.
+142: Si la devolución supera un monto o se quiere devolver por otro medio de pago, la tiene que autorizar el dueño.
+143: Recepción de mercadería y reclamo (1 min 30)
+144: [Ingresar como repositor. Recibir 19 de 20 unidades, 2 dañadas. Como dueño, abrir el reclamo y elegir Pedir cambio.]
+145: EVER: Ahora entramos como repositor. El dueño había encargado veinte unidades. Llegaron diecinueve y dos están rotas. El repositor carga eso: diecisiete entran al stock, una queda pendiente y las dos rotas se apartan para que no se vendan.
+146: Al dueño le llega un aviso y elige si pide el cambio o el reembolso. Si pide el cambio, al repositor le aparece que faltan llegar dos reemplazos, y el reclamo queda abierto hasta que se resuelva.
+147: Cierre de caja y reportes (1 min 15)
+148: [Volver a Juan y cerrar la caja con 200 pesos menos. Después, Inicio y Reportes del dueño.]
+149: EVER: Para cerrar, Juan cuenta el efectivo y escribe el total. El sistema no le muestra cuánto tendría que haber. Cuando confirma, aparece la diferencia. En este caso faltan doscientos pesos y tiene que explicar por qué.
+150: En cada caja cobra solo su responsable, entonces se sabe en qué turno y de quién fue la diferencia.
+151: El dueño ve el resumen del día y los reportes: ventas, medios de pago, productos más vendidos y cuánto falta vender en el mes para cubrir los gastos fijos. También los puede exportar a Excel. Eso es el recorrido principal. Ahora Exequiel explica cómo está hecho el backend.
+152: Parte 4: Cómo está hecho
+153: 7. Backend (5 min) · Exequiel
+154: [Mostrar la Figura 1 del informe: arquitectura.]
+155: Arquitectura y tecnologías (1 min 30)
+156: EXEQUIEL: Ahora explico el backend. El sistema está separado en tres capas: las pantallas, los servicios y la base de datos. Las pantallas no acceden directamente a los datos, siempre pasan por los servicios.
+157: La base es PostgreSQL y está en Supabase, que también nos da la autenticación de usuarios y los avisos en tiempo real. Elegimos una base relacional porque los productos, las ventas y las cajas están relacionados, y porque necesitábamos transacciones.
+158: La lógica de negocio está en funciones de la base. Por ejemplo, cuando se cobra, la pantalla llama a una sola función, que valida todo, descuenta el stock y guarda la venta. Lo hicimos así porque lo que corre en el navegador lo puede modificar el usuario, y lo que corre en la base no. Además, no tenemos que mantener un servidor propio.
+159: Reglas de negocio y concurrencia (1 min 30)
+160: EXEQUIEL: Un problema que tuvimos que resolver es la última unidad. Si dos personas la compran al mismo tiempo y el programa primero consulta y después descuenta, se vende dos veces. Lo resolvimos con transacciones y bloqueo de filas: la primera operación bloquea el producto, la segunda espera y, cuando le toca, ve que no hay stock y se rechaza.
+161: Si una venta tiene varios productos, los bloqueamos siempre en el mismo orden, para que dos ventas no queden esperándose entre sí.
+162: Otro caso es el doble clic. Cada cobro lleva un identificador. Si llega dos veces, la base devuelve la venta que ya hizo en lugar de crear otra. Eso es una operación idempotente.
+163: Y las operaciones son todo o nada. En un cambio de producto hay una devolución y una venta: si una falla, no se guarda ninguna.
+164: Datos, errores y seguridad (2 min)
+165: [Mostrar la Figura 3 del informe.]
+166: EXEQUIEL: Las tablas principales son productos, movimientos de stock, ventas, cajas, turnos, compras, recepciones, reclamos y auditoría. Para la plata usamos números decimales exactos. La venta guarda el precio del momento, así que si después cambia el precio, la factura anterior queda igual.
+167: Los cambios en la base están en treinta migraciones numeradas, que se aplican en orden. Con eso se puede armar la base desde cero.
+168: En seguridad, las tablas tienen seguridad por filas y las operaciones del panel se hacen con funciones que comprueban el usuario y su rol. Aunque alguien llame a una función sin usar la pantalla, si no tiene permiso, la base la rechaza. Las contraseñas las maneja Supabase Auth y se guardan como hash.
+169: Los errores vuelven con un mensaje y un código: dato inválido, sin sesión, sin permiso o conflicto. El servicio los traduce para que el usuario entienda qué pasó.
+170: Las técnicas que aplicamos en esta parte son transacciones, bloqueo pesimista, idempotencia, control de acceso por roles, funciones asíncronas y genéricas, y una capa de servicios que funciona como adaptador, porque puede trabajar con la nube o con una base local.
+171: Las reglas las probamos con 126 pruebas automáticas sobre un PostgreSQL en memoria. Para usted significa que esas reglas se cumplen desde cualquier computadora o celular. Ahora Ever explica el frontend.
+172: 8. Frontend (4 min 30) · Ever
+173: [Pantalla de venta. Tener a mano Cargar stock, pestaña Producto nuevo.]
+174: Tecnologías (1 min)
+175: EVER: El frontend está hecho con React y TypeScript. React permite armar la pantalla con componentes que se reutilizan, y TypeScript controla los tipos de datos, entonces muchos errores aparecen mientras programamos.
+176: También usamos Vite para compilar, Tailwind para los estilos, Zustand para el estado compartido, React Hook Form con Zod en los formularios principales y Recharts para los gráficos.
+177: Estructura, estados y formularios (1 min 30)
+178: EVER: El código está organizado por funcionalidad: ventas, cajas, pedidos, inventario, proveedores, reportes y tienda. Los botones, paneles y campos son componentes comunes.
+179: El estado que usa una sola pantalla queda en esa pantalla. El que usan varias, como el usuario o el inventario, está en Zustand. Y el ticket en curso se guarda en el equipo, así que si se recarga la página no se pierde.
+180: [Intentar guardar un producto con precio cero y mostrar el mensaje.]
+181: En los formularios, Zod valida y convierte los datos. Por ejemplo, un precio en cero no se puede guardar. La base vuelve a validar lo mismo: la validación de la pantalla ayuda al usuario, y la de la base es la que garantiza.
+182: En la carga de productos usamos actualización optimista: el producto aparece en la lista y se guarda de fondo. Si falla, queda marcado para reintentar. Sirve cuando hay que cargar muchos seguidos.
+183: Comunicación con el backend (1 min)
+184: EVER: Las llamadas son asíncronas y al iniciar el panel pedimos varios datos en paralelo. Cuando algo cambia en la base, llega un aviso en tiempo real y la pantalla vuelve a pedir esos datos. Es la idea del patrón Observador.
+185: Si se corta internet en el mostrador, la venta se guarda en una cola y se envía cuando vuelve. Como lleva el mismo identificador de cobro, no se duplica. Si la base la rechaza, queda en una lista para revisar.
+186: Diseño y uso (1 min)
+187: [Achicar a tamaño celular y mostrar la barra inferior. Mostrar el recorrido guiado.]
+188: EVER: El diseño se adapta a computadora, tablet y celular. En el celular las tablas pasan a ser filas y el menú queda abajo. Hay modo claro y oscuro, atajos de teclado, un recorrido guiado para cada rol y un asistente que responde preguntas con los datos de la tienda.
+189: También usamos carga diferida: cada sección se descarga cuando se necesita, y la tienda no descarga las pantallas del panel. Así el cliente carga menos cosas.
+190: En resumen, en el frontend aplicamos componentes, tipado, estado reactivo, asincronía, actualización optimista y carga diferida. Ahora Exequiel cuenta cómo trabajamos.
+191: Parte 5: Final
+192: 9. Cómo trabajamos (1 min 30) · Exequiel
+193: [Dejar visible la figura de arquitectura.]
+194: EXEQUIEL: Nos dividimos por especialidad, pero antes de cada función acordábamos qué datos se envían, qué devuelve y qué errores puede dar. Para organizarnos usamos prácticas de XP: historias cortas, pruebas e integración frecuente.
+195: Un ejemplo es la reserva. Se parece a una venta, pero si se contara como venta, los reportes mostrarían plata que todavía no entró. Entonces definimos sus estados: reservada, completada o cancelada.
+196: Otro ejemplo es la caja. Probando vimos que, a veces, la caja que el dueño creaba para un vendedor quedaba abierta a nombre del dueño y el vendedor no podía entrar. Cambiamos la regla en la base y la pantalla, y agregamos pruebas para eso.
+197: También usamos un asistente de inteligencia artificial para programar, probar y redactar. Está declarado en el informe. Ahora Ever le cuenta por qué le conviene.
+198: 10. Por qué le conviene (2 min 30) · Ever
+199: [Mostrar Inicio del dueño.]
+200: EVER: Para su negocio, las ventajas son que tiene todo en un solo lugar, sabe qué stock hay, los clientes pueden reservar a cualquier hora y cada empleado usa solo lo que le corresponde.
+201: También reduce errores: no se cobra dos veces, no se vende dos veces la última unidad, la mercadería rota no se mezcla con la buena y cada caja tiene un responsable. No decimos que nadie se va a equivocar, pero muchos errores se rechazan y el resto queda registrado.
+202: Está pensado para jugueterías: tiene filtros por edad y temporadas, con un aviso de qué conviene reponer antes de cada fecha.
+203: Si le preocupa que su personal no lo sepa usar, cada rol tiene pocas opciones y un recorrido guiado. Y no hace falta cambiar todo de golpe: se puede empezar con una caja y un vendedor.
+204: Si se corta internet, el mostrador puede guardar la venta y enviarla después. También hay una versión de escritorio sin conexión, pero esa trabaja aparte y no comparte datos con la tienda.
+205: Lo que todavía no tiene es factura electrónica de ARCA ni cobro real con tarjeta. Los comprobantes que emite son internos. Eso sería lo primero a sumar, y después avisar si se repite un número de operación y automatizar las pruebas.
+206: 11. Cierre (30 seg) · Ever
+207: EVER: Entonces, DragoToY es un sistema de gestión para jugueterías que une la tienda online, las ventas, el stock, las cajas y las compras.
+208: Le proponemos probarlo en su local con una caja y, si le sirve, sumar el resto. Muchas gracias. Quedamos para las preguntas que quiera hacernos.
+209: Banco de preguntas para la defensa
+210: Cada una indica quién conviene que conteste; el otro puede completar.
+211: A. Preguntas comerciales
+212: 1. ¿Qué problema concreto me resuelve?
+213: Responde Ever. Le resuelve que la información esté repartida. Hoy el stock puede estar en una planilla, las ventas en un cuaderno y los reclamos en la memoria de alguien. DragoToY los une: una venta descuenta stock, entra en la caja del vendedor y aparece en los reportes, sin volver a cargarla. Si tuviera que elegir uno solo, es saber qué hay, qué se vendió y quién fue responsable de cada operación.
+214: 2. ¿Cuánto me va a hacer ahorrar?
+215: Responde Ever. No le puedo dar un porcentaje, porque todavía no lo medimos en un negocio real. Lo que podemos mostrar son pasos que desaparecen: calcular cuotas a mano, buscar en el depósito, pasar ventas a una planilla. Le propondría medirlo: comparar dos semanas actuales con dos semanas de prueba, mirando diferencias de caja, tiempo de atención y faltantes.
+216: 3. ¿Por qué no uso Excel?
+217: Responde Exequiel. Excel sirve muy bien para analizar, y de hecho exportamos a ese formato. El problema es operar todos juntos. Una planilla no impide por sí sola vender dos veces la última unidad, no abre una caja a nombre de alguien y no le pide autorización al dueño para una devolución. El sistema, además de guardar los datos, hace cumplir esas reglas.
+218: 4. ¿Cuánto cuesta?
+219: Responde Ever. Como es un proyecto académico no fijamos un precio comercial. Lo calcularíamos con tres partes: la puesta en marcha, que incluye cargar productos y capacitar; el costo mensual de la base y el alojamiento; y el soporte. Antes de decir un número necesitaríamos saber cuántos productos, usuarios y cajas tiene.
+220: 5. ¿Qué pasa si ustedes dejan de mantenerlo?
+221: Responde Exequiel. Los datos no quedan encerrados: se exportan a Excel y hay una copia de seguridad descargable. El sistema usa tecnologías conocidas, TypeScript, React y PostgreSQL, y las migraciones documentan cómo se armó la base. Otro desarrollador podría continuarlo, aunque tendría que estudiar las reglas. Lo correcto sería acordar por escrito el mantenimiento y la entrega del código.
+222: 6. ¿Está listo para abrir mañana?
+223: Responde Exequiel. Para una prueba controlada, sí. Para reemplazar todo mañana no se lo recomendaría. Primero hay que cargar los datos reales, comprobar la versión publicada con todas las migraciones y resolver la parte fiscal, porque no emite factura electrónica. Empezaría con una caja durante un período de prueba y seguiría con su método actual en paralelo.
+224: B. Preguntas sobre Backend
+225: 7. ¿Dónde está el backend si no hay un servidor en Node o Java?
+226: Responde Exequiel. Está en dos niveles. Supabase aporta la autenticación, la interfaz para llamar a la base y el tiempo real. Nuestra lógica está en funciones de PostgreSQL, que el frontend ejecuta por nombre mediante llamadas remotas. O sea que sí hay un backend: lo que no hay es un servidor intermedio propio. Para dos personas redujo el mantenimiento, y como contra nos ata más a PostgreSQL.
+227: 8. Recorra qué pasa desde que se aprieta «Cobrar».
+228: Responde Exequiel. La pantalla arma los renglones, el medio de pago y un identificador de cobro, y llama al servicio. El servicio invoca la función de la base. Ahí se comprueba el permiso, se mira si ese identificador ya se usó, se valida que la caja esté abierta a nombre de quien cobra, se bloquean los productos, se verifican stock y precios, se calculan descuento, recargo e IVA, y se guardan la venta y los movimientos. Si algo falla, se deshace todo. Al final devuelve la venta y la pantalla muestra el comprobante.
+229: 9. ¿Por qué la lógica está en la base y no en JavaScript?
+230: Responde Exequiel. Porque el JavaScript del navegador está en manos del usuario y se puede modificar. Además, la operación necesita leer, decidir y escribir sin que nadie se meta en el medio. En la base, esos pasos comparten una transacción. La desventaja es que SQL es más incómodo de depurar y que una función larga es difícil de leer. Por eso las probamos de forma automática.
+231: 10. ¿Cómo evitan que el cliente cambie el precio en la petición?
+232: Responde Exequiel. El navegador manda qué producto y qué cantidad, y la base busca el precio y las promociones. El total que se guarda es el que calcula el servidor. Con las cuotas es igual: mandan el plan, y la base busca el recargo configurado. Lo que muestra la pantalla es una vista previa.
+233: 11. ¿Cómo tratan los errores?
+234: Responde Exequiel. Las funciones levantan errores con un mensaje para personas y un código parecido a los de HTTP: 400 si el dato es inválido, 401 sin sesión, 403 sin permiso, 409 si hay un conflicto. El servicio los convierte en un tipo propio, ApiError. También distingue el corte de red y el caso en que a la base le falta una migración. La pantalla decide si corregir, reintentar o volver a ingresar.
+235: 12. ¿Qué es la idempotencia y dónde la usan?
+236: Responde Exequiel. Una operación es idempotente si repetirla produce el mismo efecto que hacerla una vez. La usamos en cobros, devoluciones y recepciones. El cobro lleva un identificador; la base toma un bloqueo asociado, busca si ya existe y, si existe, devuelve la venta anterior. Además hay un índice único, que es la segunda barrera. Sin eso, un reintento por mala conexión podría cobrar dos veces.
+237: C. Preguntas sobre Frontend
+238: 13. ¿Por qué React?
+239: Responde Ever. Porque la pantalla de venta cambia todo el tiempo: productos, descuentos, medio de pago, cuotas, vuelto. En React describimos cómo se ve la pantalla para un estado dado, y cuando el estado cambia se actualiza. Nos dio componentes reutilizables y un ecosistema que conocíamos. Se podría haber hecho con Vue o Angular; no es que fueran peores.
+240: 14. ¿Qué diferencia hay entre estado local y global en su sistema?
+241: Responde Ever. Lo local pertenece a un componente: si un panel está abierto o qué texto se escribió. Lo global lo necesitan varias pantallas: el usuario, el inventario, los pedidos. Eso está en stores de Zustand. Si todo fuera global, cualquier cambio sería difícil de rastrear; si todo fuera local, habría que pasar datos por muchos niveles.
+242: 15. ¿Por qué Zustand y no Redux o Context?
+243: Responde Ever. Redux es muy sólido, pero para este tamaño nos sumaba más estructura. Context sirve para valores que cambian poco; si guardara todo el inventario, muchos componentes podrían volver a dibujarse. Zustand permite que cada componente se suscriba solo a la parte que usa. Si el equipo creciera, Redux podría ser razonable por sus convenciones.
+244: 16. ¿Cómo funcionan las validaciones?
+245: Responde Ever. En los formularios principales usamos React Hook Form y un esquema de Zod. El esquema valida y además transforma: el texto «39,90» pasa a número. Incluso hay reglas cruzadas: si el producto no usa código interno, el código es obligatorio; si el precio no queda pendiente, tiene que ser mayor a cero. La base repite las reglas importantes.
+246: 17. ¿Qué es una actualización optimista y qué riesgo tiene?
+247: Responde Ever. Es mostrar el resultado antes de que el servidor confirme. La usamos al cargar productos para no frenar a quien carga muchos. El riesgo es mostrar algo que después falla, por eso cada fila tiene un estado de guardado, se puede reintentar y, si se deshace mientras se está guardando, se cancela al terminar. No la usamos para cobrar: ahí esperamos la confirmación, salvo la cola por corte de internet, que está identificada como pendiente.
+248: 18. ¿Cómo se entera una pantalla de un cambio hecho en otra PC?
+249: Responde Ever. La base agrega una fila en una tabla de eventos que dice qué tabla cambió. Supabase Realtime lo transmite, nuestro servicio avisa a los suscriptores y cada uno recarga lo suyo. Enviar solo el nombre evita difundir información privada por ese canal. La contra es que se vuelve a pedir la lista, algo que con muchos datos habría que optimizar.
+250: D. Preguntas sobre bases de datos
+251: 19. ¿Por qué una base relacional?
+252: Responde Exequiel. Porque el negocio tiene relaciones y restricciones: un movimiento pertenece a un producto, un turno a una caja, un reclamo a un proveedor. Y porque una venta toca varias cosas y necesita ser atómica. Igual, algunos datos, como el detalle histórico de la venta, los guardamos en formato JSON dentro de PostgreSQL.
+253: 20. Los renglones de la venta están en JSON, ¿no es una mala normalización?
+254: Responde Exequiel. Es una decisión con costo. Lo que se guarda es una foto del comprobante: nombre, precio y descuento de ese momento, que no deben cambiar. Con JSON se lee completo de una vez. La contra es que los reportes por producto son menos directos y no hay una clave foránea por renglón. Si el volumen creciera, agregaría una tabla de renglones conservando los valores históricos.
+255: 21. Explique ACID con un caso suyo.
+256: Responde Exequiel. Tomo un cambio de producto. Atomicidad: devolución y venta nueva se guardan juntas o ninguna. Consistencia: no puede quedar stock negativo ni una caja con dos sesiones abiertas. Aislamiento: si otra persona vende el mismo producto, el bloqueo hace que espere. Durabilidad: una vez confirmada, la operación sobrevive a un reinicio del servidor de base de datos.
+257: 22. ¿Qué índices o restricciones importantes tienen?
+258: Responde Exequiel. Hay un índice único por identificador de cobro, otro que permite una sola sesión abierta por caja, y otros para que no se repitan códigos de reserva o números de comprobante. Esas restricciones no están para acelerar: son la última garantía. Aunque el código tuviera un error, la base rechaza la segunda fila.
+259: 23. ¿Por qué no usan punto flotante para la plata?
+260: Responde Exequiel. Porque algunos decimales no tienen representación binaria exacta; el ejemplo clásico es 0,1 más 0,2. En la base usamos el tipo numérico decimal y en JavaScript comparamos en centavos enteros cuando se reparte un pago. Hay una prueba unitaria justo con 0,1 y 0,2.
+261: 24. ¿Qué son las migraciones y cómo vuelven atrás?
+262: Responde Exequiel. Son archivos numerados que llevan la base de una versión a la siguiente. Hay treinta y se prueban en orden. No tenemos una migración inversa automática para cada una. Antes de aplicar se hace una copia de seguridad, y un error se corrige con una nueva migración. Es una limitación que reconocemos; para producción agregaría un entorno de ensayo y un procedimiento de restauración probado.
+263: E. Técnicas avanzadas de programación
+264: 25. ¿Qué técnicas avanzadas aplicaron de verdad?
+265: Responde Exequiel. De mi lado: transacciones, bloqueo pesimista, idempotencia, control de acceso por roles, migraciones y pruebas automáticas. Del lado de Ever: asincronía, tipos y genéricos, estado reactivo, actualización optimista, carga diferida y una cola sin conexión.
+266: 26. ¿Qué patrones de diseño reconocen?
+267: Responde Ever. La capa de servicios funciona como Adaptador: la pantalla pide lo mismo aunque atrás esté Supabase o la base local. El tiempo real responde a la idea de Observador. El cliente de Supabase se crea una sola vez, como un Singleton simple. Y en la cola sin conexión la función que envía se recibe por parámetro, que es inyección de dependencias. No están implementados con clases como en los libros, sino con funciones de TypeScript.
+268: 27. ¿Dónde usan genéricos?
+269: Responde Ever. En la función que llama a la base, rpc de T. La misma función sirve para cualquier operación y quien llama indica qué tipo espera. Así el resto del código trabaja con autocompletado y control. Hay que aclarar un límite: TypeScript no revisa los datos en ejecución. Ese tipo es un contrato entre nosotros, por eso las pruebas y el acuerdo con el backend son importantes.
+270: 28. ¿Qué diferencia hay entre concurrencia y asincronía?
+271: Responde Exequiel. Asincronía es no quedarse bloqueado esperando: el navegador pide datos y sigue respondiendo. Concurrencia es que varias operaciones avancen en el mismo período y puedan competir, como dos ventas del mismo juguete. Usamos promesas y async para lo primero, y transacciones con bloqueos para lo segundo. Un await no evita por sí solo una condición de carrera.
+272: 29. ¿Usan herencia y polimorfismo?
+273: Responde Ever. Herencia casi no: ApiError extiende Error, y ahí tiene sentido porque es un error con un dato más. En las pantallas preferimos composición: un panel contiene campos y botones. Hay polimorfismo en el sentido de una misma interfaz con dos comportamientos, nube y local, aunque resuelto con funciones y no con una jerarquía de clases. React hoy favorece esa forma.
+274: 30. ¿Cómo aplican SOLID?
+275: Responde Exequiel. El más claro es responsabilidad única a nivel de capas: las pantallas muestran, los servicios comunican y la base decide. También hay inversión de dependencias en la cola, que recibe la función de envío. Pero no diría que todo el sistema cumple SOLID. La página de venta y el servicio de comercio son grandes. Lo reconocemos y dividirlos, con las pruebas como red, es lo primero que refactorizaríamos.
+276: 31. ¿Qué es un closure y dónde aparece?
+277: Responde Ever. Es una función que recuerda variables del lugar donde se creó. En los stores las acciones recuerdan las funciones para leer y cambiar el estado. En la suscripción a cambios, la función que devolvemos recuerda qué oyente tiene que quitar cuando la pantalla se cierra. Eso evita dejar suscripciones colgadas.
+278: 32. ¿Cómo garantizan que las pruebas sirvan?
+279: Responde Exequiel. Las de base corren las migraciones reales sobre PGlite y verifican comportamientos: que se rechace, que el stock quede en tanto, que no se duplique. Son 126 y pasan. También hay pruebas unitarias. Eso no demuestra que no haya errores: PGlite es una base en memoria y nuestras pruebas de concurrencia no reemplazan una carga real con muchos usuarios.
+280: F. Arquitectura
+281: 33. ¿Es cliente-servidor, por capas, MVC o microservicios?
+282: Responde Exequiel. Es cliente-servidor y está organizado por capas: presentación, servicios y base con la lógica. No es MVC clásico ni microservicios. Los microservicios traen despliegues, red y consistencia distribuida, y con dos personas sería complejidad sin beneficio. Tenemos un solo producto con módulos por funcionalidad.
+283: 34. ¿Qué ventaja tiene separar servicios de pantallas?
+284: Responde Ever. La pantalla no sabe si atrás hay nube o base local. Si cambia el nombre de una función SQL, se toca el servicio y no veinte componentes. También se unifican los errores. El límite es que no todos los servicios están igual de separados; el de comercio concentra bastante.
+285: 35. ¿Por qué mantener un modo local? ¿No duplica reglas?
+286: Responde Exequiel. Sí, es el costo principal. Nos permite demostrar y trabajar sin internet, pero algunas reglas existen en SQL y en TypeScript, y pueden desalinearse. Lo reducimos compartiendo funciones puras del lado del cliente y probando los mismos casos. Si el producto creciera, revisaría si conviene mantener ambos. La fuente confiable para un local real es la nube.
+287: 36. ¿Qué pasa si Supabase cambia de precio o cierra?
+288: Responde Exequiel. Los datos y la lógica están en PostgreSQL, que es portable. Habría que reemplazar la autenticación, el tiempo real y la forma de llamar a las funciones. La capa de servicios concentra buena parte de ese cambio, pero no sería instantáneo. Hay dependencia del proveedor, y la aceptamos a cambio de no administrar esa infraestructura.
+289: G. Seguridad
+290: 37. La clave de Supabase está en el navegador. ¿No es un agujero?
+291: Responde Exequiel. La clave publicable identifica el proyecto y está pensada para ser pública. No da permisos de administrador. Lo que protege son la sesión, la seguridad por filas y las funciones que comprueban el rol. Lo que nunca debe ir al navegador es la clave secreta, y no está en el código. Si me pregunta si un error en una función podría abrir algo: sí, por eso las revisamos y probamos por rol.
+292: 38. ¿Cómo funciona el control por roles?
+293: Responde Exequiel. Hay una matriz de permisos. La interfaz la usa para armar el menú y las rutas. En la base, las operaciones del panel llaman a una comprobación que obtiene el usuario autenticado, su rol, y verifica el permiso. No confiamos en un rol enviado por el navegador. Además hay reglas más finas: tener permiso para vender no alcanza, la caja debe estar abierta a su nombre.
+294: 39. ¿Cómo previenen la inyección SQL?
+295: Responde Exequiel. El frontend no arma consultas con texto: llama a funciones con parámetros y los datos viajan como valores. Dentro de las funciones usamos sentencias con variables. También fijamos el esquema de búsqueda en las funciones con privilegios, para que no se resuelva un nombre de otro lugar. Si alguna vez se usa SQL dinámico hay que escapar correctamente; es un punto que revisaríamos en cada cambio.
+296: 40. ¿Qué pasa con los ataques de fuerza bruta?
+297: Responde Ever. La pantalla bloquea un minuto después de cinco intentos y no aclara si falló el usuario o la contraseña. Pero ese contador está en el navegador, así que un atacante podría esquivarlo. La protección del servidor depende de los límites de Supabase Auth y de que los revisemos en su configuración. Sumaríamos verificación en dos pasos para el dueño.
+298: 41. ¿Cumplen las normas de tarjetas?
+299: Responde Exequiel. No afirmamos estar certificados. Aplicamos minimización: no guardamos número completo, código de seguridad ni PIN, y la base rechaza secuencias con aspecto de tarjeta completa. La terminal actual es una simulación. Para cobrar de verdad usaríamos un proveedor certificado, de manera que esos datos no pasen por nuestro sistema.
+300: H. Escalabilidad y mantenimiento
+301: 42. ¿Qué pasa con cien mil productos?
+302: Responde Ever. Hoy el panel carga el catálogo completo, y la búsqueda está optimizada precalculando el texto. Para una juguetería de barrio es razonable. Con cien mil no lo dejaría así: pondría paginación y búsqueda en el servidor, y cargaría solo lo visible. No hicimos una prueba a esa escala, entonces no le digo que la soporta.
+303: 43. ¿Y si mañana tiene cinco sucursales?
+304: Responde Exequiel. Hoy maneja varias cajas, pero un solo stock. Para sucursales hay que agregar la entidad sucursal, stock por cada una, transferencias y permisos por lugar. Afecta productos, ventas, cajas y reportes. Sería una etapa nueva, empezando por el modelo de datos.
+305: 44. ¿Qué mejorarían primero en el código?
+306: Responde Ever. Dividir la página de venta, que tiene más de mil cuatrocientas líneas, en hooks y componentes con una responsabilidad. Del lado de servicios, separar ventas, reservas y devoluciones. Y ejecutar las pruebas de forma automática en cada cambio. Lo haríamos de a poco, sin cambiar comportamiento, comprobando después de cada paso.
+307: 45. ¿Cómo despliegan una versión?
+308: Responde Exequiel. El frontend se publica en Vercel. La base se actualiza aplicando las migraciones en orden. El cuidado es que ambas partes coincidan: si falta una migración, el servicio lo detecta y muestra un mensaje claro. La mejora pendiente es automatizar ese proceso y tener un ambiente de ensayo.
+309: I. Difíciles, capciosas e hipotéticas
+310: 46. Dos clientes compran la última unidad en el mismo milisegundo. ¿Qué pasa?
+311: Responde Exequiel. Llegan dos transacciones. Una obtiene el bloqueo de la fila, valida que hay uno, descuenta y confirma. La otra espera y después lee el valor actualizado: cero. Recibe un conflicto y no crea nada. El orden exacto no lo elegimos nosotros; lo que garantizamos es que no ganan las dos.
+312: 47. Juan vendió sin internet el último juguete y la tienda lo reservó. ¿Quién gana?
+313: Responde Ever. La base procesa primero la reserva, porque la venta sin conexión todavía no llegó. Cuando Juan recupera internet, la base rechaza su venta por stock y queda en una lista de ventas para revisar, con el motivo. Es un límite real de trabajar desconectado: el cliente ya se llevó el producto. El dueño debe resolverlo, por ejemplo contactando a quien reservó.
+314: 48. Soy el dueño y quiero cobrar en la caja de Juan por cinco minutos.
+315: Responde Exequiel. No se lo permite, y es a propósito. Si los dos cobran, cuando falte plata no se sabe de quién fue. Puede ver la caja, cerrarla o trabajar en otra. Si su negocio realmente necesita compartir cajas, se puede analizar, pero tendría que aceptar que cambia la responsabilidad.
+316: 49. Si oculto un botón con React, ¿ya está protegido?
+317: Responde Ever. No. Cualquiera puede modificar lo que corre en su navegador. Ocultar el botón mejora la experiencia y evita confusiones. La protección está en la función de la base, que vuelve a comprobar.
+318: 50. ¿Qué parte hizo la inteligencia artificial? ¿Entienden el código?
+319: Responde Los dos. La usamos bastante y está declarado: ayudó con código de pantallas y funciones, pruebas, diseño y redacción del informe. Nosotros definimos el problema, los roles y las reglas, probamos y pedimos cambios. Lo que corresponde es que nos pida seguir una operación, como el cobro, o justificar una regla. Si algún detalle no lo recordamos, preferimos buscarlo en el código antes que inventarlo.
+320: 51. ¿Cuál es la peor debilidad del sistema?
+321: Responde Exequiel. Técnicamente, que parte de las reglas existe en dos modos, nube y local, y que hay archivos muy grandes. Comercialmente, que falta la factura electrónica y el cobro real. Y en validación, que todavía no lo usó una juguetería durante semanas. Las resolveríamos en ese orden según lo que pida el cliente.
+322: 52. Tienen 126 pruebas que pasan. ¿Entonces no hay errores?
+323: Responde Exequiel. No podemos afirmarlo. Las pruebas muestran que esos comportamientos funcionan en esas condiciones. El error de la caja a nombre del dueño apareció usando el sistema, no por una prueba previa. Después de encontrarlo se agregaron casos para que no vuelva. Las pruebas reducen el riesgo, y el uso enseña qué faltaba probar.
+324: 53. ¿Por qué no comprar un sistema ya hecho?
+325: Responde Ever. Para muchos negocios comprar uno hecho puede ser lo correcto. El nuestro busca ajustarse a este caso: edades, temporadas, recepción con dañados y cajas con responsable. La ventaja es poder cambiar una regla; la desventaja es que requiere mantenimiento propio. No diría que es mejor que todos, porque no hicimos una comparación formal del mercado.
+326: Puntos a cuidar en la defensa
+327: Implementado, futuro y a confirmar
+328: Estado
+329: Qué incluye
+330: Implementado
+331: Tienda y reservas, venta, pago dividido, cuotas configurables, datos mínimos de tarjeta, terminal de demostración, cajas por vendedor, cierre a ciegas, cambios y devoluciones, compras, recepciones, reclamos, reportes, auditoría, cuatro roles, modo local y cola de ventas sin conexión.
+332: Futuro
+333: Factura electrónica de ARCA, cobro real con tarjeta, aviso de número de operación repetido, pruebas automáticas en cada cambio, contacto y horarios en la tienda, sucursales, paginación en el servidor y verificación en dos pasos.
+334: A confirmar
+335: Que las migraciones 0023 a 0030 estén aplicadas, que la versión publicada sea la última, que el vencimiento automático esté activo en Supabase y los límites de ingreso del servidor. Que el reparto de tareas, la programación en pareja y las semanas del cronograma reflejen lo que hicieron.
+337: Inconsistencias y debilidades detectadas
+338: Punto
+339: Cómo abordarlo
+340: El informe presenta el bloqueo tras cinco intentos sin aclarar que el contador está en el navegador.
+341: Decirlo con precisión: es una ayuda local y la protección del servidor corresponde a Supabase Auth.
+342: El informe no desarrolla la cola de ventas sin conexión, que existe en el código.
+343: Mostrarla como implementada solo si la probaron en la versión que presentan. Explicar el caso en que la base rechaza la venta.
+344: La terminal de demostración no aparece en una versión publicada sin su variable de compilación.
+345: Probarla el día anterior. Si no está, cargar a mano marca, últimos cuatro y autorización de prueba.
+346: Las pruebas unitarias son pocas frente al tamaño del frontend.
+347: Reconocerlo. La cobertura más fuerte está en las reglas de base; seguiría el cálculo de pagos y precios.
+348: Hay archivos grandes: SellPage, con 1.478 líneas, y commerce, con 858.
+349: No decir que todo cumple SOLID. Explicar cómo los dividirían y con qué pruebas.
+350: El modo local repite parte de las reglas.
+351: Explicar el motivo y el riesgo de que se desalineen.
+352: No hay prueba de carga ni uso prolongado en un local.
+353: No prometer rendimiento ni ahorro. Proponer una prueba piloto.
+354: Los comprobantes son internos, no electrónicos.
+355: No llamarlos factura electrónica. Aclarar que hace falta la integración con ARCA.
+356: El informe dice que cada uno revisó siempre el trabajo del otro.
+357: Sostenerlo solo si fue así. Si no, corregir el informe antes de entregar.
+359: Para practicar
+360: • Cada uno debe poder contar el recorrido del cobro y la diferencia entre reserva y venta, aunque sea la parte del otro.
+361: • Ensayar dos veces con cronómetro y una vez con el plan B, usando solo el PDF.
+362: • Cuando no sepan algo: decir qué saben, qué suponen y dónde lo verificarían.

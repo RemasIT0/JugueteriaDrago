@@ -318,7 +318,7 @@ export const INTENTS: Intent[] = [
   {
     id: 'como-caja',
     question: '¿Cómo cierro la caja?',
-    keywords: ['cerrar caja', 'cierre', 'caja', 'arqueo', 'contar', 'turno', 'fondo'],
+    keywords: ['cerrar caja', 'cierre', 'caja', 'arqueo', 'contar', 'turno'],
     perm: 'caja.cerrar',
     roles: ['vendedor'],
     answer: () => ({

@@ -15,6 +15,8 @@ interface OrdersState {
   complete: (id: string, payment: PaymentMethod, card?: string | null, installments?: number, registerId?: string | null, payments?: PaymentPart[], single?: PaymentPart) => Promise<Sale>
   /** No vino / se arrepintió: el stock vuelve. */
   cancel: (id: string, reason: string) => Promise<void>
+  /** Pagado online: se entrega sin cobrar. */
+  deliver: (id: string) => Promise<Sale>
   extend: (id: string, days: number, reason: string) => Promise<void>
   reset: () => void
 }
@@ -41,6 +43,12 @@ export const useOrders = create<OrdersState>((set, get) => {
     },
     async complete(id, payment, card = null, installments = 1, registerId = null, payments, single) {
       const sale = await ordersApi.complete(id, payment, card, installments, registerId, payments, single)
+      replace(sale)
+      refreshSales()
+      return sale
+    },
+    async deliver(id) {
+      const sale = await ordersApi.deliver(id)
       replace(sale)
       refreshSales()
       return sale

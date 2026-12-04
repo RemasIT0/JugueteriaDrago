@@ -16,7 +16,7 @@ import { useInventory } from '@/stores/inventory'
 import type { CashClosing, CashStatus } from '@/types'
 import { openPrintable } from '@/lib/print'
 import { ask, askText } from '@/lib/ask'
-import { CASH_NOTE_THRESHOLD, cashNoteProblem, diffText, diffTone, methodGroups, money } from '@/lib/cash'
+import { CASH_NOTE_THRESHOLD, cashNoteProblem, diffText, diffTone, methodGroups, money, soldTotal } from '@/lib/cash'
 import { usesRegisters, useRegisters } from '@/stores/registers'
 import { RegistersAdmin, RegistersView } from './RegistersView'
 import { SellTabs } from '@/features/sell/SellTabs'
@@ -48,9 +48,7 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
   const [status, setStatus] = useState<CashStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [history, setHistory] = useState<CashClosing[] | null>(null)
-  const [opening, setOpening] = useState('')
   const [counted, setCounted] = useState('')
-  const [kept, setKept] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [closed, setClosed] = useState<CashClosing | null>(null)
@@ -63,8 +61,6 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
       const st = await cashApi.status()
       setStatus(st)
       setError(null)
-      setOpening((o) => (o === '' ? String(st.openingCash) : o))
-      setKept((k) => (k === '' ? String(st.openingCash) : k))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo cargar la caja.')
     }
@@ -81,21 +77,17 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
     return onExternalChange((t) => t === 'sales' && void load())
   }, [load])
 
-  const op = money(opening)
   const co = money(counted)
   const blind = !!status && status.cashNet === null
-  // Quien cuenta a ciegas deja el mismo fondo (o lo que haya, si no alcanza) sin escribirlo.
-  const ke = blind ? (Number.isNaN(co) ? 0 : Math.min(co, Number.isNaN(op) ? 0 : op)) : money(kept)
-  const expected = status && status.cashNet !== null && !Number.isNaN(op) ? round2(op + status.cashNet) : null
+  const expected = status?.cashNet ?? null
   const diff = expected !== null && !Number.isNaN(co) ? round2(co - expected) : null
-  const withdraw = !Number.isNaN(co) && !Number.isNaN(ke) ? round2(co - ke) : null
   const total = status ? round2(status.byMethod.reduce((a, m) => a + m.amount, 0)) : 0
-  const valid = !Number.isNaN(op) && op >= 0 && !Number.isNaN(co) && co >= 0 && !Number.isNaN(ke) && ke >= 0 && ke <= co
+  const valid = !Number.isNaN(co) && co >= 0
 
   const noteRequired = diff !== null && Math.abs(diff) > CASH_NOTE_THRESHOLD
 
   const close = async () => {
-    if (!valid || (diff === null && !blind) || withdraw === null || closing.current) return
+    if (!valid || (diff === null && !blind) || closing.current) return
     const problem = diff !== null && cashNoteProblem(diff, note)
     if (problem) {
       setNoteError(problem)
@@ -106,7 +98,7 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
     // Cerrar no se puede deshacer: se confirma con el resumen a la vista.
     const ok = await ask({
       title: diff === null ? '¿Cerrar la caja?' : Math.abs(diff) < 0.005 ? '¿Cerrar la caja? No hay diferencia' : `¿Cerrar la caja? ${diffText(diff)}`,
-      message: `${diff === null ? 'Contaste' : `Debería haber ${formatPrice(expected!)} y contaste`} ${formatPrice(co)}. Se retiran ${formatPrice(withdraw)} y quedan ${formatPrice(ke)} de fondo para el próximo turno.${note.trim() ? ` Nota: «${note.trim()}».` : ''} El cierre queda registrado y no se puede deshacer.`,
+      message: `${diff === null ? 'Contaste' : `Debería haber ${formatPrice(expected!)} y contaste`} ${formatPrice(co)}. Se vendieron ${formatPrice(total)} en total.${note.trim() ? ` Nota: «${note.trim()}».` : ''} El cierre queda registrado y no se puede deshacer.`,
       confirmLabel: 'Sí, cerrar la caja',
       cancelLabel: 'Revisar',
       tone: Math.abs(diff ?? 0) < 0.005 ? 'default' : 'danger',
@@ -117,12 +109,10 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
     }
     setBusy(true)
     try {
-      const c = await cashApi.close(op, co, ke, note)
+      const c = await cashApi.close(co, note)
       setClosed(c)
       setCounted('')
       setNote('')
-      setOpening(String(c.keptCash))
-      setKept(String(c.keptCash))
       toast({ tone: 'ok', text: `Caja cerrada · ${diffText(c.difference)}` })
       await load()
     } catch (e) {
@@ -184,8 +174,7 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
           >
             <Check className="size-5 text-turquesa-ink" strokeWidth={3} aria-hidden />
             <p className="flex-1 text-sm font-bold text-turquesa-ink">
-              Caja cerrada a las {formatTime(closed.closedAt)} · {diffText(closed.difference)} · retiras {formatPrice(round2(closed.countedCash - closed.keptCash))} y quedan{' '}
-              {formatPrice(closed.keptCash)} de fondo.
+              Caja cerrada a las {formatTime(closed.closedAt)} · {diffText(closed.difference)} · vendido {formatPrice(soldTotal(closed.byMethod))}.
             </p>
             {blind && !closed.note && cashNoteProblem(closed.difference, '') && (
               <Button size="sm" variant="primary" onClick={() => void explain(closed)}>
@@ -227,7 +216,7 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
             </div>
             {status.salesCount !== undefined && <p className="text-sm font-bold">{status.salesCount} ventas · {status.refundsCount ?? 0} devoluciones del turno</p>}
             {blind ? (
-              <p className="rounded-2xl bg-sunken px-4 py-8 text-center text-sm font-semibold text-ink-soft">Conteo a ciegas: los importes los ve el dueño.</p>
+              <p className="rounded-2xl bg-sunken px-4 py-8 text-center text-sm font-semibold text-ink-soft">Falta aplicar la última migración para ver los importes.</p>
             ) : status.byMethod.length === 0 ? (
               <p className="rounded-2xl bg-sunken px-4 py-8 text-center text-sm font-semibold text-ink-soft">Todavía no hubo movimientos en este turno.</p>
             ) : (
@@ -273,12 +262,9 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
             <h2 id="arqueo" className="font-black">
               Arqueo del efectivo
             </h2>
-            <Field label="Fondo con el que abrió la caja" htmlFor="cj-open" hint={blind ? (status.lastClosedBy ? 'Es lo que dejó el último cierre' : 'Lo fija el dueño en el primer cierre') : 'Lo que se dejó en el último cierre'}>
-              <Input id="cj-open" inputMode="decimal" className="num" readOnly={blind} value={opening} onChange={(e) => setOpening(e.target.value)} />
-            </Field>
             <div className="flex items-baseline justify-between rounded-2xl bg-sunken px-4 py-3">
-              <span className="text-sm font-extrabold text-ink-soft">Debería haber en el cajón</span>
-              <span className="num text-2xl font-black">{blind ? 'A ciegas' : expected !== null ? formatPrice(expected) : '—'}</span>
+              <span className="text-sm font-extrabold text-ink-soft">Efectivo que debería haber</span>
+              <span className="num text-2xl font-black">{expected !== null ? formatPrice(expected) : '—'}</span>
             </div>
             <Field label="Efectivo contado" htmlFor="cj-count">
               <Input id="cj-count" inputMode="decimal" className="num" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Cuenta billetes y monedas" />
@@ -289,14 +275,6 @@ function ClassicCash({ onAdmin }: { onAdmin?: () => void }) {
                 role="status"
               >
                 {diffText(diff)}
-              </p>
-            )}
-            {!blind && <Field label="Queda en caja para el próximo turno" htmlFor="cj-kept" error={!Number.isNaN(ke) && !Number.isNaN(co) && ke > co ? 'No puede ser más que lo contado' : undefined}>
-              <Input id="cj-kept" inputMode="decimal" className="num" value={kept} onChange={(e) => setKept(e.target.value)} />
-            </Field>}
-            {withdraw !== null && withdraw >= 0 && (
-              <p className="text-sm font-bold text-ink-soft">
-                Se retira: <span className="num text-ink">{formatPrice(withdraw)}</span>
               </p>
             )}
             {!blind && <Field label={noteRequired ? 'Nota (obligatoria: explica la diferencia)' : 'Nota (opcional)'} htmlFor="cj-note" error={noteError ?? undefined}>
@@ -378,12 +356,11 @@ table{width:100%;border-collapse:collapse;margin:14px 0}th,td{padding:6px;border
 .big{font-weight:900;font-size:16px}.sign{margin-top:48px;border-top:1px solid #24303A;width:220px;padding-top:4px}</style></head><body>
 <h1>${esc(business)} · Cierre de caja</h1><small>Turno del ${dt(c.openedAt)} al ${dt(c.closedAt)} · cerró ${esc(c.userName)}</small>
 <table><thead><tr><th>Medio de pago</th><th class="r">Ventas</th><th class="r">Devol.</th><th class="r">Neto</th></tr></thead><tbody>${rows || '<tr><td colspan="4">Sin movimientos</td></tr>'}</tbody></table>
-<div class="box"><div><span>Fondo inicial</span><span>${formatPrice(c.openingCash)}</span></div>
+<div class="box"><div><span>Total vendido</span><span>${formatPrice(soldTotal(c.byMethod))}</span></div>
 <div><span>Efectivo esperado</span><span>${formatPrice(c.expectedCash)}</span></div>
 <div><span>Efectivo contado</span><span>${formatPrice(c.countedCash)}</span></div>
 <div class="big"><span>Diferencia</span><span>${diffText(c.difference)}</span></div>
-<div><span>Queda de fondo</span><span>${formatPrice(c.keptCash)}</span></div>
-<div><span>Se retira</span><span>${formatPrice(round2(c.countedCash - c.keptCash))}</span></div></div>
+</div>
 ${c.note ? `<p>Nota: ${esc(c.note)}</p>` : ''}<p class="sign">Firma</p>
 <script>window.onload=()=>setTimeout(()=>window.print(),200)</script></body></html>`
 }

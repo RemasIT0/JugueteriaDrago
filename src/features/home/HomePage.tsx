@@ -6,6 +6,7 @@ import clsx from 'clsx'
 import { useAlerts } from '@/features/alerts/useAlerts'
 import { ProductThumb } from '@/features/inventory/components/ProductThumb'
 import { BOARD } from '@/lib/colors'
+import { soldTotal } from '@/lib/cash'
 import { formatPrice, stockLevel } from '@/lib/format'
 import { commercialEvents, commercialTotals } from '@/lib/salesStats'
 import { useAuth, useCan } from '@/stores/auth'
@@ -209,7 +210,7 @@ function RegistersPanel() {
   }, [canSee, load])
   if (!canSee || !usesRegisters(registers)) return null
   const active = registers.filter((r) => r.active)
-  const totalCash = active.reduce((a, r) => a + (r.session?.expectedCash ?? 0), 0)
+  const totalSold = active.reduce((a, r) => a + soldTotal(r.session?.byMethod ?? []), 0)
   const openCount = active.filter((r) => r.session).length
   const hhmm = (iso: string) =>
     new Date(iso).toLocaleTimeString('es-AR', {
@@ -220,10 +221,10 @@ function RegistersPanel() {
     <Panel title="Estado de cajas" count={active.length} color="turquesa" more={{ to: '/caja', label: 'Ir a cajas' }} empty="">
       <li className="flex items-baseline justify-between gap-3 px-5 py-3">
         <span className="text-sm font-extrabold text-ink-soft">
-          Efectivo esperado · {openCount} de {active.length} abierta
+          Vendido en cajas abiertas · {openCount} de {active.length} abierta
           {active.length === 1 ? '' : 's'}
         </span>
-        <span className="num text-2xl font-black">{formatPrice(totalCash)}</span>
+        <span className="num text-2xl font-black">{formatPrice(totalSold)}</span>
       </li>
       {active.map((r) => (
         <li key={r.id}>
@@ -235,7 +236,7 @@ function RegistersPanel() {
               <span className="block truncate text-sm font-extrabold">{r.name}</span>
               <span className="block truncate text-xs font-semibold text-ink-soft">{r.session ? `${r.session.responsibleName} · desde las ${hhmm(r.session.openedAt)}` : 'Sin responsable'}</span>
             </span>
-            {r.session && <span className="num shrink-0 text-sm font-black">{formatPrice(r.session.expectedCash ?? 0)}</span>}
+            {r.session && <span className="num shrink-0 text-sm font-black">{formatPrice(soldTotal(r.session.byMethod))}</span>}
           </Link>
         </li>
       ))}

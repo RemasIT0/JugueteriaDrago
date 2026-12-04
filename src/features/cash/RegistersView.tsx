@@ -11,7 +11,7 @@ import { toast } from '@/components/ui/Toaster'
 import { formatDate, formatPrice, formatTime } from '@/lib/format'
 import { round2 } from '@/lib/pricing'
 import { ask } from '@/lib/ask'
-import { CASH_NOTE_THRESHOLD, cashNoteProblem, diffText, diffTone, methodGroups, money } from '@/lib/cash'
+import { CASH_NOTE_THRESHOLD, cashNoteProblem, diffText, diffTone, methodGroups, money, soldTotal } from '@/lib/cash'
 import { paymentLabel } from '@/features/billing/invoiceHtml'
 import { registersApi } from '@/services/registers'
 import { useOfflineSales } from '@/services/offlineSales'
@@ -26,7 +26,7 @@ const errText = (e: unknown, fallback: string) => (e instanceof Error ? e.messag
 /** Tablas que cambian el estado de las cajas (en la nube llega como «sales»). */
 const CASH_TABLES = new Set(['sales', 'registers', 'registerSessions', 'cashMovements'])
 
-/** Varias cajas: una tarjeta por caja, abrir con fondo, detalle del turno y cierre a ciegas. */
+/** Varias cajas: una tarjeta por caja, abrir, detalle del turno y cierre. */
 export function RegistersView({ onAdmin }: { onAdmin?: () => void }) {
   const { registers, load, deviceId, choose } = useRegisters()
   const canManage = !!onAdmin
@@ -76,7 +76,7 @@ export function RegistersView({ onAdmin }: { onAdmin?: () => void }) {
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {shown.map((r) => (
-            <RegisterCard key={`${r.id}-${r.openingFund}`} r={r} here={r.id === deviceId} users={users} onChoose={() => choose(r.id)} onDetail={() => setParams({ caja: r.id })} onChanged={refresh} />
+            <RegisterCard key={`${r.id}-${r.userIds.join()}`} r={r} here={r.id === deviceId} users={users} onChoose={() => choose(r.id)} onDetail={() => setParams({ caja: r.id })} onChanged={refresh} />
           ))}
         </ul>
       )}
@@ -90,8 +90,6 @@ export function RegistersView({ onAdmin }: { onAdmin?: () => void }) {
 
 function RegisterCard({ r, here, users, onChoose, onDetail, onChanged }: { r: Register; here: boolean; users: PublicUser[]; onChoose: () => void; onDetail: () => void; onChanged: () => Promise<void> }) {
   const canManage = useCan('cajas.gestionar')
-  // El fondo lo fija el dueño: viene cargado; solo el dueño lo puede ajustar al abrir.
-  const [fund, setFund] = useState(() => String(r.openingFund ?? 0))
   const [busy, setBusy] = useState(false)
   const s = r.session
   // Quién cobra: el único habilitado, o el del turno anterior. Con vendedores asignados nunca queda a nombre del dueño sin que lo elija.
@@ -100,21 +98,14 @@ function RegisterCard({ r, here, users, onChoose, onDetail, onChanged }: { r: Re
   const [who, setWho] = useState<string | null>(null)
   const responsible = !canManage ? (me?.id ?? '') : who ?? (cashiers.find((u) => u.name === r.lastClosed?.responsibleName) ?? cashiers[0])?.id ?? (r.userIds.length ? '' : me?.id) ?? ''
   const open = async () => {
-    const amount = money(fund || '0')
-    if (Number.isNaN(amount) || amount < 0)
-      return toast({
-        tone: 'error',
-        text: 'Escribe el fondo inicial (puede ser 0).',
-      })
     setBusy(true)
     try {
-      await registersApi.open(r.id, amount, responsible)
+      await registersApi.open(r.id, responsible)
       if (responsible === me?.id) onChoose()
       toast({
         tone: 'ok',
-        text: `${r.name} abierta a nombre de ${responsible === me?.id ? me?.name : cashiers.find((u) => u.id === responsible)?.name} con ${formatPrice(amount)} de fondo`,
+        text: `${r.name} abierta a nombre de ${responsible === me?.id ? me?.name : cashiers.find((u) => u.id === responsible)?.name}`,
       })
-      setFund(String(r.openingFund ?? 0))
       await onChanged()
     } catch (e) {
       toast({ tone: 'error', text: errText(e, 'No se pudo abrir la caja.') })
@@ -137,16 +128,19 @@ function RegisterCard({ r, here, users, onChoose, onDetail, onChanged }: { r: Re
       {s ? (
         <>
           <p className="text-sm font-semibold text-ink-soft">
-            Cobra {s.responsibleName} · desde las {formatTime(s.openedAt)} · fondo {formatPrice(s.openingCash)}
+            Cobra {s.responsibleName} · desde las {formatTime(s.openedAt)}
           </p>
           {canManage && s.responsibleId === me?.id && cashiers.length > 0 && (
             <p role="status" className="rounded-2xl bg-sol-wash px-4 py-3 text-sm font-bold text-sol-ink">
               Es de {cashiers.map((u) => u.name).join(' o ')} y quedó abierta a tu nombre. Puede abrirla desde su usuario; si ya hiciste operaciones, ciérrala antes.
             </p>
           )}
-          <div className="flex items-baseline justify-between rounded-2xl bg-sunken px-4 py-3">
-            <span className="text-sm font-extrabold text-ink-soft">Efectivo esperado</span>
-            <span className="num text-2xl font-black">{s.expectedCash !== null ? formatPrice(s.expectedCash) : 'A ciegas'}</span>
+          <div className="flex flex-col gap-1 rounded-2xl bg-sunken px-4 py-3 text-sm">
+            <p className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <span className="font-extrabold text-ink-soft">Total vendido</span>
+              <span className="num whitespace-nowrap text-2xl font-black">{s.expectedCash !== null ? formatPrice(soldTotal(s.byMethod)) : '—'}</span>
+            </p>
+            {s.expectedCash !== null && <MethodGroups by={s.byMethod} />}
           </div>
           <div className="flex flex-wrap gap-2">
             {s.responsibleId === me?.id && !here && (
@@ -161,7 +155,6 @@ function RegisterCard({ r, here, users, onChoose, onDetail, onChanged }: { r: Re
         </>
       ) : r.active && r.canOperate && !canManage ? (
         <div className="flex flex-col gap-3">
-          <p role="status" className="text-sm font-semibold text-ink-soft">Fondo inicial <span className="num font-extrabold text-ink">{formatPrice(r.openingFund ?? 0)}</span> (lo fija el dueño).</p>
           <Button variant="primary" className="h-12" disabled={busy} onClick={() => void open()}>
             {busy ? <Loader2 className="size-4 animate-spin" /> : <Unlock className="size-4" aria-hidden />} Abrir mi caja
           </Button>
@@ -172,12 +165,6 @@ function RegisterCard({ r, here, users, onChoose, onDetail, onChanged }: { r: Re
           <p className="text-sm font-semibold text-ink-soft">
             Último turno: {r.lastClosed.responsibleName} · cerró {r.lastClosed.closedByName && r.lastClosed.closedByName !== r.lastClosed.responsibleName ? `${r.lastClosed.closedByName} ` : ''}
             el {formatDate(r.lastClosed.closedAt)} a las {formatTime(r.lastClosed.closedAt)}
-            {r.lastClosed.keptCash != null && (
-              <>
-                {' '}· dejó <span className="num font-extrabold text-ink">{formatPrice(r.lastClosed.keptCash)}</span>
-                {Math.abs(r.lastClosed.keptCash - (r.openingFund ?? 0)) >= 0.005 && <span className="text-sol-ink"> (distinto del fondo fijo {formatPrice(r.openingFund ?? 0)}: avísale al dueño)</span>}
-              </>
-            )}
           </p>
         )}
         <form onSubmit={(e) => (e.preventDefault(), void open())} className="flex flex-wrap items-end gap-2">
@@ -187,16 +174,6 @@ function RegisterCard({ r, here, users, onChoose, onDetail, onChanged }: { r: Re
               {cashiers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
               {me && !r.userIds.length && <option value={me.id}>{me.name} (yo)</option>}
             </Select>
-          </Field>
-          <Field label="Fondo inicial" htmlFor={`fund-${r.id}`} className="min-w-0 flex-1">
-            <Input
-              id={`fund-${r.id}`}
-              inputMode="decimal"
-              className="num"
-              value={fund}
-              onChange={(e) => setFund(e.target.value)}
-              placeholder="$ 0"
-            />
           </Field>
           <Button type="submit" variant="primary" disabled={busy || !responsible}>
             {busy ? <Loader2 className="size-4 animate-spin" /> : <Unlock className="size-4" aria-hidden />} Abrir
@@ -210,7 +187,7 @@ function RegisterCard({ r, here, users, onChoose, onDetail, onChanged }: { r: Re
   )
 }
 
-/** Detalle del turno: totales, ingresos/egresos, ventas con quién las hizo y cierre a ciegas. */
+/** Detalle del turno: total vendido, ingresos/egresos, ventas con quién las hizo y cierre. */
 function SessionDrawer({ register, onClose, onChanged }: { register: Register | null; onClose: () => void; onChanged: () => Promise<void> }) {
   const meId = useAuth((s) => s.user?.id)
   const canManage = useCan('cajas.gestionar')
@@ -221,7 +198,6 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
   const [counted, setCounted] = useState('')
-  const [kept, setKept] = useState('')
   const [note, setNote] = useState('')
   const [explained, setExplained] = useState(false)
   const [noteError, setNoteError] = useState<string | null>(null)
@@ -240,7 +216,6 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
   useEffect(() => {
     setDetail(null)
     setCounted('')
-    setKept('')
     setNote('')
     setNoteError(null)
     setExplained(false)
@@ -249,6 +224,9 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
       void reload()
     }
   }, [sessionId, reload])
+
+  // Una venta cobrada con el panel abierto actualiza el total.
+  useEffect(() => onExternalChange((t) => CASH_TABLES.has(t) && void reload()), [reload])
 
   const mayClose = !!register?.session && (register.session.responsibleId === meId || canManage)
   /** Sacar plata del cajón es del responsable del turno o del dueño. */
@@ -276,10 +254,7 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
   }
 
   const co = money(counted)
-  // Queda de fondo lo que fijó el dueño (o todo lo contado, si no alcanza): nadie lo tiene que escribir.
-  const autoKept = Number.isNaN(co) ? 0 : Math.min(co, register?.openingFund ?? 0)
-  const ke = kept.trim() === '' ? autoKept : money(kept)
-  const validClose = !Number.isNaN(co) && co >= 0 && !Number.isNaN(ke) && ke >= 0 && ke <= co
+  const validClose = !Number.isNaN(co) && co >= 0
   const reassign = mayClose && register?.session?.responsibleId !== meId
 
   const close = async () => {
@@ -287,7 +262,6 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
     // Ventas guardadas sin conexión en este equipo para esta caja: primero tienen que llegar a la base.
     const waiting = useOfflineSales.getState().queue.filter((x) => x.input.registerId === register.id).length
     if (waiting) return void toast({ tone: 'error', text: `Hay ${waiting} venta${waiting === 1 ? '' : 's'} sin conexión de esta caja todavía sin enviar: espera a que vuelva internet antes de cerrar.` })
-    // Quien ve el esperado (el dueño) recibe el aviso de la nota antes; quien cuenta a ciegas, lo recibe de la base.
     const exp = detail?.expectedCash
     if (exp != null) {
       const problem = cashNoteProblem(round2(co - exp), note)
@@ -296,14 +270,14 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
     closing.current = true
     const ok = await ask({
       title: `¿Cerrar ${register.name}?`,
-      message: `Contaste ${formatPrice(co)}; quedan ${formatPrice(ke)} de fondo y se retiran ${formatPrice(round2(co - ke))}.${reassign ? ` La caja está a nombre de ${register.session.responsibleName}: el cierre queda a tu nombre y la caja queda libre para otro responsable.` : ''} El cierre queda registrado y no se puede deshacer.`,
+      message: `${exp != null ? `Se vendieron ${formatPrice(soldTotal(detail!.byMethod))} en total. ` : ''}Contaste ${formatPrice(co)} en efectivo${exp != null ? `: ${diffText(round2(co - exp)).toLowerCase()}` : ''}.${reassign ? ` La caja está a nombre de ${register.session.responsibleName}: el cierre queda a tu nombre y la caja queda libre para otro responsable.` : ''} El cierre queda registrado y no se puede deshacer.`,
       confirmLabel: 'Sí, cerrar la caja',
       cancelLabel: 'Revisar',
     })
     if (!ok) return void (closing.current = false)
     setBusy(true)
     try {
-      const res = await registersApi.close(sessionId, co, ke, note)
+      const res = await registersApi.close(sessionId, co, note)
       setClosed(res)
       toast({
         tone: res.difference && Math.abs(res.difference) >= 0.005 ? 'error' : 'ok',
@@ -312,7 +286,7 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
       await onChanged()
     } catch (e) {
       const msg = errText(e, 'No se pudo cerrar la caja.')
-      // La base pide nota cuando la diferencia es grande (el que cuenta a ciegas recién se entera acá).
+      // La base pide nota cuando la diferencia es grande .
       if (/nota|explica/i.test(msg)) setNoteError(msg)
       toast({ tone: 'error', text: msg })
     } finally {
@@ -344,9 +318,10 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
         {closed ? (
           <section role="status" className="flex flex-col gap-2 rounded-2xl bg-sunken p-4 text-sm">
             <p className="font-black">Caja cerrada a las {formatTime(closed.closedAt!)}</p>
-            <Row label="Efectivo esperado" value={formatPrice(closed.expectedCash ?? 0)} />
-            <Row label="Efectivo contado" value={formatPrice(closed.countedCash ?? 0)} />
+            <Row label="Total vendido" value={formatPrice(soldTotal(closed.byMethod))} />
             <MethodGroups by={closed.byMethod} />
+            <Row label="Efectivo que debería haber" value={formatPrice(closed.expectedCash ?? 0)} />
+            <Row label="Efectivo contado" value={formatPrice(closed.countedCash ?? 0)} />
             <p className={clsx('num text-lg font-black', diffTone(closed.difference ?? 0))}>{diffText(closed.difference ?? 0)}</p>
             {!explained && !closed.note && cashNoteProblem(closed.difference ?? 0, '') && (
               <form onSubmit={(e) => (e.preventDefault(), void explain())} className="flex flex-col gap-2">
@@ -358,7 +333,6 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
                 </Button>
               </form>
             )}
-            <Row label="Queda de fondo" value={formatPrice(closed.keptCash ?? 0)} />
             <p className="font-semibold text-ink-soft">La caja quedó libre: se puede volver a abrir con otro responsable.</p>
           </section>
         ) : !detail ? (
@@ -369,13 +343,16 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
               Responsable: <span className="text-ink">{detail.responsibleName}</span> · abrió el {formatDate(detail.openedAt)} a las {formatTime(detail.openedAt)}
             </p>
             <section className="flex flex-col gap-1.5 rounded-2xl bg-sunken p-4 text-sm">
-              <Row label="Fondo inicial" value={formatPrice(detail.openingCash)} />
+              <div className="flex items-baseline justify-between">
+                <span className="font-extrabold">Total vendido</span>
+                <span className="num text-xl font-black">{blind ? '—' : formatPrice(soldTotal(detail.byMethod))}</span>
+              </div>
               {!blind && <MethodGroups by={detail.byMethod} />}
               <Row label="Ingresos" value={formatPrice(detail.cashIn)} />
               <Row label="Egresos" value={`− ${formatPrice(detail.cashOut)}`} />
               <div className="mt-1 flex items-baseline justify-between border-t border-line pt-2">
-                <span className="font-extrabold">Efectivo esperado</span>
-                <span className="num text-xl font-black">{detail.expectedCash !== null ? formatPrice(detail.expectedCash) : 'Conteo a ciegas'}</span>
+                <span className="font-extrabold">Efectivo que debería haber</span>
+                <span className="num text-xl font-black">{detail.expectedCash !== null ? formatPrice(detail.expectedCash) : '—'}</span>
               </div>
             </section>
 
@@ -384,18 +361,9 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
                 <h3 id="rs-close" className="font-black">
                   {reassign ? 'Cerrar y liberar la caja' : 'Cerrar la caja'}
                 </h3>
-                <p className="text-xs font-semibold text-ink-soft">Cuenta billetes y monedas del cajón. El sistema calcula si sobra o falta.</p>
+                <p className="text-xs font-semibold text-ink-soft">Cuenta el efectivo del cajón. Las tarjetas y transferencias ya están sumadas en el total vendido.</p>
                 <Field label="Efectivo contado" htmlFor="rs-count">
                   <Input id="rs-count" inputMode="decimal" className="num" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="$ 0" />
-                </Field>
-                {validClose && counted.trim() !== '' && (
-                  <p className="text-sm font-semibold text-ink-soft">
-                    Quedan <span className="num font-extrabold text-ink">{formatPrice(ke)}</span> de fondo y se retiran <span className="num font-extrabold text-ink">{formatPrice(round2(co - ke))}</span>.
-                  </p>
-                )}
-                {canManage && <>
-                <Field label="Queda en la caja de fondo" htmlFor="rs-kept" error={!Number.isNaN(ke) && !Number.isNaN(co) && ke > co ? 'No puede ser más que lo contado' : undefined}>
-                  <Input id="rs-kept" inputMode="decimal" className="num" value={kept} onChange={(e) => setKept(e.target.value)} placeholder={String(autoKept)} />
                 </Field>
                 <Field label={blind ? 'Nota (opcional)' : `Nota (obligatoria si la diferencia supera ${formatPrice(CASH_NOTE_THRESHOLD)})`} htmlFor="rs-note" error={noteError ?? undefined}>
                   <Input
@@ -407,7 +375,6 @@ function SessionDrawer({ register, onClose, onChanged }: { register: Register | 
                     aria-invalid={!!noteError}
                   />
                 </Field>
-                </>}
                 <Button type="submit" variant="primary" className="h-12" disabled={busy || !validClose}>
                   {busy ? <Loader2 className="size-5 animate-spin" /> : <Lock className="size-5" aria-hidden />} Cerrar caja
                 </Button>
@@ -509,7 +476,7 @@ const MethodGroups = ({ by }: { by: CashMethodTotal[] }) => (
         {g.label !== 'Efectivo' && g.rows.map((m) => (
           <p key={m.method} className="flex justify-between gap-3 pl-3 text-xs font-semibold text-ink-soft">
             <span>{paymentLabel(m.method)} ({m.sales} cobro{m.sales === 1 ? '' : 's'})</span>
-            <span className="num">{formatPrice(m.amount)}</span>
+            <span className="num whitespace-nowrap">{formatPrice(m.amount)}</span>
           </p>
         ))}
       </div>
@@ -520,7 +487,7 @@ const MethodGroups = ({ by }: { by: CashMethodTotal[] }) => (
 const Row = ({ label, value }: { label: string; value: string }) => (
   <div className="flex justify-between gap-3">
     <span className="font-semibold text-ink-soft">{label}</span>
-    <span className="num font-extrabold">{value}</span>
+    <span className="num whitespace-nowrap font-extrabold">{value}</span>
   </div>
 )
 
@@ -555,7 +522,7 @@ function SessionsHistory() {
                 <span className={clsx('num text-right text-sm font-black sm:order-3', diffTone(s.difference ?? 0))}>{diffText(s.difference ?? 0)}</span>
                 <span className="num text-xs font-semibold text-ink-soft sm:order-2 sm:text-sm">
                   Responsable {s.responsibleName}
-                  {s.closedByName && s.closedByName !== s.responsibleName && ` · cerró ${s.closedByName}`} · fondo {formatPrice(s.openingCash)} · contado {formatPrice(s.countedCash ?? 0)}
+                  {s.closedByName && s.closedByName !== s.responsibleName && ` · cerró ${s.closedByName}`} · vendido {formatPrice(soldTotal(s.byMethod))} · efectivo contado {formatPrice(s.countedCash ?? 0)}
                   {s.note && ` · ${s.note}`}
                 </span>
               </li>
@@ -571,7 +538,7 @@ function SessionsHistory() {
 export function RegistersAdmin({ open, onClose, onChanged }: { open: boolean; onClose: () => void; onChanged: () => Promise<void> }) {
   const { registers } = useRegisters()
   const [users, setUsers] = useState<PublicUser[]>([])
-  const [edit, setEdit] = useState<{ id?: string; name: string; active: boolean; userIds: string[]; fund: string; isOpen?: boolean } | null>(null)
+  const [edit, setEdit] = useState<{ id?: string; name: string; active: boolean; userIds: string[]; isOpen?: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -584,11 +551,9 @@ export function RegistersAdmin({ open, onClose, onChanged }: { open: boolean; on
 
   const submit = async () => {
     if (!edit) return
-    const openingFund = money(edit.fund || '0')
-    if (Number.isNaN(openingFund) || openingFund < 0) return toast({ tone: 'error', text: 'El fondo inicial tiene que ser un monto (puede ser 0).' })
     setBusy(true)
     try {
-      await registersApi.save({ id: edit.id, name: edit.name, active: edit.active, userIds: edit.userIds, ...(edit.isOpen ? {} : { openingFund }) })
+      await registersApi.save({ id: edit.id, name: edit.name, active: edit.active, userIds: edit.userIds })
       toast({
         tone: 'ok',
         text: edit.id ? 'Caja guardada' : `Caja «${edit.name.trim()}» creada`,
@@ -634,58 +599,31 @@ export function RegistersAdmin({ open, onClose, onChanged }: { open: boolean; on
             <Field label="Nombre" htmlFor="ra-name">
               <Input id="ra-name" maxLength={40} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="Ej.: Caja 1, Mostrador" autoFocus />
             </Field>
-            <Field
-              label="Fondo inicial"
-              htmlFor="ra-fund"
-              hint={edit.isOpen ? 'La caja está abierta: el fondo se cambia cuando esté cerrada.' : 'Con este monto abre la caja. El vendedor no lo puede cambiar.'}
-            >
-              <Input
-                id="ra-fund"
-                inputMode="decimal"
-                className={clsx('num', edit.isOpen && 'bg-sunken')}
-                readOnly={edit.isOpen}
-                value={edit.fund}
-                onChange={(e) => setEdit({ ...edit, fund: e.target.value })}
-                placeholder="$ 0"
-              />
-            </Field>
             <label className="flex items-center gap-2 text-sm font-extrabold">
               <input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} className="size-4" /> Activa
             </label>
-            <fieldset className="flex flex-col gap-1.5">
-              <legend className="mb-1 text-sm font-extrabold">Empleados que pueden operarla</legend>
-              {sellers.length === 0 ? (
-                <p className="text-xs font-semibold text-ink-soft">No hay vendedores cargados. El dueño puede operar todas las cajas.</p>
-              ) : (
-                sellers.map((u) => (
-                  <label key={u.id} className="flex items-center gap-2 text-sm font-semibold">
-                    <input
-                      type="checkbox"
-                      className="size-4"
-                      checked={edit.userIds.includes(u.id)}
-                      onChange={(e) =>
-                        setEdit({
-                          ...edit,
-                          userIds: e.target.checked ? [...edit.userIds, u.id] : edit.userIds.filter((x) => x !== u.id),
-                        })
-                      }
-                    />
-                    {u.name}
-                  </label>
-                ))
-              )}
-            </fieldset>
+            <Field
+              label="Vendedor que la maneja"
+              htmlFor="ra-seller"
+              hint={edit.isOpen ? 'La caja está abierta: ciérrala para cambiar de vendedor.' : sellers.length ? 'Solo esta persona la ve y cobra en ella. Al cambiarla, la anterior deja de verla.' : 'No hay vendedores cargados.'}
+            >
+              <Select id="ra-seller" disabled={edit.isOpen} value={edit.userIds.length > 1 ? '?' : (edit.userIds[0] ?? '')} onChange={(e) => setEdit({ ...edit, userIds: e.target.value ? [e.target.value] : [] })}>
+                {edit.userIds.length > 1 && <option value="?" disabled>Elige a una sola persona…</option>}
+                <option value="">Solo el dueño</option>
+                {sellers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+              </Select>
+            </Field>
             <div className="flex gap-2">
               <Button type="button" variant="secondary" onClick={() => setEdit(null)}>
                 Cancelar
               </Button>
-              <Button type="submit" variant="primary" className="flex-1" disabled={busy || edit.name.trim().length < 2}>
+              <Button type="submit" variant="primary" className="flex-1" disabled={busy || edit.name.trim().length < 2 || (!edit.isOpen && edit.userIds.length > 1)}>
                 {edit.id ? 'Guardar' : 'Crear caja'}
               </Button>
             </div>
           </form>
         ) : (
-          <Button variant="primary" onClick={() => setEdit({ name: '', active: true, userIds: [], fund: '' })}>
+          <Button variant="primary" onClick={() => setEdit({ name: '', active: true, userIds: [] })}>
             <Plus className="size-4" aria-hidden /> Nueva caja
           </Button>
         )}
@@ -695,7 +633,7 @@ export function RegistersAdmin({ open, onClose, onChanged }: { open: boolean; on
               <span className="min-w-0 flex-1">
                 <span className="font-black">{r.name}</span>
                 <span className="block text-xs font-semibold text-ink-soft">
-                  {!r.active ? 'Desactivada' : r.session ? `Abierta por ${r.session.responsibleName}` : 'Cerrada'} · fondo {formatPrice(r.openingFund ?? 0)} ·{' '}
+                  {!r.active ? 'Desactivada' : r.session ? `Abierta por ${r.session.responsibleName}` : 'Cerrada'} ·{' '}
                   {r.userIds.length
                     ? users
                         .filter((u) => r.userIds.includes(u.id))
@@ -712,8 +650,7 @@ export function RegistersAdmin({ open, onClose, onChanged }: { open: boolean; on
                     id: r.id,
                     name: r.name,
                     active: r.active,
-                    userIds: [...r.userIds],
-                    fund: String(r.openingFund ?? 0),
+                    userIds: r.userIds.filter((id) => r.session || sellers.some((u) => u.id === id)),
                     isOpen: !!r.session,
                   })
                 }

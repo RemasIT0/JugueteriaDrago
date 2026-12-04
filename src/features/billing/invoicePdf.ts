@@ -90,7 +90,7 @@ export async function invoicePdf(original: Sale, settings: Settings): Promise<Bl
   const date = new Date(sale.at).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })
   const lines: string[] = [`Fecha ${date}`]
   if (credit) lines.push(`Devolución sobre ${sale.creditForLabel ?? 'la venta original'}`, `Se devolvió con: ${paymentSummary(sale)}`)
-  lines.push(`Canal: ${sale.channel === 'tienda' ? 'tienda online' : 'mostrador'} · ${pending ? 'Pagará con' : 'Pago'}: ${paymentSummary(sale, settings.cards)}`)
+  lines.push(`Canal: ${sale.channel === 'tienda' ? 'tienda online' : 'mostrador'} · ${pending && !sale.payments ? 'Pagará con' : 'Pago'}: ${paymentSummary(sale, settings.cards)}`)
   if (pending && sale.expiresAt) lines.push(`Guardada hasta el ${new Date(sale.expiresAt).toLocaleString('es-AR', { dateStyle: 'long', timeStyle: 'short' })}`)
   if (sale.status === 'cancelada') lines.push(`CANCELADA: ${sale.voidReason ?? ''}`)
   if (sale.status === 'anulada') lines.push(`ANULADA: ${sale.voidReason ?? ''}`)
@@ -197,7 +197,7 @@ export async function invoicePdf(original: Sale, settings: Settings): Promise<Bl
   // Aviso
   y += 6
   const note = pending
-    ? 'Reserva: se paga al retirar en el local mostrando este código. No es un comprobante de venta.'
+    ? `${sale.payments ? 'Pedido pagado: se retira' : 'Reserva: se paga al retirar'} en el local mostrando este código. No es un comprobante de venta.`
     : 'Comprobante interno, no válido como factura electrónica.'
   const noteLines = doc.splitTextToSize(t(note), W - 2 * M - 8) as string[]
   doc.setFillColor(255, 244, 207)

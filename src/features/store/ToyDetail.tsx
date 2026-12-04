@@ -31,6 +31,7 @@ export function ToyDetail({
   discounts,
   inCart,
   address,
+  online,
   onAdd,
   onBack,
   onCart,
@@ -41,6 +42,7 @@ export function ToyDetail({
   discounts: Discount[]
   inCart: number
   address: string
+  online: boolean
   onAdd: (from: DOMRect, color: BoardColor) => void
   onBack: () => void
   onCart: () => void
@@ -176,7 +178,7 @@ export function ToyDetail({
             <p className="mt-9 flex items-start gap-3 rounded-2xl bg-[rgb(var(--sw-surface))] p-4 text-sm font-semibold leading-relaxed text-[rgb(var(--sw-sage))]">
               <LuStore className="mt-0.5 size-5 shrink-0 text-[rgb(var(--sw-moss))]" aria-hidden />
               <span>
-                Lo reservas sin pagar online y lo pagas al retirarlo{address ? ` en ${address}` : ' en el local'}. Código del producto: <span className="num">{p.sku}</span>
+                {online ? 'Lo pagas online y lo retiras' : 'Lo reservas sin pagar online y lo pagas al retirarlo'}{address ? ` en ${address}` : ' en el local'}. Código del producto: <span className="num">{p.sku}</span>
               </span>
             </p>
           </Reveal>

@@ -1,15 +1,15 @@
 import { AnimatePresence, MotionConfig, motion, useAnimationControls, useScroll, useTransform } from 'framer-motion'
-import { LuArrowDown, LuArrowRight, LuCalendarHeart, LuCheck, LuDownload, LuLoaderCircle, LuMinus, LuPlus, LuSearch, LuShoppingBag, LuStore, LuTicket, LuTrash2, LuX } from 'react-icons/lu'
+import { LuArrowDown, LuArrowRight, LuCalendarHeart, LuCheck, LuCreditCard, LuDownload, LuLoaderCircle, LuMinus, LuPlus, LuSearch, LuShoppingBag, LuStore, LuTicket, LuTrash2, LuX } from 'react-icons/lu'
 import { SiDragonframe } from 'react-icons/si'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { BOARD } from '@/lib/colors'
 import { STORE } from '@/lib/config'
 import { nextOccurrence } from '@/lib/defaults'
-import { formatAge, formatPrice } from '@/lib/format'
+import { formatAge, formatPrice, uid } from '@/lib/format'
 import { priceFor, round2 } from '@/lib/pricing'
 import { onExternalChange } from '@/services/localDb'
-import { discountsApi, publicCatalog, salesApi, settingsApi } from '@/services/commerce'
+import { discountsApi, ONLINE_METHODS, publicCatalog, salesApi, settingsApi } from '@/services/commerce'
 import { CardPicker } from '@/components/ui/PayExtras'
 import { quote, type CardPlan } from '@/lib/cards'
 import { categoryIcon } from '@/features/inventory/components/ProductThumb'
@@ -17,6 +17,7 @@ import { downloadInvoicePdf } from '@/features/billing/invoicePdf'
 import type { BoardColor, Category, Discount, InvoiceType, PaymentMethod, Sale, Season } from '@/types'
 import { useCart } from './cart'
 import { HowToBuy } from './HowToBuy'
+import { PICKUP, StoreMap } from './StoreMap'
 import { ToyDetail, toyFromLocation, toyPath } from './ToyDetail'
 import { Battlement, DragonJaw, RuinedCastle, RuinWall, TatteredBanner } from './Castle'
 import { CardScene, Embers, ValleyScene } from './ValleyScene'
@@ -49,9 +50,11 @@ export default function StorePage() {
   const bag = useAnimationControls()
   const cartBtn = useRef<HTMLButtonElement>(null)
   const [sparks, setSparks] = useState<{ id: number; from: DOMRect; to: DOMRect; color: BoardColor }[]>([])
-  const [address, setAddress] = useState('')
+  // El retiro es en el local ficticio de la demostración (ver StoreMap).
+  const address = PICKUP.address
   const [days, setDays] = useState(3)
   const [cards, setCards] = useState<CardPlan[]>([])
+  const [online, setOnline] = useState(false)
   const [toyId, setToyId] = useState<string | null>(toyFromLocation)
   /** Dónde estaba el cliente en la portada, para volver al mismo lugar. */
   const homeScroll = useRef(0)
@@ -118,7 +121,7 @@ export default function StorePage() {
     // La dirección del local (si el dueño la cargó) para el paso de retiro.
     settingsApi
       .get()
-      .then((st) => (setAddress(st.business.address?.trim() ?? ''), setDays(st.reservationDays ?? 3), setCards(st.cards ?? [])))
+      .then((st) => (setDays(st.reservationDays ?? 3), setCards(st.cards ?? []), setOnline(!!st.onlinePayments)))
       .catch(() => {})
     const unsubscribe = onExternalChange((table) => { if (table === 'products') void load() })
     const timer = window.setInterval(() => { if (!document.hidden) void load() }, 60_000)
@@ -201,6 +204,7 @@ export default function StorePage() {
         discounts={data.discounts}
         inCart={lines.find((l) => l.productId === toy.id)?.qty ?? 0}
         address={address}
+        online={online}
         onAdd={(from, color) => onAdd(toy, from, color)}
         onBack={() => goHome()}
         onCart={() => setCartOpen(true)}
@@ -279,11 +283,11 @@ export default function StorePage() {
       {toyId ? (
         <div className="store-keep">
           {renderToy()}
-          <Footer onCart={() => setCartOpen(true)} homeLink={homeLink} />
+          <Footer onCart={() => setCartOpen(true)} homeLink={homeLink} online={online} />
         </div>
       ) : (
       <>
-      <Hero next={next} />
+      <Hero next={next} online={online} />
 
       <div className="store-keep">
       <RuinedCastle />
@@ -387,14 +391,24 @@ export default function StorePage() {
       <div className="mx-auto max-w-[1312px] px-4 sm:px-8 lg:px-0">
         <Rule at={0.9} />
       </div>
-      <HowToBuy categories={tabs} cartCount={count} address={address} days={days} onOpenCart={() => setCartOpen(true)} />
-      <Footer onCart={() => setCartOpen(true)} homeLink={homeLink} />
+      <HowToBuy categories={tabs} cartCount={count} address={address} days={days} online={online} onOpenCart={() => setCartOpen(true)} />
+      <section id="donde-retirar" aria-labelledby="donde-titulo" className="mx-auto grid max-w-[1312px] scroll-mt-20 items-center gap-8 px-4 pb-20 sm:px-8 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:gap-12 lg:px-0">
+        <div>
+          <h2 id="donde-titulo" className="font-medieval text-[2.2rem] leading-none sm:text-[2.8rem]">Dónde retirar</h2>
+          <p className="mt-3 max-w-md font-semibold leading-relaxed text-[rgb(var(--sw-sage))]">
+            {online ? 'Después de pagar, pasa por el local con tu código de retiro y te llevas tus juguetes.' : 'Pasa por el local con tu código de retiro, pagas y te llevas tus juguetes.'}
+          </p>
+        </div>
+        <StoreMap address={address} />
+      </section>
+      <Footer onCart={() => setCartOpen(true)} homeLink={homeLink} online={online} />
       </div>
       </>
       )}
 
       <CartPanel
         cards={cards}
+        online={online}
         open={cartOpen}
         onClose={() => setCartOpen(false)}
         catalog={data}
@@ -478,7 +492,7 @@ function Fireflies() {
 
 const HEADLINE = 'Juguetes con fuego de dragón'
 
-function Hero({ next }: { next: { s: Season; days: number } | null }) {
+function Hero({ next, online }: { online: boolean; next: { s: Season; days: number } | null }) {
   const host = useRef<HTMLDivElement>(null)
   const { scrollYProgress } = useScroll({ target: host, offset: ['start start', 'end start'] })
   const contentY = useTransform(scrollYProgress, [0, 1], [0, -90])
@@ -523,7 +537,7 @@ function Hero({ next }: { next: { s: Season; days: number } | null }) {
             </span>
           </h1>
           <p className="mt-4 max-w-md text-base font-bold leading-relaxed text-[rgb(var(--sw-ink))] [text-shadow:0_1px_2px_rgb(9_30_48/0.7),0_2px_16px_rgb(9_30_48/0.75)] sm:text-lg">
-            Elige en la tienda, reserva sin pagar online y retira en el local.
+            {online ? 'Elige en la tienda, paga online y retira en el local.' : 'Elige en la tienda, reserva sin pagar online y retira en el local.'}
           </p>
           <a
             href="#juguetes"
@@ -698,7 +712,7 @@ function ProductCard({
   )
 }
 
-function Footer({ onCart, homeLink }: { onCart: () => void; homeLink: (anchor?: string) => { href: string; onClick: (e: React.MouseEvent) => void } }) {
+function Footer({ onCart, homeLink, online }: { online: boolean; onCart: () => void; homeLink: (anchor?: string) => { href: string; onClick: (e: React.MouseEvent) => void } }) {
   const link = 'font-display text-[1.05rem] text-[rgb(var(--sw-moss))] transition-colors hover:text-[rgb(var(--sw-ink))]'
   return (
     <footer>
@@ -723,7 +737,7 @@ function Footer({ onCart, homeLink }: { onCart: () => void; homeLink: (anchor?: 
           </button>
         </nav>
         <p className="max-w-xs font-semibold leading-relaxed text-[rgb(var(--sw-sage))]">
-          Juguetería en {STORE.country}. Reservas online y pagas al retirar en el local.
+          Juguetería en {STORE.country}. {online ? 'Compras online y retiras en el local.' : 'Reservas online y pagas al retirar en el local.'}
         </p>
       </div>
       <p className="pb-6 text-sm font-semibold text-[rgb(var(--sw-sage))]">© {new Date().getFullYear()} {STORE.name}</p>
@@ -744,9 +758,15 @@ const PAYMENTS: { id: PaymentMethod; label: string }[] = [
 const field =
   'h-12 w-full rounded-2xl border-2 border-[rgb(var(--sw-line))] bg-[rgb(var(--sw-ground))] px-4 font-bold text-[rgb(var(--sw-ink))] placeholder:text-[rgb(var(--sw-sage)/0.8)] focus:border-[rgb(var(--sw-moss))] focus:outline-none'
 
-function CartPanel({ open, onClose, catalog, onDone, cards }: { open: boolean; onClose: () => void; catalog: Catalog | null; onDone: (s: Sale) => void; cards: CardPlan[] }) {
+/** Cobro de demostración: devuelve el número de operación. Con un procesador real, acá va su pantalla de pago. */
+const payOnline = async () => {
+  await new Promise((r) => setTimeout(r, 2200))
+  return `DT-${String(crypto.getRandomValues(new Uint32Array(1))[0] % 100_000_000).padStart(8, '0')}`
+}
+
+function CartPanel({ open, onClose, catalog, onDone, cards, online }: { online: boolean; open: boolean; onClose: () => void; catalog: Catalog | null; onDone: (s: Sale) => void; cards: CardPlan[] }) {
   const { lines, setQty, remove, clear } = useCart()
-  const [step, setStep] = useState<'carrito' | 'datos'>('carrito')
+  const [step, setStep] = useState<'carrito' | 'datos' | 'pago'>('carrito')
   const [coupon, setCoupon] = useState('')
   const [couponOk, setCouponOk] = useState<{ code: string; percent: number } | null>(null)
   const [couponErr, setCouponErr] = useState<string | null>(null)
@@ -754,12 +774,17 @@ function CartPanel({ open, onClose, catalog, onDone, cards }: { open: boolean; o
   const [email, setEmail] = useState('')
   const [invoice, setInvoice] = useState<InvoiceType>('B')
   const [doc, setDoc] = useState('')
-  const [pay, setPay] = useState<PaymentMethod>('efectivo')
+  const [chosen, setPay] = useState<PaymentMethod>('efectivo')
+  // En la tienda con pago online no hay efectivo: arranca en débito.
+  const pay = online && !ONLINE_METHODS.includes(chosen) ? 'debito' : chosen
+  // El mismo identificador en cada reintento: no se crea dos veces el pedido.
+  const request = useRef(uid('web'))
+  const cardsFor = cards.filter((c) => c.active && (pay === 'credito' ? c.credit : pay === 'debito' ? c.debit : false))
   const [card, setCard] = useState<string | null>(null)
   const [installments, setInstallments] = useState(1)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [fieldErr, setFieldErr] = useState<{ name?: string; doc?: string }>({})
+  const [fieldErr, setFieldErr] = useState<{ name?: string; doc?: string; card?: string }>({})
 
   useEffect(() => {
     if (!open) setStep('carrito')
@@ -797,15 +822,20 @@ function CartPanel({ open, onClose, catalog, onDone, cards }: { open: boolean; o
     const problems = {
       name: name.trim().length < 2 ? 'Escribe tu nombre para la reserva.' : undefined,
       doc: invoice === 'A' && !/^\d{11}$/.test(doc.replace(/\D/g, '')) ? 'Para factura A necesitamos un CUIT de 11 dígitos.' : undefined,
+      card: online && cardsFor.length && !card ? 'Elige la tarjeta con la que vas a pagar.' : undefined,
     }
     setFieldErr(problems)
     // El foco va al primer campo con problema, donde se ve su mensaje.
     if (problems.name) return document.getElementById('co-name')?.focus()
     if (problems.doc) return document.getElementById('co-doc')?.focus()
+    if (problems.card) return
+    if (online && step !== 'pago') return setStep('pago')
     setBusy(true)
     try {
+      const paid = online ? await payOnline() : null
       const sale = await salesApi.checkout({
         channel: 'tienda',
+        ...(paid && { paymentReference: paid, expectedTotal: total, requestId: request.current }),
         items: rows.map((r) => ({ productId: r.p.id, qty: r.l.qty })),
         couponCode: couponOk?.code,
         customer: { name, email, docType: invoice === 'A' ? 'CUIT' : doc ? 'DNI' : '', doc: doc.replace(/\D/g, '') },
@@ -817,6 +847,7 @@ function CartPanel({ open, onClose, catalog, onDone, cards }: { open: boolean; o
       })
       // El siguiente cliente arranca con el formulario limpio.
       clear()
+      request.current = uid('web')
       setCoupon('')
       setCouponOk(null)
       setName('')
@@ -828,7 +859,8 @@ function CartPanel({ open, onClose, catalog, onDone, cards }: { open: boolean; o
       setInstallments(1)
       onDone(sale)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo confirmar la compra.')
+      const why = e instanceof Error ? e.message : 'No se pudo confirmar la compra.'
+      setError(online ? `El pago no se hizo. ${why}` : why)
     } finally {
       setBusy(false)
     }
@@ -851,13 +883,13 @@ function CartPanel({ open, onClose, catalog, onDone, cards }: { open: boolean; o
           >
             <header className="flex items-center gap-3 px-6 py-5">
               <LuShoppingBag className="size-6 text-[rgb(var(--sw-fire))]" aria-hidden />
-              <h2 className="font-medieval flex-1 text-[1.7rem] leading-none">{step === 'carrito' ? 'Tu carrito' : 'Tus datos'}</h2>
+              <h2 className="font-medieval flex-1 text-[1.7rem] leading-none">{step === 'carrito' ? 'Tu carrito' : step === 'datos' ? 'Tus datos' : 'Pago'}</h2>
               <button onClick={onClose} className="grid size-10 place-items-center rounded-xl text-[rgb(var(--sw-sage))] hover:bg-[rgb(var(--sw-raised))] hover:text-[rgb(var(--sw-ink))]" aria-label="Cerrar carrito">
                 <LuX className="size-5" />
               </button>
             </header>
             <div className="px-6">
-              <Rule small at={step === 'carrito' ? 0.4 : 1.6} />
+              <Rule small at={step === 'carrito' ? 0.4 : step === 'datos' ? 1.6 : 2.8} />
             </div>
 
             <div className="flex-1 overflow-y-auto p-6">
@@ -920,6 +952,43 @@ function CartPanel({ open, onClose, catalog, onDone, cards }: { open: boolean; o
                     {couponErr && <p className="text-sm font-bold text-[rgb(var(--sw-alert))]">{couponErr}</p>}
                   </li>
                 </ul>
+              ) : step === 'pago' ? (
+                <form id="datos" onSubmit={(e) => (e.preventDefault(), !busy && void checkout())} className="flex flex-col gap-5">
+                  {error && (
+                    <p role="alert" className="rounded-2xl border-2 border-[rgb(var(--sw-alert)/0.5)] px-3.5 py-2.5 text-sm font-bold text-[rgb(var(--sw-alert))]">
+                      {error}
+                    </p>
+                  )}
+                  {busy ? (
+                    <div role="status" className="flex flex-col items-center gap-4 py-14 text-center">
+                      <LuLoaderCircle className="size-12 animate-spin text-[rgb(var(--sw-fire))]" aria-hidden />
+                      <p className="font-display text-2xl">Procesando el pago…</p>
+                      <p className="text-sm font-semibold text-[rgb(var(--sw-sage))]">No cierres esta ventana.</p>
+                    </div>
+                  ) : (
+                    <>
+                      <dl className="flex flex-col gap-3 rounded-2xl bg-[rgb(var(--sw-raised))] p-4">
+                        {[
+                          ['Pagas con', [PAYMENTS.find((m) => m.id === pay)?.label, cardsFor.find((c) => c.id === card)?.name].filter(Boolean).join(' ')],
+                          ['A nombre de', name.trim()],
+                          ['Retiras en', 'El local, con tu código'],
+                        ].map(([k, v]) => (
+                          <div key={k} className="flex justify-between gap-4">
+                            <dt className="font-semibold text-[rgb(var(--sw-sage))]">{k}</dt>
+                            <dd className="text-right font-extrabold">{v}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                      <ul className="flex flex-col gap-2 text-sm font-semibold text-[rgb(var(--sw-sage))]">
+                        {rows.map(({ l, p }) => (
+                          <li key={p.id} className="flex gap-3">
+                            <span className="num font-black">{l.qty}×</span> <span className="min-w-0 truncate">{p.name}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </form>
               ) : (
                 <form id="datos" noValidate onSubmit={(e) => (e.preventDefault(), void checkout())} className="flex flex-col gap-5">
                   {error && (
@@ -962,16 +1031,17 @@ function CartPanel({ open, onClose, catalog, onDone, cards }: { open: boolean; o
                     inputMode="numeric"
                   />
                   <div className="flex flex-col gap-2">
-                    <span className="text-sm font-extrabold text-[rgb(var(--sw-sage))]">¿Cómo vas a pagar al retirar?</span>
+                    <span className="text-sm font-extrabold text-[rgb(var(--sw-sage))]">{online ? '¿Con qué pagas?' : '¿Cómo vas a pagar al retirar?'}</span>
                     <div className="flex flex-wrap gap-2">
-                      {PAYMENTS.map((m) => (
+                      {PAYMENTS.filter((m) => !online || ONLINE_METHODS.includes(m.id)).map((m) => (
                         <Pill key={m.id} on={pay === m.id} onClick={() => (setPay(m.id), setCard(null), setInstallments(1))}>
                           {m.label}
                         </Pill>
                       ))}
                     </div>
                   </div>
-                  <CardPicker skin="store" cards={cards} method={pay} card={card} installments={installments} base={base} onChange={(v) => (setCard(v.card), setInstallments(v.installments))} />
+                  <CardPicker skin="store" required={online} cards={cards} method={pay} card={card} installments={installments} base={base} onChange={(v) => (setCard(v.card), setInstallments(v.installments), setFieldErr((x) => ({ ...x, card: undefined })))} />
+                  {fieldErr.card && <p role="alert" className="text-sm font-bold text-[rgb(var(--sw-alert))]">{fieldErr.card}</p>}
                 </form>
               )}
             </div>
@@ -1000,7 +1070,7 @@ function CartPanel({ open, onClose, catalog, onDone, cards }: { open: boolean; o
                   </motion.button>
                 ) : (
                   <div className="flex gap-2">
-                    <button onClick={() => setStep('carrito')} className="h-14 rounded-2xl border-2 border-[rgb(var(--sw-line))] px-5 font-display text-lg text-[rgb(var(--sw-sage))] hover:text-[rgb(var(--sw-ink))]">
+                    <button onClick={() => (setError(null), setStep(step === 'pago' ? 'datos' : 'carrito'))} disabled={busy} className="h-14 rounded-2xl border-2 border-[rgb(var(--sw-line))] px-5 font-display text-lg text-[rgb(var(--sw-sage))] hover:text-[rgb(var(--sw-ink))]">
                       Volver
                     </button>
                     <motion.button
@@ -1010,8 +1080,8 @@ function CartPanel({ open, onClose, catalog, onDone, cards }: { open: boolean; o
                       disabled={busy}
                       className="flex h-14 flex-1 items-center justify-center gap-2 rounded-2xl bg-[rgb(var(--sw-fire))] px-3 font-display text-lg leading-tight text-[rgb(var(--sw-fire-ink))] shadow-[0_10px_24px_-12px_rgb(255_138_43/0.7)] hover:brightness-105 disabled:opacity-60"
                     >
-                      {busy ? <LuLoaderCircle className="size-5 animate-spin" /> : <LuStore className="size-5 shrink-0" />}
-                      Reservar y pagar al retirar
+                      {busy ? <LuLoaderCircle className="size-5 animate-spin" /> : online ? <LuCreditCard className="size-5 shrink-0" aria-hidden /> : <LuStore className="size-5 shrink-0" />}
+                      {!online ? 'Reservar y pagar al retirar' : step === 'pago' ? `Pagar ${formatPrice(total)}` : 'Ir a pagar'}
                     </motion.button>
                   </div>
                 )}
@@ -1080,21 +1150,21 @@ function SuccessModal({ sale, onClose, address }: { sale: Sale; onClose: () => v
       <motion.div
         role="dialog"
         aria-modal="true"
-        aria-label="Reserva confirmada"
+        aria-label={sale.payments ? 'Pago aprobado' : 'Reserva confirmada'}
         initial={{ scale: 0.8, y: 40 }}
         animate={{ scale: 1, y: 0 }}
         exit={{ scale: 0.92, opacity: 0 }}
         transition={{ type: 'spring', stiffness: 300, damping: 20 }}
-        className="store-world relative !min-h-0 w-full max-w-md overflow-hidden rounded-[28px] border border-[rgb(var(--sw-line))] bg-[rgb(var(--sw-surface))] text-center shadow-[0_30px_60px_-24px_rgb(0_0_0/0.8)]"
+        className="store-world relative !min-h-0 w-full max-h-[94vh] max-w-md overflow-y-auto rounded-[28px] border border-[rgb(var(--sw-line))] bg-[rgb(var(--sw-surface))] text-center shadow-[0_30px_60px_-24px_rgb(0_0_0/0.8)]"
       >
-        <div className="relative grid h-44 place-items-center overflow-hidden">
+        <div className="relative grid h-32 place-items-center overflow-hidden">
           <Embers className="pointer-events-none absolute inset-0 size-full" />
           <motion.span initial={{ scale: 0, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 12, delay: 0.1 }} className="relative grid size-20 place-items-center rounded-[1.4rem] bg-[rgb(var(--sw-fire))] text-[rgb(var(--sw-fire-ink))] shadow-[0_12px_28px_-12px_rgb(255_138_43/0.75)]">
             <LuCheck className="size-10" strokeWidth={3.5} />
           </motion.span>
         </div>
         <div className="flex flex-col gap-3 px-6 pb-6">
-          <h2 className="font-medieval text-[1.9rem] leading-tight">¡Reserva confirmada!</h2>
+          <h2 className="font-medieval text-[1.9rem] leading-tight">{sale.payments ? '¡Pago aprobado!' : '¡Reserva confirmada!'}</h2>
           <div className="rounded-2xl bg-[rgb(var(--sw-ground))] px-4 py-4">
             <p className="text-sm font-extrabold text-[rgb(var(--sw-sage))]">Tu código de retiro</p>
             <p className="num font-display text-[2.6rem] leading-none tracking-wide text-[rgb(var(--sw-ember))]">
@@ -1102,11 +1172,12 @@ function SuccessModal({ sale, onClose, address }: { sale: Sale; onClose: () => v
             </p>
           </div>
           <p className="font-semibold leading-relaxed text-[rgb(var(--sw-sage))]">
-            {`Muéstralo en el local${address ? ` (${address})` : ''} para retirar y pagar ${formatPrice(sale.total)}.${until ? ` Lo guardamos hasta el ${until}.` : ''}`}
+            {sale.payments ? `Ya pagaste ${formatPrice(sale.total)} (operación ${sale.payments[0]?.reference}). Muestra este código en el local para retirar.` : `Muéstralo en el local para retirar y pagar ${formatPrice(sale.total)}.${until ? ` Lo guardamos hasta el ${until}.` : ''}`}
           </p>
+          <StoreMap compact address={address} className="my-1" />
           <p role="status" className="text-sm font-bold text-[rgb(var(--sw-sage))]">
             {pdf === 'working' && 'Preparando tu comprobante en PDF…'}
-            {pdf === 'done' && 'Tu comprobante en PDF se descargó.'}
+            {pdf === 'done' && 'Tu comprobante en PDF está listo. Si no se bajó solo, toca «Descargar PDF».'}
             {pdf === 'error' && <span className="text-[rgb(var(--sw-alert))]">No pudimos generar el PDF. Prueba con el botón.</span>}
           </p>
           <div className="mt-1 flex gap-2">

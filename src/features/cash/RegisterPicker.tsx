@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import clsx from 'clsx'
 import { toast } from '@/components/ui/Toaster'
-import { formatPrice } from '@/lib/format'
 import { onExternalChange } from '@/services/localDb'
 import { registersApi } from '@/services/registers'
 import { useAuth, useCan } from '@/stores/auth'
@@ -32,7 +31,7 @@ export function useDeviceRegister(): { enabled: boolean; register: Register | nu
 
 /**
  * Caja de este equipo: abierta o cerrada, responsable y desde qué hora. Si está cerrada se abre acá mismo
- * con el fondo fijado por el dueño, sin salir de la venta (el ticket en curso no se pierde).
+ * sin salir de la venta (el ticket en curso no se pierde).
  */
 export function RegisterPicker({ className, view }: { className?: string; /** chip: solo si está abierta, en una línea corta. alert: solo si falta abrirla o elegirla. */ view?: 'chip' | 'alert' }) {
   const { registers, deviceId, choose, load } = useRegisters()
@@ -55,9 +54,9 @@ export function RegisterPicker({ className, view }: { className?: string; /** ch
     if (!register) return
     setBusy(true)
     try {
-      await registersApi.open(register.id, register.openingFund ?? 0, meId)
+      await registersApi.open(register.id, meId)
       await load()
-      toast({ tone: 'ok', text: `${register.name} abierta con ${formatPrice(register.openingFund ?? 0)} de fondo` })
+      toast({ tone: 'ok', text: `${register.name} abierta` })
     } catch (e) {
       toast({ tone: 'error', text: e instanceof Error ? e.message : 'No se pudo abrir la caja.' })
     } finally {
@@ -88,7 +87,7 @@ export function RegisterPicker({ className, view }: { className?: string; /** ch
           ? 'Abierta'
           : open
             ? `Abierta · responsable ${register.session!.responsibleName} desde las ${time(register.session!.openedAt)}`
-            : canManage ? `Cerrada${register.lastClosed?.keptCash != null ? ` · ${register.lastClosed.closedByName ?? register.lastClosed.responsibleName} dejó ${formatPrice(register.lastClosed.keptCash)}` : ''}` : 'Cerrada. Ábrela para empezar a cobrar.'}
+            : canManage ? 'Cerrada' : 'Cerrada. Ábrela para empezar a cobrar.'}
       </span>
       {register && !register.session && (!canManage || !register.userIds.length) && (
         <button
@@ -97,7 +96,7 @@ export function RegisterPicker({ className, view }: { className?: string; /** ch
           disabled={busy}
           className="ml-auto flex h-8 items-center gap-1.5 rounded-lg bg-peligro px-3 font-black text-on-fill disabled:opacity-60"
         >
-          {busy ? <Loader2 className="size-4 animate-spin" /> : <Unlock className="size-4" aria-hidden />} Abrir con {formatPrice(register.openingFund ?? 0)}
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <Unlock className="size-4" aria-hidden />} Abrir caja
         </button>
       )}
       {register && (open || canManage) && (

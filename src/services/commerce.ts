@@ -12,6 +12,7 @@ import { cashNoteProblem } from '@/lib/cash'
 import { localSaleSession } from './registers'
 import { formatPrice, uid } from '@/lib/format'
 import type { BoardColor, CashClosing, CashMethodTotal, CashStatus, Category, Discount, InvoiceType, PaymentMethod, PaymentPart, Product, Sale, SaleItem, Season, Settings, Supplier } from '@/types'
+import { demoPayments } from '@/lib/demoTerminal'
 import { audit } from './audit'
 import { can } from '@/lib/permissions'
 import { requirePermission } from './auth'
@@ -177,11 +178,15 @@ function validateDiscount(d: DiscountInput) {
 }
 
 // ── Configuración ──────────────────────────────────────────────────────────────
+/** Base local: sin valor guardado, se cobra al reservar solo en la demostración. En la nube manda la base (0033). */
+const localOnline = (s: Settings) => s.onlinePayments ?? demoPayments
+
 export const settingsApi = {
   async get(): Promise<Settings> {
     // Sin sesión (tienda) solo se reciben los datos del emisor para el comprobante.
     if (cloud) return rpc(currentUser() ? 'get_settings' : 'public_settings')
-    return structuredClone((await loadDb()).settings[0])
+    const s = (await loadDb()).settings[0]
+    return { ...structuredClone(s), onlinePayments: localOnline(s) }
   },
   async update(patch: Partial<Settings>): Promise<Settings> {
     if (cloud) return rpc('settings_update', { p: patch })
@@ -226,6 +231,10 @@ const localDetail = (method: PaymentMethod, reference?: string, detail?: { bank?
   if (!d.ok) throw new ApiError(400, d.error)
   return d.detail
 }
+/** Medios con los que se paga un pedido en la tienda online. */
+export const ONLINE_METHODS: PaymentMethod[] = ['debito', 'credito', 'mercadopago']
+/** Pedido que ya se pagó en la tienda: solo falta entregarlo. */
+export const isPrepaid = (s: Sale) => s.status === 'reservada' && !!s.payments
 const PAYMENT_IDS: PaymentMethod[] = ['efectivo', 'debito', 'credito', 'transferencia', 'mercadopago']
 
 /** Sin costos para quien no puede verlos (cliente de la tienda, vendedor). */
@@ -351,6 +360,8 @@ function recordCheckout(db: Tables, input: CheckoutInput): Sale {
   const split = input.payments && quotePayments(input.payments, base, settings.cards ?? [])
   if (split && (!split.ok || split.balance !== 0)) throw new ApiError(400, split.ok ? 'Los importes no coinciden con el total' : split.error)
   const total = split ? split.total : q.total
+  const online = reserve && localOnline(settings)
+  if (online && (!ONLINE_METHODS.includes(input.paymentMethod) || !/^[A-Za-z]{2,4}-[0-9]{4,12}$/.test(input.paymentReference ?? ''))) throw new ApiError(402, 'El pedido se confirma con el pago.')
   if (input.expectedTotal !== undefined && round2(input.expectedTotal) !== total)
     throw new ApiError(409, `El total cambió a ${formatPrice(total)} porque se actualizó un precio o una promoción. La venta no se registró: revisa el ticket y vuelve a cobrar.`)
 
@@ -363,7 +374,8 @@ function recordCheckout(db: Tables, input: CheckoutInput): Sale {
     ...(reserve && {
       reservationCode: Math.max(0, ...db.sales.map((s) => s.reservationCode ?? 0)) + 1,
       reservedAt,
-      expiresAt: new Date(Date.parse(reservedAt) + (settings.reservationDays ?? 3) * 86_400_000).toISOString(),
+      // Un pedido pagado no vence solo.
+      expiresAt: online ? null : new Date(Date.parse(reservedAt) + (settings.reservationDays ?? 3) * 86_400_000).toISOString(),
     }),
     invoiceType: input.invoiceType,
     at: new Date().toISOString(),
@@ -378,7 +390,7 @@ function recordCheckout(db: Tables, input: CheckoutInput): Sale {
     card: input.card || null,
     installments: q.installments,
     surcharge: split ? split.surcharge : q.surcharge,
-    payments: split ? split.payments : !reserve && input.paymentReference?.trim() ? [{ method: input.paymentMethod, amount: total, card: input.card || null, installments: q.installments, surcharge: q.surcharge, ...localDetail(input.paymentMethod, input.paymentReference, input.cardDetail) }] : null,
+    payments: split ? split.payments : (online || !reserve) && input.paymentReference?.trim() ? [{ method: input.paymentMethod, amount: total, card: input.card || null, installments: q.installments, surcharge: q.surcharge, ...localDetail(input.paymentMethod, input.paymentReference, input.cardDetail) }] : null,
     iva: ivaContained(total, settings.ivaRate),
     paymentMethod: input.paymentMethod,
     status: reserve ? 'reservada' : 'completada',
@@ -461,6 +473,7 @@ export const ordersApi = {
     const sale = await changeLocal(['sales'], (db) => {
       const sale = db.sales.find((s) => s.id === id)
       if (!sale) throw new ApiError(404, 'La reserva ya no existe')
+      if (isPrepaid(sale)) throw new ApiError(409, 'Este pedido ya está pagado: solo hay que entregarlo.')
       if (isExpired(sale)) throw new ApiError(409, 'La reserva venció. Vuelve a consultar el stock.')
       if (sale.status !== 'reservada') throw new ApiError(409, 'Esta reserva ya se resolvió')
       const pickSess = localSaleSession(db, registerId)
@@ -488,6 +501,22 @@ export const ordersApi = {
     return safeSale(sale)
   },
 
+  /** Entrega un pedido pagado online: no se cobra ni entra en ninguna caja. */
+  async deliver(id: string): Promise<Sale> {
+    if (cloud) return rpc('reservation_deliver', { p_id: id })
+    requirePermission('pedidos.gestionar')
+    const sale = await changeLocal(['sales'], (db) => {
+      const sale = db.sales.find((s) => s.id === id)
+      if (!sale) throw new ApiError(404, 'La reserva ya no existe')
+      if (sale.status !== 'reservada') throw new ApiError(409, 'Esta reserva ya se resolvió')
+      if (!isPrepaid(sale)) throw new ApiError(409, 'Este pedido todavía no está pagado')
+      Object.assign(sale, { status: 'completada', number: nextInvoiceNumber(db.sales, sale.invoiceType), at: new Date().toISOString(), userId: currentUser()?.id ?? null })
+      return sale
+    })
+    await audit('Pedido pagado online entregado', `${reservationLabel(sale.reservationCode!)} → ${invoiceLabel(sale)} · ${formatPrice(sale.total)}`)
+    return safeSale(sale)
+  },
+
   /** Cancela la reserva (no vino, se arrepintió, venció): el stock vuelve y queda guardada como cancelada. */
   async cancel(id: string, reason: string): Promise<Sale> {
     if (cloud) return rpc('reservation_cancel', { p_id: id, p_reason: reason })
@@ -497,10 +526,11 @@ export const ordersApi = {
       const sale = db.sales.find((s) => s.id === id)
       if (!sale) throw new ApiError(404, 'La reserva ya no existe')
       if (sale.status !== 'reservada') throw new ApiError(409, 'Esta reserva ya se resolvió')
+      if (isPrepaid(sale) && !can(currentUser()?.role, 'ventas.anular')) throw new ApiError(403, 'El pedido está pagado: lo cancela el dueño, porque hay que devolver la plata.')
       cancelReservation(db, sale, reason.trim(), currentUser()?.id)
       return sale
     })
-    await audit('Reserva cancelada', `${reservationLabel(sale.reservationCode!)} · ${sale.customer.name} · Motivo: ${sale.voidReason}`)
+    await audit('Reserva cancelada', `${reservationLabel(sale.reservationCode!)} · ${sale.customer.name} · Motivo: ${sale.voidReason}${sale.payments ? ` · Estaba pagado online: devolver ${formatPrice(sale.total)}` : ''}`)
     return safeSale(sale)
   },
 
@@ -789,7 +819,7 @@ function localCashStatus(db: Awaited<ReturnType<typeof loadDb>>): CashStatus {
     }
   }
   const byMethod = [...map.values()].sort((a, b) => a.method.localeCompare(b.method))
-  return { from, to, salesCount, refundsCount, openingCash: last?.keptCash ?? 0, byMethod, cashNet: map.get('efectivo')?.amount ?? 0, lastClosedBy: last?.userName ?? null }
+  return { from, to, salesCount, refundsCount, openingCash: 0, byMethod, cashNet: map.get('efectivo')?.amount ?? 0, lastClosedBy: last?.userName ?? null }
 }
 
 export const cashApi = {
@@ -797,24 +827,19 @@ export const cashApi = {
   async status(): Promise<CashStatus> {
     if (cloud) return rpc('cash_status')
     requirePermission('caja.cerrar')
-    const st = localCashStatus(await loadDb())
-    return can(currentUser()?.role, 'caja.historial') ? st : { ...st, byMethod: [], cashNet: null }
+    return localCashStatus(await loadDb())
   },
 
-  /** Cierra el turno: lo esperado, lo contado y la diferencia. Lo que queda en caja es el fondo del próximo. */
-  async close(opening: number, counted: number, kept: number, note: string): Promise<CashClosing> {
-    if (cloud) return rpc('cash_close', { p_opening: opening, p_counted: counted, p_kept: kept, p_note: note })
+  /** Cierra el turno: lo esperado, lo contado y la diferencia. */
+  async close(counted: number, note: string): Promise<CashClosing> {
+    if (cloud) return rpc('cash_close', { p_opening: 0, p_counted: counted, p_kept: 0, p_note: note })
     requirePermission('caja.cerrar')
-    if (!(opening >= 0)) throw new ApiError(400, 'El fondo inicial no puede ser negativo')
     if (!(counted >= 0)) throw new ApiError(400, 'Escribe cuánto efectivo contaste')
-    if (!(kept >= 0) || kept > counted) throw new ApiError(400, 'Lo que queda en caja tiene que estar entre 0 y lo contado')
     const db = await loadDb()
     if (db.registers.some((r) => r.active)) throw new ApiError(409, 'La tienda trabaja con cajas: cierra cada caja desde Mostrador → Caja (actualiza la página).')
     const st = localCashStatus(db)
-    // El fondo es lo que dejó el último cierre: quien no ve el historial no lo cambia.
     const full = can(currentUser()?.role, 'caja.historial')
-    if (!full && db.closings.length) opening = st.openingCash
-    const expected = round2(opening + (st.cashNet ?? 0))
+    const expected = round2(st.cashNet ?? 0)
     const noteProblem = full && cashNoteProblem(round2(counted - expected), note)
     if (noteProblem) throw new ApiError(400, noteProblem)
     const c: CashClosing = {
@@ -823,14 +848,14 @@ export const cashApi = {
       closedAt: st.to,
       userId: currentUser()?.id ?? null,
       userName: currentUser()?.name ?? 'Usuario',
-      openingCash: round2(opening),
+      openingCash: 0,
       byMethod: st.byMethod,
       salesCount: st.salesCount ?? 0,
       refundsCount: st.refundsCount ?? 0,
       expectedCash: expected,
       countedCash: round2(counted),
       difference: round2(counted - expected),
-      keptCash: round2(kept),
+      keptCash: 0,
       note: note.trim(),
     }
     db.closings.unshift(c)

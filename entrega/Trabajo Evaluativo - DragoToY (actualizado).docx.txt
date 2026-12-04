@@ -1,0 +1,960 @@
+0: INSTITUTO SUPERIOR SAN CRISTÓBAL
+1: Gestión de Proyecto y Software de Calidad
+3: DragoToY
+4: Inventario, ventas y reservas para una juguetería
+5: Inventario
+6: Tienda online
+7: Ventas y caja
+8: Reportes
+10: Trabajo Práctico Evaluativo — Proyecto
+11: Integrantes
+12: Ever Molina  ·  Frontend
+13: Exequiel Aidar Marsilli  ·  Backend
+14: Profesor: Nelson Costilla
+15: Metodología: Extreme Programming (XP)
+16: Año 2026
+18: Índice
+19: TOC \h \o "1-2"Presentación del sistema	 PAGEREF _Toc247159580 \h 4
+20: Alcance funcional	 PAGEREF _Toc247159581 \h 4
+21: Tecnologías	 PAGEREF _Toc247159582 \h 5
+22: 1. Proyecto y operación continua	 PAGEREF _Toc247159583 \h 6
+23: 2. Qué comprobamos al probar	 PAGEREF _Toc247159584 \h 6
+24: 3. Importancia y clasificación de pruebas	 PAGEREF _Toc247159585 \h 7
+25: 4. Función de las pruebas	 PAGEREF _Toc247159586 \h 8
+26: 5. Ventajas y desventajas	 PAGEREF _Toc247159587 \h 8
+27: 6. Fiabilidad y seguridad	 PAGEREF _Toc247159588 \h 9
+28: 7. Validación del inicio de sesión	 PAGEREF _Toc247159589 \h 9
+29: 8. Cuatro mecanismos de protección	 PAGEREF _Toc247159590 \h 10
+30: 9. Pruebas sobre las contraseñas	 PAGEREF _Toc247159591 \h 11
+31: 10. Plan de proyecto	 PAGEREF _Toc247159592 \h 12
+32: Objetivos específicos	 PAGEREF _Toc247159593 \h 12
+33: Paquetes de trabajo y criterios de aceptación	 PAGEREF _Toc247159594 \h 13
+34: Cronograma, hitos e indicadores	 PAGEREF _Toc247159595 \h 13
+35: Los tres riesgos principales	 PAGEREF _Toc247159596 \h 14
+36: 11. Matriz de enfoques	 PAGEREF _Toc247159597 \h 15
+37: 12. Impacto de los enfoques	 PAGEREF _Toc247159598 \h 15
+38: 13. Metodología elegida	 PAGEREF _Toc247159599 \h 16
+39: 14. Situaciones de otros proyectos	 PAGEREF _Toc247159600 \h 16
+40: 15. Combinación de enfoques	 PAGEREF _Toc247159601 \h 17
+41: 16. Tres beneficios de una metodología	 PAGEREF _Toc247159602 \h 17
+42: 17. Atributos internos y externos	 PAGEREF _Toc247159603 \h 18
+43: 18. Agilidad, madurez y herramientas	 PAGEREF _Toc247159604 \h 18
+44: Tres herramientas que podríamos desarrollar	 PAGEREF _Toc247159605 \h 19
+45: 19. Madurez orientada a metas	 PAGEREF _Toc247159606 \h 19
+46: Organización del equipo con XP	 PAGEREF _Toc247159607 \h 20
+47: Historias de usuario y criterios de aceptación	 PAGEREF _Toc247159608 \h 20
+48: Definición de terminado	 PAGEREF _Toc247159609 \h 21
+49: Cómo tratamos un pedido de cambio	 PAGEREF _Toc247159610 \h 21
+50: Pruebas realizadas	 PAGEREF _Toc247159611 \h 22
+51: Reglas comprobadas en la base	 PAGEREF _Toc247159612 \h 23
+52: El sistema en funcionamiento	 PAGEREF _Toc247159613 \h 24
+53: Tienda online en computadora	 PAGEREF _Toc247159614 \h 24
+54: Tienda online en tablet y celular	 PAGEREF _Toc247159615 \h 26
+55: Panel interno en computadora	 PAGEREF _Toc247159616 \h 27
+56: Pantalla de inicio de cada rol	 PAGEREF _Toc247159617 \h 35
+57: Cajas y turnos	 PAGEREF _Toc247159618 \h 36
+58: Cobros y medios de pago	 PAGEREF _Toc247159619 \h 38
+59: Compras, recepción y reclamos	 PAGEREF _Toc247159620 \h 42
+60: Control y seguimiento	 PAGEREF _Toc247159621 \h 44
+61: Panel interno en tablet y celular	 PAGEREF _Toc247159622 \h 46
+62: Mejoras y añadidos	 PAGEREF _Toc247159623 \h 49
+63: Programa de escritorio	 PAGEREF _Toc247159624 \h 49
+64: Cajas	 PAGEREF _Toc247159625 \h 49
+65: Medios de pago	 PAGEREF _Toc247159626 \h 50
+66: Compras y proveedores	 PAGEREF _Toc247159627 \h 50
+67: Ventas y facturación	 PAGEREF _Toc247159628 \h 50
+68: Descuentos e inventario	 PAGEREF _Toc247159629 \h 51
+69: Reportes	 PAGEREF _Toc247159630 \h 51
+70: Usuarios y seguridad	 PAGEREF _Toc247159631 \h 52
+71: Uso y ayuda	 PAGEREF _Toc247159632 \h 52
+72: Correcciones	 PAGEREF _Toc247159633 \h 52
+73: Tienda online	 PAGEREF _Toc247159634 \h 53
+74: Publicación	 PAGEREF _Toc247159635 \h 53
+75: Uso de inteligencia artificial	 PAGEREF _Toc247159636 \h 53
+76: Conclusión	 PAGEREF _Toc247159637 \h 54
+77: Lo que aprendimos	 PAGEREF _Toc247159638 \h 54
+78: Anexos	 PAGEREF _Toc247159639 \h 55
+79: Anexo A. Capturas de las mejoras	 PAGEREF _Toc247159640 \h 55
+80: Anexo B. Programa de escritorio	 PAGEREF _Toc247159641 \h 59
+81: Anexo C. Pruebas del rol Admin	 PAGEREF _Toc247159642 \h 60
+84: Presentación del sistema
+85: DragoToY reúne en un solo lugar la carga de mercadería, el inventario y las operaciones de una juguetería. El personal trabaja en un panel interno y los clientes consultan los juguetes en /tienda, los agregan al carrito y piden una reserva para retirar y pagar en el local. La reserva separa el stock, pero recién se convierte en venta cuando el cliente retira y paga.
+86: El panel cubre el trabajo diario del local: comprar a los proveedores, recibir la mercadería, vender en el mostrador, entregar los pedidos de la tienda, hacer cambios y devoluciones, abrir y cerrar la caja de cada vendedor y consultar reportes de ventas y ganancias. Hay cuatro roles: Admin, Dueño, Vendedor y Repositor. Cada usuario entra con su cuenta, llega directo a su pantalla de trabajo y ve solo lo que su rol le permite.
+88: Figura 1. Arquitectura del sistema: pantallas, servicios y base de datos en Supabase, con un modo local que usa los mismos servicios.
+89: Alcance funcional
+90: Área
+91: Qué resuelve
+92: Carga e inventario
+93: Recepción de mercadería por código de barras (lector USB o cámara del celular), alta de productos, carga desde una lista o desde Excel, fotos, ficha para la tienda, recuentos, historial de stock y de precios, y aumento de precios por porcentaje.
+94: Tienda pública
+95: Catálogo con filtros por categoría, edad y temporada; página de cada juguete; carrito, cupones y reserva con código de retiro.
+96: Pedidos online
+97: Las reservas llegan al panel al instante. Se entregan (se cobra y se factura) o se cancelan (el stock vuelve). Al vencer el plazo, el stock vuelve solo.
+98: Operación del local
+99: Varias cajas con un responsable por turno; venta con ticket, vuelto y comprobante A, B o X; pago con efectivo, tarjeta en cuotas, transferencia, Mercado Pago o dividido; cambios y devoluciones con nota de crédito; cierre de caja con conteo a ciegas.
+100: Control de gestión
+101: Reportes por período, cobros por medio de pago, ganancias, descuentos, cupones con tope de usos, temporadas, autorizaciones, usuarios, registro de actividad y copias de seguridad.
+102: Acceso y datos
+103: Supabase Auth y PostgreSQL con funciones protegidas por rol; modo local con IndexedDB para trabajar sin conexión.
+104: Compras y proveedores
+105: Órdenes de compra, entregas parciales, faltantes, mercadería dañada y reclamos al proveedor por cambio o reembolso, hasta que llega el reemplazo.
+107: Tecnologías
+108: El frontend usa React 19, Vite, TypeScript, Tailwind CSS, Zustand, React Hook Form, Zod y Framer Motion; los gráficos usan Recharts y la importación ExcelJS. El backend está escrito como funciones SQL en Supabase (PostgreSQL): la aplicación llama a funciones como list_products, checkout o exchange, y cada una comprueba el permiso del usuario antes de tocar los datos. El panel usa los colores verde petróleo, turquesa y amarillo; además tiene modo claro y oscuro. La tienda tiene su propio mundo oscuro, «El valle», con un castillo en ruinas, dientes de dragón en las cajas de los juguetes y el naranja fuego del logo como color de acción.
+110: Figura 2. Estados de un pedido: la reserva no es una venta hasta que el cliente retira y paga.
+112: 1. Proyecto y operación continua
+113: ¿Qué es un proyecto? Explique por qué su proyecto desarrollado en técnicas avanzadas puede considerarse un proyecto y no una operación continua.
+114: Un proyecto es un esfuerzo temporal que organiza personas, recursos y actividades para obtener un resultado único. Termina cuando se entregan los resultados acordados y se cumplen sus criterios de aceptación; eso no significa que el producto deje de usarse después.
+115: DragoToY es un proyecto porque construimos un sistema concreto con un objetivo definido: cargar juguetes, controlar existencias, registrar ventas y recibir reservas. Tiene un equipo de dos personas, un alcance delimitado, decisiones técnicas propias y una fecha de entrega académica.
+116: La operación continua es lo que viene después: recibir mercadería, vender, entregar pedidos y cerrar la caja cada día. Desarrollar la pantalla de cierre de caja fue parte del proyecto; usarla todos los días es parte de la operación del negocio. Una mejora futura con alcance y final propios sería otro proyecto.
+117: Proyecto DragoToY
+118: Operación continua
+119: Duración
+120: Tiene inicio y entrega
+121: Se repite todos los días
+122: Resultado
+123: Un sistema nuevo
+124: Ventas, pedidos y cierres diarios
+125: Ejemplo
+126: Programar el cierre de caja
+127: Cerrar la caja al final de cada turno
+129: 2. Qué comprobamos al probar
+130: Defina con sus palabras qué son las pruebas y qué ayudan a identificar. Dé tres ejemplos de problemas que podrían detectarse en su proyecto.
+131: Probar es comparar lo que el sistema hace con lo que debería hacer. Las pruebas ayudan a encontrar errores de cálculo, datos inválidos que se guardan, permisos mal puestos y diferencias entre lo que el usuario necesita y lo que el sistema realmente hace. Que una prueba pase da evidencia sobre ese caso, no garantiza que no haya otros errores.
+132: Estos problemas los encontramos nosotros probando DragoToY y los corregimos:
+133: Problema
+134: Cómo lo detectamos
+135: Corrección
+136: Información interna expuesta
+137: Al revisar la respuesta de una compra en la tienda vimos que el navegador del cliente recibía el costo de cada producto.
+138: La base ahora quita el costo de toda respuesta para clientes y vendedores.
+139: Búsqueda que no encontraba
+140: En «Cambio o devolución», buscar el ticket número 1 no daba resultados: la búsqueda pedía al menos dos caracteres.
+141: Un número de ticket se acepta desde un dígito; un nombre sigue pidiendo dos letras.
+142: Botón tapado en el celular
+143: Una prueba tocando la pantalla mostró que la barra inferior tapaba el botón de confirmar el aumento de precios.
+144: Los paneles laterales se dibujan por encima de todo y el botón queda fijo con margen.
+145: Caja a nombre equivocado
+146: El dueño creaba una caja, se la asignaba a un vendedor y el vendedor no podía cobrar: la caja había quedado abierta a nombre del dueño.
+147: La caja es siempre del vendedor asignado. Si quedó a nombre del dueño y no tiene operaciones, pasa al vendedor cuando la abre.
+148: Dañados contados dos veces
+149: Al recibir el cambio de un producto dañado, el stock podía subir dos veces por la misma unidad.
+150: Lo dañado se aparta del stock al informarlo y el reemplazo entra una sola vez.
+152: 3. Importancia y clasificación de pruebas
+153: ¿Considera importante realizar pruebas? Fundamente. Luego complete el cuadro de clasificación con una breve definición y un ejemplo aplicado al caso.
+154: Sí. En una juguetería un error no es solo un problema técnico: una reserva mal registrada deja stock inmovilizado, una devolución contada dos veces descuadra la caja y un permiso mal puesto muestra los costos a un cliente. Por eso probamos tanto las reglas sueltas como los recorridos completos.
+155: Tipo de prueba
+156: Definición
+157: Ejemplo en DragoToY
+158: Unitarias
+159: Comprueban una función o regla aislada.
+160: raise(210.000, 12 %, redondeo a $100) devuelve $235.200.
+161: Integración
+162: Comprueban que dos partes intercambien bien la información.
+163: Una reserva hecha en la tienda aparece en Pedidos del panel sin recargar y descuenta el stock una sola vez.
+164: Sistema
+165: Recorren el producto completo.
+166: Venta de mostrador → cambio de un producto → nota de crédito → cierre de caja con el importe correcto.
+167: Aceptación
+168: Verifican lo acordado con quien usa el sistema.
+169: El encargado distingue sin ayuda una reserva pendiente de una venta cobrada.
+170: Caja blanca
+171: Se diseñan mirando el código y sus ramas.
+172: Probar cada rama de la devolución: vuelve al stock, llegó dañado, ya se devolvió todo.
+173: Caja negra
+174: Se miran entradas y salidas, sin ver el código.
+175: Abrir /tienda sin sesión, agregar al carrito y reservar.
+176: Rendimiento / carga
+177: Miden tiempos con mucho volumen o uso simultáneo.
+178: Importar 500 filas de Excel o dos clientes reservando la última unidad a la vez.
+179: Seguridad
+180: Buscan accesos indebidos y filtraciones.
+181: list_products sin sesión responde 401; el catálogo público no trae costo ni proveedor.
+182: Regresión
+183: Repiten pruebas para que un cambio no rompa lo anterior.
+184: Después de agregar devoluciones, repetimos reservas, ventas y caja.
+186: 4. Función de las pruebas
+187: ¿Qué función cumplen las pruebas dentro de un proyecto? ¿Qué podría pasar si se omiten las pruebas?
+188: Las pruebas nos dicen si una historia está lista para integrarse y entregarse. Detectan un error cerca del cambio que lo causó, cuando todavía es barato corregirlo, y dejan un caso repetible para que no vuelva. También concretan los acuerdos entre los dos: «guardar una reserva» significa un estado, un descuento de stock y una respuesta que la pantalla entiende.
+189: Si las omitiéramos, la pantalla podría mostrar «guardado» aunque la base hubiera rechazado la operación, podríamos contar dinero reservado como dinero cobrado o dejar una devolución fuera del cierre de caja. El costo no sería solo corregir código: habría que reconstruir movimientos y explicar diferencias al personal.
+190: Cómo lo aplicamos
+191: Revisamos las reglas antes de integrar, probamos la comunicación entre pantalla y base en cada historia y repetimos los recorridos críticos antes de cada entrega. La compilación y el linter son parte del control, pero no reemplazan una prueba de negocio ni la aceptación del usuario.
+193: 5. Ventajas y desventajas
+194: Realice un cuadro comparativo con al menos tres ventajas y tres desventajas de utilizar pruebas en un proyecto.
+195: Ventajas
+196: Desventajas
+197: Cómo lo manejamos
+198: Encuentran temprano errores de precios y cantidades.
+199: Diseñar casos y preparar datos lleva tiempo.
+200: Priorizamos stock, dinero y permisos.
+201: Evitan que un cambio rompa lo que ya andaba.
+202: Hay que mantener las pruebas cuando cambia una regla.
+203: Probamos el comportamiento, no detalles visuales.
+204: Dejan evidencia para aceptar una entrega.
+205: Pocas pruebas pueden dar una falsa confianza.
+206: Anotamos qué cubrimos y qué falta.
+207: Permiten reproducir un error entre los dos.
+208: Una base compartida puede volverlas inestables.
+209: Usamos una base de prueba aparte.
+211: Las desventajas son costos de aplicarlas, no razones para dejarlas de lado. Para dos personas conviene un conjunto chico de pruebas críticas bien mantenidas.
+212: 6. Fiabilidad y seguridad
+213: Explique por qué un sistema fiable no es necesariamente un sistema seguro.
+214: Un sistema fiable hace siempre bien su trabajo. Un sistema seguro además protege la información: solo entra quien debe y nadie puede ver ni cambiar lo que no le corresponde. Son propiedades relacionadas, pero una no garantiza la otra.
+215: El modo local de DragoToY es un buen ejemplo: guarda los productos y responde bien a cada reposición, es decir, es fiable. Pero los datos quedan en el navegador y alguien con acceso técnico a esa computadora podría leerlos o modificarlos. Por eso, para el local real usamos la nube: ahí la protección está en Supabase Auth y en las funciones de la base que comprueban el rol en cada operación.
+216: Al revés también pasa: una buena seguridad no evita que se corte internet ni que una devolución se calcule mal. Por eso probamos las dos cosas por separado.
+217: 7. Validación del inicio de sesión
+218: ¿Cómo validaría el sistema de inicio de sesión y protección de contraseñas de su proyecto?
+219: Lo validamos por capas. En la pantalla: campos vacíos, contraseña oculta y mensajes claros. En el servicio: credenciales incorrectas, cuenta desactivada, sesión que vence. En la base: que cada función rechace la operación si el rol no alcanza, aunque alguien escriba la dirección a mano.
+220: Aspecto
+221: Cómo funciona en DragoToY
+222: Contraseñas en la nube
+223: Supabase Auth las guarda cifradas con bcrypt. Nosotros nunca las vemos ni las guardamos.
+224: Contraseñas en modo local
+225: PBKDF2-SHA256 con 210.000 iteraciones y una sal aleatoria por usuario: la misma contraseña da resultados distintos.
+226: Credenciales incorrectas
+227: El mensaje no dice si falló el usuario o la contraseña. Después de 5 intentos el ingreso se bloquea un minuto.
+228: Sesión
+229: Dura 12 horas; al cerrarla queda registrada en Actividad.
+230: Permisos
+231: Hay cuatro roles. La pantalla oculta lo que el rol no puede usar y la base lo vuelve a comprobar en cada operación.
+232: Contraseña del dueño
+233: El Admin no puede cambiar la contraseña de un dueño que usó el sistema en los últimos tres días. Nadie puede cambiar la del Admin.
+236: Figura 3. Del inicio de sesión a la operación protegida, y qué puede hacer cada rol.
+237: 8. Cuatro mecanismos de protección
+238: Mencione cuatro tipos de sistemas o mecanismos de protección que serían necesarios para resguardar los datos y explique por qué se requieren.
+239: Mecanismo
+240: Por qué lo necesitamos
+241: Cómo está en DragoToY
+242: 1. Identidad y contraseñas
+243: Sin saber quién es cada usuario no se puede controlar nada más.
+244: Supabase Auth en la nube y PBKDF2 en modo local; bloqueo tras 5 intentos.
+245: 2. Autorización por rol
+246: El vendedor atiende, pero no debe ver costos, otras cajas ni administrar usuarios.
+247: Permisos en la pantalla y, otra vez, en cada función SQL con req(permiso). Las devoluciones y los egresos grandes esperan la autorización del dueño.
+248: 3. Integridad de los datos
+249: Evita stock negativo, códigos repetidos, cobros dobles o ventas a medias.
+250: Validación con Zod, restricciones en las tablas, un identificador por cobro y transacciones: una venta se guarda entera o no se guarda.
+251: 4. Respaldo y trazabilidad
+252: Permite recuperar datos y saber quién hizo cada cambio.
+253: Registro de Actividad, historial de stock y copia de seguridad descargable.
+255: Con las tarjetas aplicamos una regla simple: guardamos la marca, el banco, las cuotas, los últimos cuatro dígitos y el código de autorización. El número completo, el código de seguridad y el PIN nunca se guardan, y la base rechaza un dato que parezca un número de tarjeta entero.
+256: La clave pública que usa la tienda no da permisos por sí sola: sin una sesión válida, la base rechaza cualquier operación privada. Ninguna clave privilegiada se guarda en el código.
+257: 9. Pruebas sobre las contraseñas
+258: Sugiera cómo validaría un sistema de protección de contraseñas para una aplicación. Explique la función de cualquier herramienta que se considere útil.
+259: Armaríamos un plan corto: comprobar la política de longitud; verificar que la misma contraseña genere resultados distintos gracias a la sal; probar contraseña incorrecta, cuenta inactiva, cierre de sesión y vencimiento; y probar el bloqueo con una cuenta de prueba para no dejar afuera al dueño.
+260: Herramienta
+261: Para qué sirve
+262: Puppeteer / Playwright
+263: Automatizan el navegador: completan el formulario y repiten los pasos siempre igual. Con Puppeteer probamos todos los recorridos de este informe.
+264: DevTools del navegador
+265: Permiten ver que el campo sea de tipo contraseña y revisar las respuestas del servidor.
+266: Pruebas con Node
+267: Ejecutan pruebas unitarias de reglas sueltas; ahí se pueden sumar casos de la política de contraseñas y de validación.
+268: PGlite
+269: Un PostgreSQL que corre en memoria: probamos cada migración de la base sin tocar los datos reales.
+270: OWASP ZAP
+271: Revisa la aplicación buscando fallas de seguridad conocidas, siempre sobre un entorno de prueba.
+274: 10. Plan de proyecto
+275: Elabore un plan de proyecto resumido para su proyecto completando una línea por cada sección, y explique brevemente el propósito de cada una.
+276: El plan organiza la etapa de consolidación de DragoToY en seis iteraciones semanales.
+277: Sección
+278: Propósito
+279: Contenido
+280: Introducción
+281: Acordar el problema, el objetivo y el límite del producto.
+282: Consolidar inventario, ventas y reservas. Quedan fuera la factura electrónica con CAE y el cobro real con tarjeta: el sistema trae una terminal de demostración.
+283: Organización del proyecto
+284: Asignar responsabilidades.
+285: Ever: frontend. Exequiel: backend. Los dos: contratos, integración, revisión y entrega.
+286: Análisis de riesgos
+287: Priorizar amenazas sobre stock, permisos y datos.
+288: Tres riesgos principales con probabilidad, impacto, mitigación y contingencia.
+289: Recursos de hardware y software
+290: Tener un entorno reproducible.
+291: Computadoras, navegador, Node/npm, Git, React/Vite, Supabase y un lector de códigos o la cámara del celular.
+292: Desglose del trabajo
+293: Convertir el alcance en paquetes verificables.
+294: P1 línea base · P2 carga · P3 catálogo y reserva · P4 mostrador y caja · P5 roles · P6 aceptación.
+295: Programa (cronograma)
+296: Ordenar entregables y dependencias.
+297: S1 a S6 con un hito por semana; seguridad y pruebas atraviesan todas las iteraciones.
+298: Monitoreo y reporte
+299: Mostrar avance y detectar desvíos.
+300: Tablero de historias, resultados de pruebas y revisión semanal.
+302: Objetivo general
+303: Consolidar un sistema que permita registrar mercadería y gestionar ventas y reservas con existencias consistentes, permisos verificables y pantallas cómodas en computadora y celular.
+305: Objetivos específicos
+306: Validar la carga de productos y sus errores.
+307: Mantener el catálogo público libre de información interna.
+308: Distinguir claramente reserva, entrega, devolución y cierre de caja.
+309: Comprobar los permisos en el servidor, no solo en la pantalla.
+310: Dejar una entrega reproducible con documentación y pruebas.
+312: Paquetes de trabajo y criterios de aceptación
+313: Paquete
+314: Entregable
+315: Se acepta cuando…
+316: P1 · Ambos · S1
+317: Línea base de código, rutas y entorno de prueba.
+318: Compila desde cero, sin claves en el código.
+319: P2 · Ever + Exequiel · S2
+320: Carga continua, reposición e importación.
+321: Los datos inválidos no se guardan y un código repetido no duplica.
+322: P3 · Ever + Exequiel · S3
+323: Catálogo, ficha y reserva.
+324: El cliente reserva sin cuenta, recibe un código y el stock baja una sola vez.
+325: P4 · Exequiel + Ever · S4
+326: Mostrador, entrega, devoluciones y caja.
+327: Entregar no vuelve a descontar stock; cancelar lo repone; la caja cierra por medio de pago.
+328: P5 · Exequiel, revisa Ever · S1–S5
+329: Permisos, pruebas críticas y respaldo.
+330: El vendedor y un anónimo reciben «no» en las acciones sensibles.
+331: P6 · Ambos · S5–S6
+332: Regresión, aceptación, informe y demostración.
+333: Sin errores críticos abiertos y recorridos aceptados.
+335: Cronograma, hitos e indicadores
+337: Figura 4. Cronograma de seis iteraciones semanales con sus hitos.
+338: Indicador
+339: Cómo se calcula
+340: Meta
+341: Historias aceptadas
+342: Historias que cumplen sus criterios / historias comprometidas.
+343: Revisión al final de cada semana.
+344: Errores críticos
+345: Abiertos que afectan stock, dinero, acceso o datos.
+346: Cero al entregar.
+347: Regresión crítica
+348: Pruebas críticas que pasan / pruebas críticas ejecutadas.
+349: 100 %.
+350: Tiempo de ciclo
+351: Días desde que empieza una historia hasta que se acepta.
+352: Que baje semana a semana.
+353: Trazabilidad
+354: Historia → responsable → prueba → aceptación.
+355: Una referencia por cada historia entregada.
+357: Usamos un tablero con cuatro columnas: Pendiente, En curso, En revisión y Aceptado, con una sola historia principal en curso por persona.
+358: Los tres riesgos principales
+359: Valoramos probabilidad e impacto de 1 a 3; el producto ordena la prioridad.
+360: Riesgo
+361: Mitigación
+362: Contingencia y señal
+363: R1 · Inconsistencia de stock o dinero
+364: Prob. 2 × impacto 3 = 6
+365: Exequiel revisa transacciones y devoluciones; Ever evita dobles envíos en la pantalla. Pruebas de concurrencia en una base de prueba.
+366: Si aparece una diferencia, se suspende la función y se reconcilia con el historial. Señal: stock negativo o caja que no cierra.
+367: R2 · Acceso indebido o abuso de reservas
+368: Prob. 2 × impacto 3 = 6
+369: Exequiel verifica permisos en cada función; los dos prueban como vendedor y como anónimo. Límites para el login y la reserva pública.
+370: Revocar sesiones, conservar la auditoría y corregir permisos. Señal: una función sensible accesible sin rol.
+371: R3 · Pérdida de datos o de servicio
+372: Prob. 2 × impacto 3 = 6
+373: Migraciones versionadas, copias de seguridad y mensajes claros cuando falla la red o falta una migración.
+374: Restaurar la última copia verificada. Señal: función inexistente o conexión caída.
+376: Un error de permisos, una pérdida de datos o un descuadre de dinero detiene la entrega de esa función. Un detalle visual menor puede pasar a la iteración siguiente si no bloquea el trabajo del local.
+378: 11. Matriz de enfoques
+379: Complete la matriz comparando el enfoque tradicional, el ágil y un enfoque híbrido aplicados al proyecto. En cada celda escriba un impacto concreto en el caso.
+380: Criterio
+381: Tradicional (Cascada)
+382: Ágil (Scrum / Kanban)
+383: Híbrido
+384: Gestión del cambio
+385: Una regla nueva de reservas obliga a revisar los requisitos aprobados antes de programar.
+386: La cancelación de reservas entra como historia en la iteración siguiente.
+387: Las pantallas se repriorizan por semana; lo que toca dinero o permisos pasa por análisis de impacto.
+388: Tiempo de desarrollo
+389: Se diseña todo antes de integrar; la opinión del usuario llega tarde.
+390: Primero mostramos carga e inventario, después reserva y caja.
+391: Hitos de seis semanas y detalle de cada historia al empezar la semana.
+392: Implementación y ejecución
+393: Ever y Exequiel trabajan por fases y los desajustes aparecen al integrar.
+394: Acordamos tipos y errores por historia e integramos cambios chicos.
+395: Arquitectura y contratos críticos se fijan antes; pantallas y servicios avanzan juntos.
+396: Documentación
+397: Especificación amplia al inicio que hay que mantener.
+398: Historias con criterios, cerca del código.
+399: Arquitectura, permisos y migraciones documentados; el resto por historia.
+400: Entrega del producto
+401: El usuario recibe todo junto y descubre tarde si reserva y venta se confunden.
+402: Entregas parciales usables: catálogo, reposición, caja.
+403: Entregas internas por incremento y una entrega académica final.
+404: Evolución de los roles
+405: Separación rígida entre frontend y backend.
+406: Cada uno conserva su especialidad pero puede corregir cualquier parte.
+407: Responsables estables con revisión cruzada.
+409: 12. Impacto de los enfoques
+410: Analice el impacto de cada enfoque en la planificación, el desarrollo y la entrega del producto.
+411: En la planificación, Cascada permite fijar requisitos y entregables desde el principio, pero un cambio como separar la reserva de la venta obliga a revisar varias fases. El enfoque ágil permite aprender antes si el flujo de retiro se entiende, aunque exige revisar prioridades seguido. El híbrido conserva hitos y alcance base y detalla las historias de a poco.
+412: En el desarrollo, integrar todo al final expone el contrato entre la tienda y la base a diferencias tardías. Con XP acordamos tipos y errores, integramos cambios chicos, probamos y refactorizamos. El híbrido agrega una revisión especial cuando un cambio afecta permisos, numeración de comprobantes o el esquema de datos.
+413: En la entrega, un enfoque secuencial produce un paquete completo y documentado, pero la validación llega tarde. Uno ágil muestra el producto por partes, siempre que cada parte tenga criterios y pruebas. La combinación permite mostrar carga, catálogo y reserva por separado y después reunir una versión estable.
+414: 13. Metodología elegida
+415: Justifique qué metodología (o combinación) elegiría para su proyecto.
+416: Elegimos Extreme Programming (XP) como metodología de trabajo, dentro de una planificación híbrida. Somos dos personas: necesitamos coordinar código y reglas de negocio más que sostener una estructura grande de roles. XP nos da prácticas concretas: diseño simple, integración frecuente, pruebas, refactorización, comunicación constante y trabajo en pareja en los cambios delicados.
+417: La parte híbrida fija el alcance, los hitos, los riesgos y los criterios de entrega. Dentro de ese marco avanzamos por historias cortas. Ever lleva el frontend y Exequiel el backend; antes de empezar una historia acordamos entradas, errores, permisos y efectos sobre el stock.
+418: La decisión que más nos costó
+419: Definir cómo representar una reserva. Separarla de una venta cobrada cambia el stock, los reportes, la caja y la entrega al cliente. Esa experiencia nos convenció de trabajar con contratos claros entre frontend y backend.
+422: Figura 5. Nuestro ciclo de trabajo con XP, de la historia a la entrega.
+423: 14. Situaciones de otros proyectos
+424: Indique dos situaciones, distintas al caso, en las que sería recomendable un enfoque tradicional y dos en las que sería recomendable un enfoque ágil.
+425: Enfoque
+426: Situación
+427: Por qué
+428: Tradicional · 1
+429: Migrar el padrón de una institución con un esquema de destino y una fecha de corte fijados por contrato.
+430: Los requisitos son estables y conviene aprobar el mapeo y ensayar la conversión antes del corte.
+431: Tradicional · 2
+432: Software de control de un equipo industrial con interfaces y verificación de seguridad definidas.
+433: La trazabilidad formal y la validación por etapas pesan más que los cambios frecuentes.
+434: Ágil · 1
+435: Una aplicación para organizar las actividades de un club, cuyo uso todavía no está claro.
+436: Probar una agenda chica permite aprender antes de invertir en módulos que quizá nadie use.
+437: Ágil · 2
+438: Una herramienta interna de atención al público cuyas prioridades cambian según las consultas.
+439: Un backlog revisable y entregas cortas permiten ajustar con lo que dicen quienes atienden.
+441: 15. Combinación de enfoques
+442: ¿Es posible combinar ambos enfoques? Fundamente y proponga una forma de combinarlos en su proyecto.
+443: Sí. Separamos lo que necesita una referencia estable de lo que admite aprendizaje por iteraciones. En DragoToY fijamos antes de programar el significado de los estados (reservada, completada, anulada, cancelada), los permisos de cada rol y la entrega académica. Las pantallas se desarrollan y validan por historias semanales.
+444: Por ejemplo, si el local pide ampliar el plazo de reserva de tres días: registramos el pedido, el impacto en stock, pantalla y pruebas; Exequiel revisa la regla en la base y Ever el mensaje al cliente; reestimamos y la ubicamos en la iteración siguiente. Antes de entregarla exigimos una prueba del vencimiento y actualizamos la documentación.
+445: 16. Tres beneficios de una metodología
+446: Mencione tres beneficios de aplicar una metodología en proyectos de software.
+447: Beneficio
+448: En DragoToY
+449: 1. Coordinación
+450: Un contrato acordado entre pantalla y servicio evita esperas y retrabajo entre los dos.
+451: 2. Visibilidad
+452: Historias, riesgos y pruebas muestran qué está aceptado y qué falta.
+453: 3. Calidad sostenible
+454: Integrar, probar y refactorizar seguido evita que una mejora de precios rompa reservas o caja.
+456: Trabajar entre frontend y backend nos mostró que hay que acordar tipos, errores y estados antes de programar. Mantenemos la especialidad de cada uno y sumamos más revisión cruzada.
+457: 17. Atributos internos y externos
+458: Explique por qué es difícil validar la relación entre un atributo interno del código (por ejemplo, la complejidad ciclomática) y un atributo externo (por ejemplo, la mantenibilidad).
+459: Un atributo interno describe el código sin mirar a sus usuarios: cantidad de ramas, acoplamiento, duplicación. Un atributo externo describe cómo se comporta o cuánto cuesta trabajar con él: fiabilidad, facilidad de mantenimiento, usabilidad. La mantenibilidad no depende solo del código: también del equipo, de su experiencia y de la tarea.
+460: En commerce.ts conviven reservas, ventas, devoluciones y caja. Tiene muchas reglas, pero su tamaño por sí solo no dice cuánto tardaríamos en corregir una cancelación: los nombres claros y los tipos ayudan, y la falta de pruebas puede volver riesgosa incluso una función corta. Tampoco sirve bajar una métrica de forma mecánica: partir checkout en diez funciones reduce las ramas visibles pero puede dispersar la validación del stock.
+461: Relación
+462: Medida interna
+463: Resultado externo
+464: Complejidad → mantenimiento
+465: Ramas y dependencias de la devolución.
+466: Tiempo y errores al hacer un cambio parecido.
+467: Tipado y separación → fiabilidad
+468: Contratos ProductInput y Sale compartidos.
+469: Errores de integración por entrega.
+470: CSS adaptable → usabilidad
+471: Grillas y contenedores desplazables.
+472: Éxito y tiempo al encontrar un juguete en el celular.
+474: Para validar una relación harían falta muchas observaciones antes y después de cambios comparables y controlar los demás factores. Una correlación aislada no demuestra causa.
+475: 18. Agilidad, madurez y herramientas
+476: Compare el enfoque ágil y el enfoque de madurez del proceso (tipo CMMI) para mejorar los procesos de una organización. Mencione tres herramientas de software que podrían desarrollarse para apoyar un programa de mejora de procesos.
+477: El enfoque ágil mejora el proceso con ciclos cortos de entrega y revisión: en cada iteración vemos si las historias llegaron con sus pruebas y qué errores aparecieron al integrar. Un enfoque de madurez como CMMI busca que esas capacidades sean repetibles, medibles y sostenibles más allá de una entrega. No son incompatibles.
+478: Aspecto
+479: Mejora ágil
+480: Madurez (CMMI)
+481: Unidad de mejora
+482: Una historia o iteración: mejorar la validación de la reserva.
+483: Un proceso repetible: toda reserva tiene criterios, prueba y evidencia.
+484: Evidencia
+485: Demostración, error encontrado y retrospectiva breve.
+486: Definiciones, responsables y medidas comparables.
+487: Ventaja
+488: Se corrige rápido y con poca ceremonia.
+489: No depende de que una sola persona se acuerde cómo verificar la caja.
+490: Límite
+491: Sin disciplina, los acuerdos quedan sin registrar.
+492: Demasiada formalidad consume la capacidad de dos personas.
+494: Tres herramientas que podríamos desarrollar
+495: Tablero de trazabilidad: une historia, responsable, prueba y aceptación; muestra si una pantalla figura como terminada aunque su función de la base siga pendiente.
+496: Panel de calidad: lee los resultados de compilación, linter y pruebas y muestra errores críticos y tiempo de ciclo por iteración.
+497: Registro de cambios y decisiones: guarda el motivo, el impacto, la migración y el criterio de aceptación de cada cambio.
+499: 19. Madurez orientada a metas
+500: Indique una ventaja y una desventaja de un modelo de madurez centrado en las metas a lograr en lugar de en la introducción de buenas prácticas.
+501: Explicación
+502: Ventaja
+503: El equipo elige prácticas a su medida. Para la meta «ninguna acción sensible sin permiso» alcanza con una matriz de pruebas y revisar las funciones, sin la documentación de una empresa grande.
+504: Desventaja
+505: Una meta no explica cómo construir una capacidad repetible. Podríamos pasar una semana sin errores y creer que es madurez cuando en realidad hubo pocos casos o faltaron pruebas.
+507: Por eso cada meta debería tener alcance, evidencia, responsable y repetición: medimos tanto el resultado como el proceso que lo sostiene.
+509: Organización del equipo con XP
+510: Nos organizamos por especialidad: Ever en las pantallas y Exequiel en los servicios y la base de datos. La integración la resolvemos juntos. Así aplicamos cada práctica de XP:
+511: Práctica
+512: Cómo la aplicamos
+513: Historias e iteraciones cortas
+514: Una semana por iteración; reserva y entrega son historias separadas. Primero lo que toca stock, dinero y permisos.
+515: Entregas frecuentes
+516: Cada historia se muestra funcionando antes de pasar a la siguiente.
+517: Diseño simple y estándares
+518: Reutilizamos servicios y tipos, respetamos TypeScript, el linter y el estilo del proyecto.
+519: Pruebas frecuentes
+520: Cada regla crítica tiene su prueba; cada error encontrado deja una prueba que lo reproduce.
+521: Integración continua
+522: Cambios chicos; compilación, linter y pruebas críticas en cada cambio.
+523: Refactorización
+524: Separar de a poco las responsabilidades de commerce.ts, con pruebas de reserva, devolución y caja.
+525: Propiedad colectiva
+526: Cualquiera puede corregir un módulo siguiendo los contratos y con revisión del que mejor lo conoce.
+527: Programación en parejas
+528: En transacciones y permisos revisamos juntos, uno escribe y el otro analiza.
+529: Ritmo sostenible
+530: Acordamos la capacidad de cada semana y los estados y errores antes de abrir tareas que dependen entre sí.
+532: Historias de usuario y criterios de aceptación
+533: Historia
+534: Criterios de aceptación
+535: Responsables
+536: HU-01 · Alta · S2
+537: Como repositor, quiero registrar o reponer un juguete por su código, para cargar mercadería sin duplicar productos.
+538: Un código existente repone; uno nuevo crea. La cantidad es entera y positiva. Si hay un error se conserva lo escrito. Cada guardado deja un movimiento.
+539: Ever: formulario y mensajes. Exequiel: unicidad y movimiento.
+540: HU-02 · Alta · S3
+541: Como cliente, quiero ver los juguetes con precio y detalle, para elegir sin entrar al panel.
+542: /tienda sin cuenta; precio visible; página de cada juguete; sin costo ni proveedor; filtros usables en 390 px.
+543: Ever: catálogo y ficha. Exequiel: catálogo público.
+544: HU-03 · Alta · S3
+545: Como cliente, quiero reservar mi carrito, para retirarlo y pagarlo en el local.
+546: Nombre obligatorio; el servidor recalcula el total y valida el stock; devuelve código y vencimiento; no cuenta como venta.
+547: Exequiel: checkout. Ever: carrito y confirmación.
+548: HU-04 · Alta · S4
+549: Como vendedor, quiero entregar o cancelar una reserva, para mantener stock y ventas consistentes.
+550: Entregar cobra y factura sin descontar otra vez; cancelar repone una vez; una acción repetida se rechaza.
+551: Exequiel: transición. Ever: Pedidos.
+552: HU-05 · Alta · S4
+553: Como vendedor, quiero abrir y cerrar mi caja, para comparar el efectivo contado con el esperado.
+554: Fondo inicial fijado por el dueño; conteo a ciegas; totales por medio de pago; diferencia visible al cerrar; cada vendedor ve solo su caja.
+555: Exequiel: turno y cálculo. Ever: Mi caja y cierre.
+556: HU-06 · Alta · S5
+557: Como dueño, quiero limitar las acciones sensibles, para proteger costos, usuarios y ajustes.
+558: El vendedor no ve costos ni administra usuarios; la base lo rechaza aunque se esquive la pantalla.
+559: Exequiel: permisos. Ever: menú y rutas.
+560: HU-07 · Alta
+561: Como vendedor, quiero registrar un pago con tarjeta, para saber con qué se cobró cada venta.
+562: Marca, cuotas con su recargo, banco, últimos 4 y autorización; nunca el número completo; también en pago dividido.
+563: Exequiel: validación. Ever: datos del pago.
+564: HU-08 · Alta
+565: Como dueño, quiero crear cajas y asignarlas, para que cada vendedor maneje la suya.
+566: Nombre, fondo y vendedor; la caja no queda a nombre del dueño; solo cobra el responsable del turno.
+567: Exequiel: reglas de la caja. Ever: Administrar cajas.
+568: HU-09 · Alta
+569: Como repositor, quiero recibir una compra con lo dañado y lo que falta, para que el stock sea el real.
+570: Lo bueno entra, lo dañado se aparta y genera un reclamo, lo que falta queda pendiente; recibir dos veces no duplica.
+571: Exequiel: recepción. Ever: planilla.
+572: HU-10 · Alta
+573: Como dueño, quiero decidir qué pedir por lo dañado, para que el proveedor lo cambie o lo reembolse.
+574: Aviso en la campana; cambio o reembolso; el reemplazo aparece en «Cambios por llegar» del repositor.
+575: Exequiel: reclamos. Ever: avisos y pantallas.
+577: Definición de terminado
+578: Una historia está terminada cuando cumple sus criterios, la pantalla y el servicio están integrados, los errores se muestran de forma comprensible, las pruebas críticas pasan, el otro integrante la revisó y la documentación está al día si cambió una regla, un permiso o una migración.
+579: Cómo tratamos un pedido de cambio
+580: Pasos
+581: Registrar el pedido → analizar el impacto (pantalla, servicio, datos, permisos, pruebas) → priorizar y reestimar → acordar el criterio de aceptación → programar y probar → aceptar y actualizar la documentación.
+582: Si el cambio toca stock, dinero o el esquema de la base, además revisamos transacciones y preparamos la migración.
+585: Pruebas realizadas
+586: Probamos en tres niveles: la base de datos (las 30 migraciones se ejecutan en orden en PGlite, un PostgreSQL en memoria, y después se prueban las reglas con cada rol), el navegador (Puppeteer recorre la aplicación como un usuario, en computadora y celular) y la nube (consultas de seguridad contra Supabase).
+587: Prueba
+588: Qué verifica
+589: Resultado
+590: Compilación
+591: TypeScript y armado de producción.
+592: Sin errores
+593: Linter
+594: Reglas de calidad de código.
+595: Sin errores
+596: Base · reservas y mostrador
+597: Reserva sin factura, entrega, cancelación, vencidas, permisos y que el cliente no reciba costos.
+598: 27 de 27
+599: Base · cambios y caja
+600: Notas de crédito, tope de devolución, dañados, cierre con faltante, anulaciones y permisos.
+601: 31 de 31
+602: Base · precios y ficha
+603: Aumento masivo todo o nada, precios negativos, ficha del juguete y permisos.
+604: 15 de 15
+605: Navegador · tienda
+606: Ficha del juguete, carrito, navegación, enlaces del encabezado y celular.
+607: 29 de 29
+608: Navegador · operación
+609: Reservas, pedidos, venta de mostrador, edición de productos y fotos.
+610: 27 de 27
+611: Navegador · cambios y caja
+612: Cambio, devolución, facturación, arqueo y cierre de caja.
+613: 25 de 25
+614: Navegador · precios
+615: Aumento con vista previa, deshacer, y botones accesibles en dos tamaños de celular.
+616: 26 de 26
+617: Nube · seguridad
+618: list_products sin sesión; campos del catálogo público.
+619: 401; sin costo ni proveedor
+620: Base · reglas del negocio
+621: Ventas, stock, precios, cajas, tarjetas, compras, recepciones, reclamos, devoluciones, cupones y permisos de cada rol.
+622: 126 de 126
+623: Unitarias · operaciones
+624: Cálculos de operaciones sueltas.
+625: 3 de 3
+626: Navegador · cajas
+627: Crear y asignar una caja, abrirla como vendedor, cobrar, cerrarla y verla como dueño.
+628: Correcto
+629: Navegador · cobros
+630: Crédito en cuotas, tarjeta sin fondos, pago dividido, cobro cancelado y retiro de una reserva.
+631: Correcto
+633: Lo que encontramos gracias a las pruebas
+634: Errores reales que corregimos antes de entregar: el costo llegaba al navegador del cliente; buscar el ticket «1» no daba resultados; la barra inferior del celular tapaba botones en los paneles laterales; el panel de aumento recordaba filtros viejos y podía aplicar el aumento a menos productos; una franja de la lista se asomaba debajo del botón fijo; el dueño podía cobrar en la caja de un vendedor; y los datos de la tarjeta quedaban fuera de la vista en pantallas chicas.
+636: Reglas comprobadas en la base
+637: Tema
+638: Qué se comprobó
+639: Ventas y stock
+640: El mismo cobro enviado dos veces registra una sola venta; la última unidad no se vende dos veces; un cambio que falla no deja devolución ni stock aplicado.
+641: Precios
+642: Solo el dueño cambia precios y queda en el historial; no se aceptan precios en $0; un producto con precio pendiente no se vende.
+643: Tarjetas y pagos
+644: Las cuotas suman el recargo configurado; un plan que no existe se rechaza; se guardan los últimos cuatro dígitos y se rechaza el número completo; el pago dividido separa cada medio.
+645: Cajas
+646: Una caja abierta no se abre otra vez; el vendedor abre solo la suya, con el fondo que fijó el dueño; nadie cobra en la caja de otro; con la caja cerrada no se cobra; el cierre a ciegas no se puede recontar.
+647: Devoluciones
+648: Se devuelve por el medio con que se pagó; lo que supera el monto necesita autorización; varias devoluciones chicas se suman en el turno.
+649: Compras y reclamos
+650: Llegan 19 de 20 con 2 dañados: entran 17, falta 1 y se abre el reclamo; recibir dos veces no duplica; el reemplazo entra una vez y lo que llega mal vuelve al dueño.
+651: Roles
+652: El repositor no vende ni ve dinero; el vendedor no repone ni ve costos; el Admin no maneja el local mientras haya un dueño; el público no llega a las funciones internas.
+655: El sistema en funcionamiento
+656: Las capturas muestran la aplicación con datos de ejemplo: 32 juguetes, dos cajas con sus vendedores, ventas de varios días con distintos medios de pago, reservas de la tienda, un cambio con su nota de crédito, una compra en camino y reclamos a proveedores.
+657: Tienda online en computadora
+659: Figura 6. Inicio de la tienda: el valle, el castillo y la cuenta regresiva a la próxima temporada.
+661: Figura 7. Catálogo con filtros por categoría, edad y temporada. Las cajas de los juguetes llevan dientes de dragón.
+663: Figura 8. Página de un juguete, con la descripción y las características que carga el personal desde el panel.
+666: Figura 9. Carrito y reserva confirmada con el código de retiro R-0044.
+668: Figura 10. «Cómo comprar», interactivo: tres pasos que avanzan solos o con un toque.
+669: Tienda online en tablet y celular
+673: Figura 11. Tienda en tablet (768 px) y en celular (390 px): inicio y catálogo a dos columnas.
+676: Figura 12. Página del juguete y carrito en el celular.
+679: Figura 13. Datos del cliente y reserva confirmada en el celular.
+680: Panel interno en computadora
+682: Figura 14. Ingreso al sistema, con el tablero de la juguetería.
+684: Figura 15. Inicio del dueño: ventas del día, dañados y faltantes, qué reponer y estado de las cajas.
+686: Figura 16. Inventario: lo que tiene poco stock aparece primero.
+688: Figura 17. Ficha del producto: stock, precio y fotos. Más abajo están la descripción para la tienda y los historiales.
+690: Figura 18. Cargar stock, pestaña «Producto nuevo»: alta por código, con precio de compra y de venta.
+692: Figura 19. Aumento de precios: 8 % a los peluches con redondeo a $100 y vista previa de cada precio nuevo.
+694: Figura 20. Pedidos online: tres reservas por retirar con su vencimiento.
+696: Figura 21. Entrega de un pedido: se elige con qué pagó, se cobra en la caja abierta y se emite la factura.
+698: Figura 22. Venta de mostrador: ticket con tres productos, pago en efectivo y vuelto calculado.
+700: Figura 23. Cambio: el cliente devuelve un producto, se lleva otro y paga solo la diferencia.
+702: Figura 24. Comprobantes: facturas de mostrador, de pedidos retirados y la nota de crédito del cambio.
+704: Figura 25. Detalle de una factura en 6 cuotas: tarjeta, banco, últimos cuatro dígitos y autorización.
+706: Figura 26. Reportes del año: ventas, devoluciones, ticket promedio, margen y cobros por medio de pago.
+708: Figura 27. Cierre de caja del vendedor: cuenta el efectivo sin ver cuánto espera el sistema.
+710: Figura 28. Resultado del cierre: efectivo esperado y contado, tarjetas, transferencias y la diferencia de $200.
+711: Pantalla de inicio de cada rol
+712: Después de ingresar, cada rol llega a la pantalla donde trabaja. El menú muestra solo sus secciones.
+714: Figura 29. Vendedor: entra directo a Vender. Si su caja está cerrada, la abre desde el mismo aviso.
+716: Figura 30. Repositor: entra a Cargar stock, con las entregas y los cambios que están por llegar.
+718: Figura 31. Admin: usuarios, actividad y configuración. No tiene acceso a ventas, cajas ni inventario.
+719: Cajas y turnos
+720: El dueño crea las cajas, fija el fondo inicial y elige qué vendedor maneja cada una. El vendedor abre la suya, cobra y la cierra. Nadie más puede cobrar en ella; el dueño ve todas, con su efectivo esperado y sus cierres.
+722: Figura 32. El dueño crea una caja: nombre, fondo inicial y vendedor asignado.
+724: Figura 33. Mi caja: el vendedor ve solo la suya y la abre con el fondo que fijó el dueño.
+726: Figura 34. Caja abierta: el vendedor no ve el efectivo esperado hasta que cuenta y cierra.
+728: Figura 35. Cajas del dueño: estado, responsable, efectivo esperado y cierres anteriores con su diferencia.
+729: Cobros y medios de pago
+730: Se cobra con efectivo, débito, crédito, transferencia o Mercado Pago, y un mismo ticket se puede dividir en varios medios. Para probar el cobro sin mover dinero real hicimos una terminal de demostración, que aprueba o rechaza tarjetas de prueba.
+732: Figura 36. Venta con crédito: marca, cuotas con su recargo y banco emisor.
+734: Figura 37. Terminal de demostración: tarjetas de prueba aprobadas y sin fondos.
+736: Figura 38. Venta cobrada con Visa en 3 cuotas, con el comprobante listo para imprimir.
+738: Figura 39. Pago dividido: una parte en efectivo y otra por transferencia, con el saldo a la vista.
+740: Figura 40. Tarjetas y cuotas: el dueño define qué tarjetas acepta y el recargo de cada plan.
+742: Figura 41. Reportes: cobros por medio de pago, con las tarjetas separadas por marca.
+744: Figura 42. Reportes: ventas por mes y los juguetes más vendidos.
+745: Compras, recepción y reclamos
+746: El dueño arma la compra y el repositor recibe lo que llega. Lo bueno entra al stock, lo que falta queda pendiente y lo dañado se aparta y se le avisa al dueño, que elige entre pedir un cambio o un reembolso. Si pide el cambio, el repositor lo ve en «Cambios por llegar».
+748: Figura 43. Nueva compra: se eligen los juguetes y se completan cantidades y costos en una planilla.
+750: Figura 44. Compras: una orden en camino y otra recibida.
+752: Figura 45. Recepción: el repositor anota cuánto llegó de cada juguete y si vino algo dañado. No ve costos.
+754: Figura 46. Reclamo pendiente: el dueño pide cambio, pide reembolso o marca que no está dañado.
+756: Figura 47. Cambios por llegar: cuántos reemplazos llegaron bien y cuántos mal.
+757: Control y seguimiento
+759: Figura 48. Bandeja de trabajo del dueño: reservas, reclamos y compras pendientes en una sola lista.
+761: Figura 49. Configuración: monto desde el que hace falta autorización, tarjetas, cajas y duración de las reservas.
+763: Figura 50. Actividad: quién hizo cada operación y cuándo.
+765: Figura 51. Modo oscuro con el asistente abierto, que responde con los datos de la tienda.
+766: Panel interno en tablet y celular
+769: Figura 52. Inventario en tablet y en celular: la tabla se convierte en filas compactas y aparece la barra inferior.
+773: Figura 53. Pedidos, venta de mostrador y reportes en el celular.
+777: Figura 54. Inicio del dueño, carga del repositor y cajas en el celular.
+780: Figura 55. Mi caja y cierre de caja del vendedor en el celular.
+782: Mejoras y añadidos
+783: Después de la primera entrega seguimos trabajando sobre el sistema con el mismo método: historias chicas y prueba de cada cambio. Las mejoras salieron de usar el programa como lo usaría la juguetería: hacía falta trabajar desde una PC sin depender del navegador, que cada vendedor manejara su propia caja, que los cobros con tarjeta quedaran bien registrados, que la mercadería dañada no se perdiera de vista y que el dueño pudiera controlar el dinero sin estar en el mostrador. A continuación se resume qué se agregó y qué mejoró, agrupado por área.
+784: Programa de escritorio
+785: Cambio
+786: Qué agrega o mejora
+787: Programa de escritorio en Python
+788: El panel de gestión se abre como un programa de Windows (DragoToY.exe), hecho con pywebview y empaquetado con PyInstaller. Conserva el mismo diseño de la web y trabaja con los mismos datos de la nube que la tienda online.
+789: Versión sin conexión
+790: DragoToY-sin-conexion.exe guarda todo en la misma PC, así el inventario y las ventas se pueden manejar sin internet.
+791: Actualización automática
+792: El programa revisa cada pocos minutos si hay una versión nueva publicada y muestra un aviso con el botón «Actualizar». Ya no hace falta reinstalarlo para recibir los cambios.
+794: Cajas
+795: Cambio
+796: Qué agrega o mejora
+797: Varias cajas
+798: Cada caja tiene nombre, fondo inicial y vendedores asignados. Una caja abierta tiene un único responsable.
+799: La caja es del vendedor
+800: El dueño la crea y la asigna; el vendedor la abre con «Abrir mi caja». Con un vendedor asignado, nunca queda a nombre del dueño.
+801: Solo cobra el responsable
+802: Ventas, retiros, cambios y anulaciones entran a la caja de quien los hace. Ni el dueño ni otro vendedor usan una caja ajena.
+803: Cada vendedor ve la suya
+804: De las demás cajas no ve nombre, importes ni responsable. El dueño ve todas.
+805: Cierre a ciegas
+806: El vendedor cuenta el efectivo sin saber cuánto espera el sistema. Recién al cerrar aparece la diferencia y, si la hay, escribe qué pasó.
+807: Ingresos y egresos
+808: Cada movimiento de efectivo lleva motivo. Los egresos tienen un tope por turno.
+810: Medios de pago
+811: Cambio
+812: Qué agrega o mejora
+813: Tarjetas y cuotas
+814: El dueño define tarjetas, planes y recargos. La base calcula el recargo: no toma el importe que manda la pantalla.
+815: Datos del pago
+816: Se guardan marca, banco, últimos cuatro dígitos, cuotas y autorización. Nunca el número completo ni el código de seguridad.
+817: Pago dividido
+818: Un ticket se puede cobrar con varios medios, y cada parte se registra por separado en la caja.
+819: Terminal de demostración
+820: Simula el posnet y el cobro por transferencia o Mercado Pago, con casos aprobados, rechazados y cancelados. No mueve dinero real.
+822: Compras y proveedores
+823: Cambio
+824: Qué agrega o mejora
+825: Órdenes de compra
+826: El dueño encarga, corrige o cancela. El repositor ve la entrega sin costos.
+827: Entregas parciales
+828: Una orden se puede recibir en varios remitos. Lo que falta queda pendiente y lo que llega de más se acepta aparte.
+829: Mercadería dañada
+830: Se aparta del stock al informarla y abre un reclamo. El dueño pide cambio o reembolso, o marca que no está dañada.
+831: Cambios por llegar
+832: El repositor recibe los reemplazos: los buenos entran al stock y los malos vuelven al dueño.
+834: Ventas y facturación
+835: Cambio
+836: Qué agrega o mejora
+837: Logo en las facturas
+838: La factura impresa lleva el logo del dragón en negro, para que salga bien en cualquier impresora.
+839: Comprobante en PDF
+840: Cuando el cliente reserva en la tienda, el comprobante se descarga solo en PDF, y queda un botón para volver a descargarlo.
+841: Facturas que cierran la cuenta
+842: Cada renglón muestra el precio de lista y abajo se detallan subtotal, promociones, cupón, neto, IVA y total. Antes el descuento se veía aplicado dos veces; ahora los números suman exacto.
+843: Tickets en espera
+844: Se puede dejar un ticket esperando para atender a otro cliente. El ticket en curso sobrevive a una recarga de la página.
+845: Cobro sin duplicados
+846: Cada cobro lleva un identificador: un doble clic o un reintento por mala conexión no registra dos ventas.
+847: Cambios y devoluciones
+848: La venta se busca por número de ticket. Se devuelve por el medio con que se pagó y el motivo es obligatorio.
+849: Reservas con plazo configurable
+850: El dueño elige cuántos días se guarda una reserva y puede prorrogarla. Al vencer, el stock vuelve solo.
+852: Descuentos e inventario
+853: Cambio
+854: Qué agrega o mejora
+855: Descuentos sobre juguetes elegidos
+856: Además de una categoría entera, el descuento se puede aplicar a juguetes puntuales, con buscador y filtros por categoría, temporada, edad y stock.
+857: Promociones a la vista
+858: El inventario tiene un filtro «En promoción». El precio de lista aparece tachado en rojo junto al precio con descuento, y al pasar el mouse se ve el porcentaje y las fechas de la promoción.
+859: Cupones con tope de usos
+860: Un cupón puede tener un máximo de usos, y queda registrado quién lo aplicó en el mostrador.
+861: Historial de precios
+862: Cada cambio de precio o de costo queda con fecha y usuario.
+863: Productos sin código y precio pendiente
+864: El sistema genera un código interno. Un producto con precio pendiente no se vende hasta que el dueño lo aprueba.
+865: Recuentos de stock
+866: Quien encuentra una diferencia la informa; el dueño la aprueba o pide volver a contar.
+868: Reportes
+869: Cambio
+870: Qué agrega o mejora
+871: Gastos fijos más claros
+872: La carga de gastos fijos tiene ideas rápidas (alquiler, luz, sueldos, internet), campos con su nombre y el total del mes a la vista.
+873: Punto de equilibrio corregido
+874: El cálculo tomaba las ventas a pérdida como si fueran lo habitual y pedía cifras imposibles. Ahora usa la ganancia habitual de los últimos 90 días, cuenta las pérdidas una sola vez y avisa qué juguetes se vendieron por debajo del costo.
+875: Tarjeta «¿Cuánto me falta vender?»
+876: Muestra en grande cuánto falta vender este mes para cubrir los gastos fijos, a cuántos juguetes equivale y qué porcentaje ya está cubierto. La explicación del cálculo queda en un desplegable.
+877: Cobros por medio de pago
+878: Una tabla con efectivo, transferencia, Mercado Pago y cada tarjeta por separado, con devoluciones y anulaciones descontadas.
+879: Planillas de Excel
+880: Se exportan el inventario, las ventas del período y los productos vendidos, con las columnas de tarjeta, cuotas y autorización.
+881: Pantalla más simple
+882: Los números principales quedan arriba; ganancias, gastos y punto de equilibrio se abren con «Ver más detalles».
+884: Usuarios y seguridad
+885: Cambio
+886: Qué agrega o mejora
+887: Rol Admin protegido
+888: Hay un rol superior al Dueño: la cuenta que creó el sistema. Nadie le puede cambiar el rol, desactivarla ni cambiarle la contraseña, y ese rol no se le puede dar a otra cuenta. Las reglas están en la base de datos (migración 0007), no solo en la pantalla.
+889: Rol Repositor
+890: Recibe mercadería, da de alta productos e informa dañados. El vendedor dejó de cambiar el stock.
+891: Admin separado del local
+892: El Admin maneja usuarios, actividad y configuración. Ventas, cajas, inventario y reportes son del dueño.
+893: Autorizaciones del dueño
+894: Una devolución o un egreso que supera el monto fijado, o una devolución fuera de plazo, necesita al dueño. El monto se suma en todo el turno.
+895: Contraseñas protegidas
+896: El Admin no cambia la contraseña de un dueño que usó el sistema en los últimos tres días.
+898: Uso y ayuda
+899: Cambio
+900: Qué agrega o mejora
+901: Guía de uso interactiva
+902: Un recorrido paso a paso, distinto según el rol, que señala cada parte de la pantalla. Se abre sola la primera vez y después desde el botón «Guía de uso». También funciona en el celular.
+903: Pregunta nueva en el asistente
+904: «¿Lo que hice quedó en la nube o solo en esta PC?» explica dónde se guardan los datos según el programa que se esté usando.
+905: Inicio según el rol
+906: El dueño entra a Inicio, el vendedor a Vender, el repositor a Cargar stock y el Admin a Usuarios.
+907: Avisos y bandeja de trabajo
+908: La campana junta lo que hay que hacer: reponer, pedidos por retirar, reclamos por decidir y cambios por llegar.
+909: Ayuda por sección
+910: La pantalla Ayuda muestra, con dibujos animados, cómo se usa cada parte según el rol.
+912: Correcciones
+913: Cambio
+914: Qué agrega o mejora
+915: Aviso cuando el servidor no responde
+916: Antes la página quedaba en blanco. Ahora aparece un aviso claro con el botón «Reintentar».
+917: Pantallas en el celular
+918: Reportes, proveedores e inventario ya no se salen del ancho de la pantalla del celular.
+919: Texto de ingreso según el modo
+920: La pantalla de ingreso aclara si los datos se guardan en la nube o quedan en la PC.
+921: Navegación
+922: Recargar la página deja la pantalla donde estaba y el inventario conserva sus filtros.
+923: Mensajes en castellano
+924: Las validaciones dicen qué falta corregir con palabras simples.
+926: Tienda online
+927: Cambio
+928: Qué agrega o mejora
+929: Nuevo diseño
+930: La tienda continúa el paisaje del inicio: un castillo viejo en ruinas y dientes de dragón en las cajas de los juguetes.
+931: Cuotas al reservar
+932: El cliente elige cómo va a pagar al retirar y ve los planes disponibles de cada tarjeta.
+934: Publicación
+935: Cambio
+936: Qué agrega o mejora
+937: Publicación en Vercel
+938: La app está publicada en https://jugueteria-drago.vercel.app con sus variables de entorno, y se actualiza sola con cada versión nueva.
+940: Cada cambio se probó en el navegador, en pantalla de computadora y de celular. Las reglas de la base se comprueban con 126 pruebas sobre un PostgreSQL en memoria; entre ellas, que un vendedor no cobre en la caja de otro, que una recepción repetida no duplique stock y que no se guarde un número de tarjeta completo.
+941: Uso de inteligencia artificial
+942: Durante el desarrollo usamos un asistente de IA (Claude Code) como herramienta de programación. Nos ayudó a escribir y corregir código del frontend y funciones de la base de datos, a armar pruebas automáticas, a mejorar el diseño de las pantallas y a redactar y dar formato a este informe, incluidas las capturas.
+943: Las decisiones del sistema fueron nuestras: qué problema resolver, qué hace cada rol, cómo funcionan la caja, las reservas y los reclamos, y qué se aceptaba o se volvía a hacer. Usamos el sistema como lo usaría la juguetería, encontramos errores (por ejemplo, la caja que quedaba a nombre del dueño) y pedimos los cambios.
+945: Conclusión
+946: DragoToY conecta la compra y la carga de productos, la tienda online y la operación diaria del local en un solo sistema. El mayor desafío de calidad fue que todas esas partes compartieran el mismo significado de stock, reserva, venta, caja y permiso: una reserva no es una venta, una devolución resta en los reportes y en la caja, un vendedor responde por su propia caja y lo dañado no cuenta como mercadería para vender.
+947: Elegimos XP dentro de una planificación híbrida porque nos permite trabajar con historias cortas, integrar seguido el frontend y el backend y revisar la calidad en cada paso, sin perder de vista los hitos y la entrega. Las pruebas nos mostraron su valor en la práctica: encontraron errores reales, como un costo que llegaba al cliente, antes de que los viera alguien del local.
+948: Lo que aprendimos
+949: Acordar antes de programar: la reserva, la venta y la devolución comparten información, y cada respuesta tiene que significar lo mismo para la pantalla y para la base.
+950: Separar lo público de lo interno: el catálogo muestra los juguetes sin entregar costos ni proveedores.
+951: Documentar al mismo tiempo que se programa: el paso del almacenamiento local a Supabase nos enseñó a dejar claro qué modo está activo.
+952: Mantener la especialidad y sumar revisión cruzada: Ever en las pantallas y Exequiel en la base, revisando siempre el trabajo del otro.
+953: Definir cada rol por separado: la caja funcionó bien recién cuando acordamos quién la crea, quién la abre y quién puede cobrar en ella.
+955: Próximos pasos
+956: Automatizar las pruebas críticas en cada cambio, conectar un cobro real con tarjeta, avisar si un número de operación se repite, sumar el contacto y los horarios del local en la tienda y estudiar la factura electrónica con CAE.
+959: Anexos
+960: Los anexos acompañan la sección «Mejoras y añadidos». El Anexo A muestra cómo se ven en el programa los cambios principales; el Anexo B explica las dos versiones del programa de escritorio y cómo se instalan y se generan; el Anexo C detalla las pruebas que se hicieron sobre las reglas del rol Admin. Las capturas se tomaron con datos de ejemplo, no con datos reales de la juguetería.
+961: Anexo A. Capturas de las mejoras
+963: Figura 56. Inventario filtrado por «En promoción»: precio de lista tachado en rojo, porcentaje y precio con descuento.
+965: Figura 57. Nuevo descuento sobre juguetes elegidos: buscador y filtros por categoría, temporada, edad y stock.
+967: Figura 58. Tarjeta «¿Cuánto me falta vender este mes?» junto a la carga de gastos fijos con ideas rápidas y total del mes.
+969: Figura 59. Factura con el logo en negro: renglones a precio de lista y, abajo, subtotal, promociones y total que cierran exacto.
+971: Figura 60. Comprobante en PDF que se descarga solo cuando el cliente reserva en la tienda online.
+973: Figura 61. Usuarios vistos por un dueño: la cuenta Admin aparece primero, marcada como «Protegido» y sin botones para cambiarla.
+975: Figura 62. Guía de uso interactiva: cada paso resalta una parte de la pantalla y explica qué se hace ahí.
+977: Figura 63. Aviso de versión nueva en el programa de escritorio. En la versión conectada el botón «Actualizar» carga la versión publicada sin reinstalar.
+978: Anexo B. Programa de escritorio
+979: El programa de escritorio es el mismo panel de gestión de la web, abierto en una ventana propia de Windows en lugar del navegador. Está hecho en Python con pywebview, que usa el motor de Microsoft Edge (WebView2) para mostrar el panel, y se empaqueta en un solo archivo .exe con PyInstaller. La tienda de clientes no viene incluida: el botón «Ver tienda online» la abre en el navegador.
+980: Las dos versiones
+981: Aspecto
+982: DragoToY.exe (conectada)
+983: DragoToY-sin-conexion.exe
+984: Internet
+985: Necesario.
+986: No hace falta.
+987: Dónde quedan los datos
+988: En Supabase (la nube), igual que la web.
+989: Solo en esa computadora.
+990: Tienda online
+991: Recibe sus pedidos y comparte el stock.
+992: Separada: no recibe pedidos ni actualiza el stock de la tienda.
+993: Otros equipos y celular
+994: Ven los mismos datos.
+995: No.
+996: Respaldo
+997: Lo hace Supabase.
+998: Usuarios → «Descargar copia», guardada fuera de la PC (por ejemplo, en un pendrive).
+999: Actualizaciones
+1000: Avisa y se actualiza con el botón «Actualizar», sin reinstalar.
+1001: Avisa que hay una versión nueva; hay que pedir el archivo actualizado.
+1003: Las dos pueden estar instaladas en la misma PC: cada una guarda sus datos aparte. En cualquiera de las dos, el asistente responde «¿Lo que hice quedó en la nube o solo en esta PC?».
+1004: Cómo se instala y se usa
+1005: Requisito: Windows 10 u 11, que ya traen WebView2. En Windows 7 no funciona.
+1006: Paso 1. Se copia el archivo DragoToY.exe a la PC del local (por ejemplo, al Escritorio). No hace falta instalar Python ni otro programa.
+1007: Paso 2. Se abre con doble clic. La primera vez Windows puede mostrar el aviso «Windows protegió su PC» porque el archivo no está firmado: se elige «Más información» y luego «Ejecutar de todas formas».
+1008: Paso 3. Se ingresa con el mismo usuario y contraseña de la web. La versión sin conexión pide crear la cuenta del dueño la primera vez.
+1009: Errores: Si algo falla, el registro de errores queda en %LOCALAPPDATA%\DragoToY\dragotoy.log.
+1010: Cómo se genera el .exe
+1011: Se necesita Node/npm, Python 3.10 o más nuevo y el archivo .env.local con la conexión a Supabase. Desde la carpeta del proyecto:
+1012: Preparar: python -m venv desktop/.venv y luego desktop/.venv/Scripts/python -m pip install -r desktop/requirements.txt
+1013: Versión conectada: desktop/.venv/Scripts/python desktop/build.py → desktop/dist/DragoToY.exe
+1014: Versión sin conexión: desktop/.venv/Scripts/python desktop/build.py --offline → desktop/dist/DragoToY-sin-conexion.exe
+1015: Archivo
+1016: Qué hace
+1017: desktop/main.py
+1018: Sirve el panel solo dentro de la PC (127.0.0.1) y lo abre en una ventana nativa. Si hay internet, carga la versión publicada en Vercel; si no, usa la copia que viene dentro del .exe.
+1019: desktop/build.py
+1020: Compila el panel para escritorio y arma el .exe con PyInstaller, en versión conectada o sin conexión.
+1021: src/lib/print.ts
+1022: Lo único que cambia en el panel: facturas y cierre de caja se imprimen desde la misma ventana, y los enlaces a la tienda van a la tienda publicada.
+1023: desktop/assets/
+1024: Ícono del dragón para la ventana y el archivo .exe.
+1025: Anexo C. Pruebas del rol Admin
+1026: Las reglas del rol Admin están en la base de datos (migración 0007_rol_admin.sql), así que se cumplen aunque alguien intente saltarse la pantalla. Para comprobarlas al crear el rol se aplicaron las migraciones 0001 a 0007 sobre una base PostgreSQL en memoria (PGlite) y se ejecutaron las funciones de usuarios como cada rol: 19 casos correctos de 19. Más adelante, la migración 0017 dejó al Admin solo con usuarios, actividad y configuración mientras haya un dueño activo, y la 0024 le quitó la posibilidad de crear o cambiar cuentas de dueño. La tabla muestra los resultados de aquella prueba.
+1027: Quién
+1028: Qué intenta
+1029: Resultado
+1030: Tienda existente
+1031: Al correr la migración 0007, el dueño más antiguo pasa a ser Admin
+1032: Pasa a Admin
+1033: Tienda existente
+1034: El otro dueño sigue siendo dueño
+1035: Sigue Dueño
+1036: Dueño
+1037: Desactivar al Admin
+1038: Rechazado: «El Admin no se puede desactivar»
+1039: Dueño
+1040: Cambiarle el rol al Admin
+1041: Rechazado: «Al Admin no se le puede cambiar el rol»
+1042: Dueño
+1043: Cambiarle la contraseña al Admin
+1044: Rechazado: «solo la puede cambiar el Admin»
+1045: Dueño
+1046: Darle el rol Admin a otra cuenta
+1047: Rechazado: «El rol Admin no se puede asignar»
+1048: Dueño
+1049: Aprobar una cuenta nueva como Admin
+1050: Rechazado: «Rol inválido»
+1051: Dueño
+1052: Volver a aprobar al Admin como vendedor
+1053: Rechazado: «Al Admin no se le puede cambiar el rol»
+1054: Dueño
+1055: Subir a una vendedora a dueña
+1056: Permitido
+1057: Dueño
+1058: Bajarla otra vez a vendedora
+1059: Permitido
+1060: Admin
+1061: Tiene todos los permisos (usuarios, costos, anular ventas, respaldo, ajustar stock)
+1062: Sí
+1063: Admin
+1064: Cambiar su propia contraseña
+1065: Permitido
+1066: Admin
+1067: Desactivar a un dueño
+1068: Permitido
+1069: Admin
+1070: Desactivarse a sí mismo
+1071: Rechazado: «No puedes desactivar tu propio usuario»
+1072: Admin
+1073: Ver la lista de usuarios
+1074: Funciona: admin, dueño y vendedor
+1075: Vendedor
+1076: Cambiar roles de usuarios
+1077: Rechazado: «no tiene permiso»
+1078: Instalación nueva
+1079: La primera cuenta que se crea es Admin y queda activa
+1080: Admin activo
+1081: Instalación nueva
+1082: La segunda cuenta queda como vendedor pendiente de aprobación
+1083: Vendedor sin activar
+1084: Instalación nueva
+1085: Correr la migración 0007 dos veces no rompe nada
+1086: Sin errores
+1088: En la pantalla de Usuarios se repitió la prueba como dueño: la fila del Admin no muestra controles y, al llamar a las mismas acciones por código, la capa de datos las rechaza con los mismos mensajes.
+1089: Cómo se aplica la migración
+1090: Paso 1. Abrir el proyecto en Supabase → SQL Editor.
+1091: Paso 2. Pegar el contenido completo de supabase/migrations/0007_rol_admin.sql y presionar Run. Debe correrse después de 0001 a 0006.
+1092: Resultado: La cuenta de dueño más antigua pasa a ser Admin. No se borra ningún dato y se puede volver a correr sin problema.
